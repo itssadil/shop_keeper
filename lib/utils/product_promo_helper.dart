@@ -13,14 +13,14 @@ class ProductPromoHelper {
   }
 
   static int initialOption(String type) {
-    if (type == '%' || type == 'percentage') return 0;
+    if (type == '%' || type == 'percentages') return 0;
     if (type == '\$' || type == 'amount') return 1;
     if (type == 'free item' || type == 'free') return 2;
     return 0;
   }
 
   static String discountTypeForOption(int optionIndex) {
-    if (optionIndex == 0) return 'percentage';
+    if (optionIndex == 0) return 'percentages';
     if (optionIndex == 1) return 'amount';
     return 'free';
   }

@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:shopkeeper/utils/currencies.dart';
 import 'package:shopkeeper/utils/custom_texts.dart';
+import 'package:shopkeeper/utils/lists.dart';
 
 class AddDiscountSheet extends StatefulWidget {
   final void Function({
   required String name,
   required String barcode,
-  required double ogPrice,
+  required double minSpend,
   required String discountType,
   required double discountValue,
   }) onAddDiscount;
@@ -20,9 +22,10 @@ class _AddDiscountSheetState extends State<AddDiscountSheet> {
   final TextEditingController _nameController = TextEditingController();
   final TextEditingController _barcodeController = TextEditingController();
   final TextEditingController _minSpendController =
-  TextEditingController(text: '0.0');
+  TextEditingController(text: '0');
   final TextEditingController _valueController = TextEditingController();
   String _selectedType = 'amount';
+  String? _errorMessage;
 
   @override
   void dispose() {
@@ -33,26 +36,69 @@ class _AddDiscountSheetState extends State<AddDiscountSheet> {
     super.dispose();
   }
 
+  bool _isDuplicateBarcode(String barcodeLower) {
+    final bool inDiscounts = Discounts.discounts.any(
+          (d) =>
+      d is Map &&
+          (d['barcode']?.toString() ?? '').trim().toLowerCase() == barcodeLower,
+    );
+    if (inDiscounts) return true;
+
+    return Products.products.any(
+          (p) =>
+      p is Map &&
+          (p['barcode']?.toString() ?? '').trim().toLowerCase() == barcodeLower,
+    );
+  }
+
   void _submit() {
-    final String rawName = _nameController.text.trim();
-    final double value = double.tryParse(_valueController.text.trim()) ?? 0.0;
-    final double minSpend =
-        double.tryParse(_minSpendController.text.trim()) ?? 0.0;
-    final String finalName = rawName.isNotEmpty
-        ? rawName
-        : (_selectedType == 'percentage'
-        ? 'Discount ${value.toStringAsFixed(0)}%'
-        : 'Discount \$${value.toStringAsFixed(0)}');
+    final String currency = Currencies.selectedSymbol;
+    final String name = _nameController.text.trim();
+    final double? parsedValue = double.tryParse(_valueController.text.trim());
+    final double? parsedMinSpend = _minSpendController.text.trim().isEmpty
+        ? 0.0
+        : double.tryParse(_minSpendController.text.trim());
+
+    if (name.isEmpty) {
+      setState(() => _errorMessage = 'Discount name is required.');
+      return;
+    }
+    if (parsedValue == null || parsedValue <= 0) {
+      setState(
+            () => _errorMessage = 'Discount value must be greater than 0.',
+      );
+      return;
+    }
+    if (_selectedType == 'percentage' && parsedValue > 100) {
+      setState(
+            () => _errorMessage = 'Percentage discount cannot exceed 100%.',
+      );
+      return;
+    }
+    if (parsedMinSpend == null || parsedMinSpend < 0) {
+      setState(
+            () => _errorMessage = 'Minimum spend must be 0 or a positive number.',
+      );
+      return;
+    }
+
     final String finalBarcode = _barcodeController.text.trim().isNotEmpty
         ? _barcodeController.text.trim()
         : 'discount_${DateTime.now().millisecondsSinceEpoch}';
 
+    if (_isDuplicateBarcode(finalBarcode.toLowerCase())) {
+      setState(
+            () => _errorMessage = 'Barcode "$finalBarcode" already exists.',
+      );
+      return;
+    }
+
     widget.onAddDiscount(
-      name: finalName,
+      name: name,
       barcode: finalBarcode,
-      ogPrice: minSpend,
-      discountType: _selectedType,
-      discountValue: value,
+      minSpend: parsedMinSpend,
+      discountType: _selectedType == 'percentage' ? 'percentages' : 'amount',
+      discountValue: parsedValue,
     );
 
     FocusScope.of(context).unfocus();
@@ -61,6 +107,7 @@ class _AddDiscountSheetState extends State<AddDiscountSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final String currency = Currencies.selectedSymbol;
     final double bottomInset = MediaQuery.of(context).viewInsets.bottom;
 
     return Padding(
@@ -74,31 +121,37 @@ class _AddDiscountSheetState extends State<AddDiscountSheet> {
             const SizedBox(height: 12),
             TextField(
               controller: _nameController,
-              decoration: const InputDecoration(
-                labelText: 'Discount Name',
-                hintText: 'e.g. Discount \$10 or VIP 10%',
+              onChanged: (_) {
+                if (_errorMessage != null) setState(() => _errorMessage = null);
+              },
+              decoration: InputDecoration(
+                labelText: 'Discount Name *',
+                hintText: 'e.g. Discount ${currency}10 or VIP 10%',
               ),
             ),
             const SizedBox(height: 10),
             DropdownButtonFormField<String>(
               initialValue: _selectedType,
-              items: const [
+              items: [
                 DropdownMenuItem(
                   value: 'amount',
-                  child: Text('Fixed Amount (\$)'),
+                  child: Text('Fixed Amount ($currency)'),
                 ),
-                DropdownMenuItem(
+                const DropdownMenuItem(
                   value: 'percentage',
                   child: Text('Percentage (%)'),
                 ),
               ],
               onChanged: (val) {
                 if (val != null) {
-                  setState(() => _selectedType = val);
+                  setState(() {
+                    _selectedType = val;
+                    _errorMessage = null;
+                  });
                 }
               },
               decoration: const InputDecoration(
-                labelText: 'Discount Type',
+                labelText: 'Discount Type *',
               ),
             ),
             const SizedBox(height: 10),
@@ -106,10 +159,13 @@ class _AddDiscountSheetState extends State<AddDiscountSheet> {
               controller: _valueController,
               keyboardType:
               const TextInputType.numberWithOptions(decimal: true),
+              onChanged: (_) {
+                if (_errorMessage != null) setState(() => _errorMessage = null);
+              },
               decoration: InputDecoration(
                 labelText: _selectedType == 'percentage'
-                    ? 'Discount (%)'
-                    : 'Discount Amount (\$)',
+                    ? 'Discount (%) *'
+                    : 'Discount Amount ($currency) *',
               ),
             ),
             const SizedBox(height: 10),
@@ -117,18 +173,36 @@ class _AddDiscountSheetState extends State<AddDiscountSheet> {
               controller: _minSpendController,
               keyboardType:
               const TextInputType.numberWithOptions(decimal: true),
-              decoration: const InputDecoration(
-                labelText: 'Minimum Spend (\$)',
+              onChanged: (_) {
+                if (_errorMessage != null) setState(() => _errorMessage = null);
+              },
+              decoration: InputDecoration(
+                labelText: 'Minimum Spend ($currency)',
+                hintText: '0 = no minimum spend',
               ),
             ),
             const SizedBox(height: 10),
             TextField(
               controller: _barcodeController,
+              onChanged: (_) {
+                if (_errorMessage != null) setState(() => _errorMessage = null);
+              },
               decoration: const InputDecoration(
                 labelText: 'Barcode / Key (optional)',
                 hintText: 'Auto-generated if empty',
               ),
             ),
+            if (_errorMessage != null) ...[
+              const SizedBox(height: 10),
+              Text(
+                _errorMessage!,
+                style: const TextStyle(
+                  color: Colors.red,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
             const SizedBox(height: 16),
             Row(
               mainAxisAlignment: MainAxisAlignment.end,

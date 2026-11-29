@@ -6,6 +6,7 @@ import 'package:shopkeeper/widgets/add_discount_sheet.dart';
 import 'package:shopkeeper/widgets/add_product_sheet.dart';
 import 'package:shopkeeper/widgets/search_product_sheet.dart';
 import 'package:shopkeeper/widgets/show_products.dart';
+import 'package:shopkeeper/widgets/todays_sales_value_text.dart';
 
 class ProductsScreen extends StatefulWidget {
   const ProductsScreen({super.key});
@@ -33,7 +34,17 @@ class _ProductsScreenState extends State<ProductsScreen> {
     }
   }
 
-  void _showAddDiscountDialog() {
+  bool _isPresetDiscount(dynamic item) {
+    if (item is! Map) return false;
+    final String barcode =
+    (item['barcode']?.toString() ?? '').trim().toLowerCase();
+    final String name = (item['name']?.toString() ?? '').trim().toLowerCase();
+    return barcode != Discounts.additionalDiscountBarcode &&
+        barcode != 'discount' &&
+        name != 'additional discount';
+  }
+
+  void _showAddDiscountDialog({VoidCallback? onDiscountAdded}) {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -42,17 +53,18 @@ class _ProductsScreenState extends State<ProductsScreen> {
         onAddDiscount: ({
           required String name,
           required String barcode,
-          required double ogPrice,
+          required double minSpend,
           required String discountType,
           required double discountValue,
         }) {
           _addDiscountItem(
             name: name,
             barcode: barcode,
-            ogPrice: ogPrice,
+            minSpend: minSpend,
             discountType: discountType,
             discountValue: discountValue,
           );
+          onDiscountAdded?.call();
         },
       ),
     );
@@ -61,7 +73,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
   void _addDiscountItem({
     required String name,
     required String barcode,
-    required double ogPrice,
+    required double minSpend,
     required String discountType,
     required double discountValue,
   }) {
@@ -69,16 +81,15 @@ class _ProductsScreenState extends State<ProductsScreen> {
       'type': 'discount',
       'name': name,
       'barcode': barcode,
-      'ogPrice': ogPrice,
-      'price': 0.0,
+      'minSpend': minSpend,
       'discountType': discountType,
       'discountValue': discountValue,
-      'freeCount': 0,
-      'freeProductName': '',
-      'freeProductPrice': 0.0,
-      'freeProductQty': 0,
-      'stock': 1,
+      'quantity': 1,
       'isSelected': false,
+      'isActive': true,
+      'expiryType': 'manual',
+      'expiryDate': null,
+      'remainingUses': 10,
     };
 
     setState(() {
@@ -110,19 +121,6 @@ class _ProductsScreenState extends State<ProductsScreen> {
           inventory(lowStockCount),
           const SizedBox(height: 10),
           ShowProducts(
-            title: 'Discounts',
-            isForCart: false,
-            subTitle: 'Tap to Edit',
-            filteredCondition: (product) => true,
-            products: Discounts.discounts,
-            onProductEdited: _refreshScreen,
-            child: TextButton(
-              onPressed: _showAddDiscountDialog,
-              child: CustomTexts.subTitleText(title: 'Add Discounts'),
-            ),
-          ),
-          const SizedBox(height: 5),
-          ShowProducts(
             title: 'Products',
             isForCart: false,
             subTitle: 'Tap to Edit',
@@ -143,8 +141,8 @@ class _ProductsScreenState extends State<ProductsScreen> {
         children: [
           rowSingleItemCard(title: 'Add Product', icon: Icons.add, index: 0),
           rowSingleItemCard(
-            title: 'Scan Item',
-            icon: Icons.document_scanner,
+            title: 'Discounts',
+            icon: Icons.local_offer_outlined,
             index: 1,
           ),
           rowSingleItemCard(
@@ -173,6 +171,9 @@ class _ProductsScreenState extends State<ProductsScreen> {
           switch (index) {
             case 0:
               addProductModalBottomSheet();
+              break;
+            case 1:
+              discountsModalBottomSheet();
               break;
             case 2:
               stockOutModalBottomSheet();
@@ -211,17 +212,16 @@ class _ProductsScreenState extends State<ProductsScreen> {
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(10),
             ),
-            child: Padding(
-              padding: const EdgeInsets.all(20),
+            child: const Padding(
+              padding: EdgeInsets.all(20),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
-                children: const [
+                children: [
                   Text(
                     "Today's Sales",
                     style: TextStyle(color: Colors.white, fontSize: 10),
                   ),
-                  Text(
-                    '\$2,845.48',
+                  TodaysSalesValueText(
                     style: TextStyle(
                       color: Colors.white,
                       fontWeight: FontWeight.bold,
@@ -276,12 +276,72 @@ class _ProductsScreenState extends State<ProductsScreen> {
       isScrollControlled: true,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
       builder: (_) => AddProductSheet(
+        products: Products.products,
+        onProductUpdated: _refreshScreen,
         onAddProduct: (newProduct) {
           setState(() {
             Products.products.add(newProduct);
           });
         },
       ),
+    );
+  }
+
+  void discountsModalBottomSheet() {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      builder: (sheetContext) {
+        return StatefulBuilder(
+          builder: (context, setSheetState) {
+            return Padding(
+              padding: const EdgeInsets.all(14),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        CustomTexts.titleText(
+                          title: 'Manage Discounts',
+                          fontSize: 17,
+                          isLightColor: false,
+                        ),
+                        TextButton.icon(
+                          onPressed: () {
+                            _showAddDiscountDialog(
+                              onDiscountAdded: () {
+                                setSheetState(() {});
+                                _refreshScreen();
+                              },
+                            );
+                          },
+                          icon: const Icon(Icons.add, size: 18),
+                          label: const Text('Add Discount'),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    ShowProducts(
+                      title: 'Discounts',
+                      subTitle: 'Tap to Edit',
+                      filteredCondition: _isPresetDiscount,
+                      products: Discounts.discounts,
+                      onProductEdited: () {
+                        setSheetState(() {});
+                        _refreshScreen();
+                      },
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
     );
   }
 
@@ -348,5 +408,3 @@ class _ProductsScreenState extends State<ProductsScreen> {
     super.dispose();
   }
 }
-
-

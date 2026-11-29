@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:shopkeeper/utils/currencies.dart';
 import 'package:shopkeeper/utils/custom_texts.dart';
 import 'package:shopkeeper/utils/lists.dart';
 import 'package:shopkeeper/utils/product_pricing_helper.dart';
@@ -35,6 +36,133 @@ class ShowProducts extends StatefulWidget {
 class _ShowProductsState extends State<ShowProducts> {
   final List _allProducts = Products.products;
   double _grandTotal = 0.0;
+  String? _selectedDiscountKey;
+
+  @override
+  void initState() {
+    super.initState();
+    _syncSelectedDiscountFromCart();
+    _syncTotals();
+  }
+
+  @override
+  void didUpdateWidget(covariant ShowProducts oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _syncSelectedDiscountFromCart();
+    _syncTotals();
+  }
+
+  String _discountKey(Map discount, int index) {
+    final String barcode = (discount['barcode']?.toString() ?? '').trim();
+    if (barcode.isNotEmpty) return barcode;
+    final String name = (discount['name']?.toString() ?? '').trim();
+    return name.isNotEmpty ? '${name}_$index' : 'discount_$index';
+  }
+
+  bool _isAdditionalDiscountRow(dynamic item) {
+    if (item is! Map) return false;
+    final String barcode =
+    (item['barcode']?.toString() ?? '').trim().toLowerCase();
+    return barcode == Discounts.additionalDiscountBarcode ||
+        barcode == 'discount' ||
+        item['name'] == 'Additional Discount';
+  }
+
+  bool _isDiscountRow(dynamic item) {
+    if (item is! Map) return false;
+    final String type = (item['type'] ?? '').toString().toLowerCase().trim();
+    return type == 'discount' || _isAdditionalDiscountRow(item);
+  }
+
+  bool _isPresetDiscountRow(dynamic item) {
+    return _isDiscountRow(item) && !_isAdditionalDiscountRow(item);
+  }
+
+  bool _isAvailableDiscount(dynamic item) {
+    if (item is! Map) return false;
+    return !ProductPricingHelper.isDiscountExpired(item);
+  }
+
+  double _currentCartSubtotal() {
+    double sum = 0.0;
+    for (final item in Cart.cart) {
+      if (item is! Map || item['isSelected'] == false || _isDiscountRow(item)) {
+        continue;
+      }
+      final double unitPrice = ProductPricingHelper.toDouble(item['price']);
+      final int qty = ProductPricingHelper.safeQuantity(item);
+      sum += unitPrice * qty;
+    }
+    return sum;
+  }
+
+  void _syncSelectedDiscountFromCart() {
+    final activePresetDiscount = Cart.cart.cast<dynamic>().firstWhere(
+          (item) => _isPresetDiscountRow(item) && item['isSelected'] == true,
+      orElse: () => null,
+    );
+
+    if (activePresetDiscount is Map &&
+        _isAvailableDiscount(activePresetDiscount)) {
+      final int idx = Discounts.discounts.indexWhere(
+            (d) =>
+        d is Map &&
+            !_isAdditionalDiscountRow(d) &&
+            (d['barcode']?.toString() ?? '') ==
+                (activePresetDiscount['barcode']?.toString() ?? ''),
+      );
+      _selectedDiscountKey =
+          _discountKey(activePresetDiscount, idx < 0 ? 0 : idx);
+    } else {
+      _selectedDiscountKey = null;
+    }
+  }
+
+  void _applyDiscountSelection(String? selectedKey) {
+    Cart.cart.removeWhere((item) => _isPresetDiscountRow(item));
+
+    if (selectedKey != null && selectedKey.isNotEmpty) {
+      Map<String, dynamic>? matchedDiscount;
+      for (int i = 0; i < Discounts.discounts.length; i++) {
+        final raw = Discounts.discounts[i];
+        if (raw is Map &&
+            !_isAdditionalDiscountRow(raw) &&
+            _isAvailableDiscount(raw) &&
+            _discountKey(raw, i) == selectedKey) {
+          matchedDiscount = Map<String, dynamic>.from(raw);
+          break;
+        }
+      }
+
+      if (matchedDiscount != null) {
+        final double minSpend = ProductPricingHelper.minSpendFor(matchedDiscount);
+        final double subtotal = _currentCartSubtotal();
+        matchedDiscount['type'] = 'discount';
+        matchedDiscount['minSpend'] = minSpend;
+        matchedDiscount['isSelected'] = true;
+        matchedDiscount['quantity'] = 1;
+        Cart.cart.add(matchedDiscount);
+
+        if (minSpend > 0 && subtotal + 0.0001 < minSpend) {
+          final String currency = Currencies.selectedSymbol;
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                'Requires min spend of $currency${minSpend.toStringAsFixed(2)} (current subtotal: $currency${subtotal.toStringAsFixed(2)})',
+              ),
+              duration: const Duration(seconds: 2),
+            ),
+          );
+        }
+      }
+    }
+
+    setState(() {
+      _selectedDiscountKey = selectedKey;
+    });
+    _syncTotals();
+    widget.onProductEdited?.call();
+  }
 
   void _syncTotals({bool notifyParent = true}) {
     final totals = ProductPricingHelper.computeTotals(
@@ -54,18 +182,6 @@ class _ShowProductsState extends State<ShowProducts> {
         if (mounted) widget.onTotalsChanged?.call(totals);
       });
     }
-  }
-
-  @override
-  void initState() {
-    super.initState();
-    _syncTotals();
-  }
-
-  @override
-  void didUpdateWidget(covariant ShowProducts oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    _syncTotals();
   }
 
   int _findIndexInList(List targetList, dynamic item) {
@@ -90,9 +206,11 @@ class _ShowProductsState extends State<ShowProducts> {
   }
 
   void _showEditDialog(dynamic item, {bool fromDiscount = false}) {
-    final List targetList = fromDiscount
-        ? Discounts.discounts
-        : (widget.isForCart ? widget.products : Products.products);
+    final bool treatAsDiscount =
+        fromDiscount || (item is Map && item['type'] == 'discount');
+    final List targetList = widget.isForCart
+        ? Cart.cart
+        : (treatAsDiscount ? Discounts.discounts : Products.products);
 
     final int targetIndex = _findIndexInList(targetList, item);
     if (targetIndex < 0) return;
@@ -104,6 +222,7 @@ class _ShowProductsState extends State<ShowProducts> {
         products: targetList,
         isForCart: widget.isForCart,
         onStateChanged: () {
+          _syncSelectedDiscountFromCart();
           _syncTotals();
           if (mounted) setState(() {});
           widget.onProductEdited?.call();
@@ -113,17 +232,29 @@ class _ShowProductsState extends State<ShowProducts> {
   }
 
   void _addItemToCart(dynamic item, int quantity) {
+    if (item is! Map) return;
+    final bool isDiscount = _isDiscountRow(item);
+    final int stock = ProductPricingHelper.toInt(item['stock'], 0);
+    if (!isDiscount && !widget.isForCart && stock <= 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('${item['name'] ?? 'Item'} is out of stock'),
+          duration: const Duration(seconds: 2),
+        ),
+      );
+      return;
+    }
+
     final int safeQty = quantity < 1 ? 1 : quantity;
-    final Map<String, dynamic> cartItem = Map<String, dynamic>.from(item as Map);
-    cartItem['quantity'] = safeQty;
+    final Map<String, dynamic> cartItem = Map<String, dynamic>.from(item);
+    cartItem['quantity'] = isDiscount ? safeQty : safeQty.clamp(1, stock);
     cartItem['isSelected'] = true;
 
-    item['quantity'] = safeQty;
-    item['isSelected'] = true;
-
-    final String barcode = item['barcode']?.toString() ?? '';
+    final String barcode = cartItem['barcode']?.toString() ?? '';
     final int existingIndex = barcode.isNotEmpty
-        ? Cart.cart.indexWhere((c) => c['barcode']?.toString() == barcode)
+        ? Cart.cart.indexWhere(
+          (c) => c is Map && c['barcode']?.toString() == barcode,
+    )
         : -1;
 
     if (existingIndex != -1) {
@@ -131,16 +262,42 @@ class _ShowProductsState extends State<ShowProducts> {
     } else {
       Cart.cart.add(cartItem);
     }
+
     _syncTotals();
+    if (mounted) setState(() {});
     widget.onProductEdited?.call();
   }
 
+  bool _isItemInCart(dynamic item) {
+    if (item is! Map) return false;
+    final String barcode = item['barcode']?.toString() ?? '';
+    if (barcode.isNotEmpty) {
+      return Cart.cart.any(
+            (c) =>
+        c is Map &&
+            c['isSelected'] == true &&
+            c['barcode']?.toString() == barcode,
+      );
+    }
+    return item['isSelected'] == true;
+  }
+
   void _handleCartButton(dynamic item) {
-    if (item['isSelected'] == true) {
+    if (_isItemInCart(item)) {
       _showDeleteDialog(item['barcode']?.toString() ?? '');
-    } else if ((item['type']?.toString() ?? 'product') == 'discount') {
+    } else if (_isDiscountRow(item)) {
       _addItemToCart(item, 1);
     } else {
+      final int stock = ProductPricingHelper.toInt(item['stock'], 0);
+      if (!widget.isForCart && stock <= 0) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('${item['name'] ?? 'Item'} is out of stock'),
+            duration: const Duration(seconds: 2),
+          ),
+        );
+        return;
+      }
       showDialog(
         context: context,
         builder: (_) => AddToCartDialog(
@@ -152,19 +309,22 @@ class _ShowProductsState extends State<ShowProducts> {
   }
 
   void _showDeleteDialog(String barcode) {
-    final int pIdx =
-    _allProducts.indexWhere((i) => i['barcode']?.toString() == barcode);
-    final int cIdx =
-    Cart.cart.indexWhere((i) => i['barcode']?.toString() == barcode);
-    final int dIdx = Discounts.discounts
-        .indexWhere((i) => i['barcode']?.toString() == barcode);
+    final int cIdx = Cart.cart.indexWhere(
+          (i) => i is Map && i['barcode']?.toString() == barcode,
+    );
+    final int pIdx = _allProducts.indexWhere(
+          (i) => i is Map && i['barcode']?.toString() == barcode,
+    );
+    final int dIdx = Discounts.discounts.indexWhere(
+          (i) => i is Map && i['barcode']?.toString() == barcode,
+    );
 
-    final String name = pIdx != -1
+    final String name = cIdx != -1
+        ? (Cart.cart[cIdx]['name']?.toString() ?? 'this item')
+        : pIdx != -1
         ? (_allProducts[pIdx]['name']?.toString() ?? 'this item')
         : dIdx != -1
         ? (Discounts.discounts[dIdx]['name']?.toString() ?? 'this item')
-        : cIdx != -1
-        ? (Cart.cart[cIdx]['name']?.toString() ?? 'this item')
         : 'this item';
 
     showDialog(
@@ -180,24 +340,31 @@ class _ShowProductsState extends State<ShowProducts> {
           TextButton(
             style: TextButton.styleFrom(foregroundColor: Colors.red),
             onPressed: () {
-              if (pIdx != -1) {
-                _allProducts[pIdx]['isSelected'] = false;
-                _allProducts[pIdx]['quantity'] = 1;
-                if (_allProducts[pIdx]['name'] == 'Additional Discount' ||
-                    _allProducts[pIdx]['barcode'] == 'discount') {
-                  _allProducts[pIdx]['discountValue'] = 0.0;
+              if (widget.isForCart) {
+                if (cIdx != -1) {
+                  Cart.cart.removeAt(cIdx);
                 }
-              }
-              if (dIdx != -1) {
-                Discounts.discounts[dIdx]['isSelected'] = false;
-                if (Discounts.discounts[dIdx]['name'] == 'Additional Discount' ||
-                    Discounts.discounts[dIdx]['barcode'] == 'discount') {
-                  Discounts.discounts[dIdx]['discountValue'] = 0.0;
+              } else {
+                if (pIdx != -1) {
+                  _allProducts[pIdx]['isSelected'] = false;
+                  _allProducts[pIdx]['quantity'] = 1;
+                  if (_isAdditionalDiscountRow(_allProducts[pIdx])) {
+                    _allProducts[pIdx]['discountValue'] = 0.0;
+                  }
                 }
+                if (dIdx != -1) {
+                  Discounts.discounts[dIdx]['isSelected'] = false;
+                  if (_isAdditionalDiscountRow(Discounts.discounts[dIdx])) {
+                    Discounts.discounts[dIdx]['discountValue'] = 0.0;
+                  }
+                }
+                if (cIdx != -1) Cart.cart.removeAt(cIdx);
               }
-              if (cIdx != -1) Cart.cart.removeAt(cIdx);
+
               Navigator.of(dialogCtx).pop();
+              _syncSelectedDiscountFromCart();
               _syncTotals();
+              if (mounted) setState(() {});
               widget.onProductEdited?.call();
             },
             child: const Text('Delete'),
@@ -207,20 +374,88 @@ class _ShowProductsState extends State<ShowProducts> {
     );
   }
 
+  Widget _buildCartDiscountDropdown(String currency) {
+    final List<DropdownMenuItem<String?>> discountItems = [
+      const DropdownMenuItem<String?>(
+        value: null,
+        child: Text('Select Discount', overflow: TextOverflow.ellipsis),
+      ),
+      ...List.generate(Discounts.discounts.length, (i) {
+        final raw = Discounts.discounts[i];
+        if (raw is! Map ||
+            _isAdditionalDiscountRow(raw) ||
+            !_isAvailableDiscount(raw)) {
+          return null;
+        }
+        final String key = _discountKey(raw, i);
+        final String name = raw['name']?.toString() ?? 'Discount';
+        final String type = raw['discountType']?.toString() ?? 'amount';
+        final double val = ProductPricingHelper.toDouble(
+          raw['discountValue'] ?? raw['discount'],
+        );
+        final double minSpend = ProductPricingHelper.minSpendFor(raw);
+        final String valuePart = ProductPricingHelper.isPercentageType(type)
+            ? '${val.toStringAsFixed(val % 1 == 0 ? 0 : 1)}%'
+            : '-$currency${val.toStringAsFixed(2)}';
+        final String minSpendPart = minSpend > 0
+            ? ' (Min $currency${minSpend.toStringAsFixed(minSpend % 1 == 0 ? 0 : 2)})'
+            : '';
+        final String label = '$name ($valuePart)$minSpendPart';
+
+        return DropdownMenuItem<String?>(
+          value: key,
+          child: Text(label, overflow: TextOverflow.ellipsis),
+        );
+      }).whereType<DropdownMenuItem<String?>>(),
+    ];
+
+    final bool hasSelectedKey =
+        _selectedDiscountKey == null ||
+            discountItems.any((item) => item.value == _selectedDiscountKey);
+
+    return Flexible(
+      child: Container(
+        constraints: const BoxConstraints(maxWidth: 165),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+        decoration: BoxDecoration(
+          color: Colors.grey.shade50,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: Colors.grey.shade300),
+        ),
+        child: DropdownButtonHideUnderline(
+          child: DropdownButton<String?>(
+            value: hasSelectedKey ? _selectedDiscountKey : null,
+            isDense: true,
+            isExpanded: true,
+            icon: const SizedBox.shrink(),
+            items: discountItems,
+            onChanged: _applyDiscountSelection,
+            style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: Colors.black87,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final String currency = Currencies.selectedSymbol;
     final visible = widget.products
         .where(widget.filteredCondition)
-        .where((item) => !(widget.isForCart && item['type'] == 'discount'))
+        .where((item) => !(widget.isForCart && _isDiscountRow(item)))
         .toList();
 
     final visibleCount =
-        visible.where((p) => p['name'] != 'Additional Discount').length;
+        visible.where((p) => !_isAdditionalDiscountRow(p)).length;
 
     final String subtitle = widget.subTitle.isNotEmpty
         ? widget.subTitle
         : (widget.products.isNotEmpty
-        ? '\$${_grandTotal.toStringAsFixed(2)}'
+        ? '$currency${_grandTotal.toStringAsFixed(2)}'
         : '');
 
     return Column(
@@ -229,9 +464,18 @@ class _ShowProductsState extends State<ShowProducts> {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            CustomTexts.titleText(title: '${widget.title} ($visibleCount)'),
-            ?widget.child,
-            CustomTexts.subTitleText(title: subtitle),
+            Expanded(
+              child: CustomTexts.titleText(
+                title: '${widget.title} ($visibleCount)',
+              ),
+            ),
+            if (widget.isForCart) ...[
+              const SizedBox(width: 8),
+              _buildCartDiscountDropdown(currency),
+            ] else ...[
+              ?widget.child,
+              CustomTexts.subTitleText(title: subtitle),
+            ],
           ],
         ),
         ...visible.map(
@@ -243,8 +487,10 @@ class _ShowProductsState extends State<ShowProducts> {
           ),
         ),
         if (widget.isForCart)
-          ...Discounts.discounts
-              .where((d) => d['isSelected'] == true)
+          ...Cart.cart
+              .where(
+                (d) => d is Map && d['isSelected'] == true && _isDiscountRow(d),
+          )
               .map(
                 (discount) => ProductListTileCard(
               item: discount,

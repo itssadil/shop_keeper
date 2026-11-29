@@ -1,16 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:shopkeeper/utils/barcode_actions.dart';
+import 'package:shopkeeper/utils/currencies.dart';
+import 'package:shopkeeper/utils/custom_colors.dart';
 import 'package:shopkeeper/utils/custom_texts.dart';
 import 'package:shopkeeper/utils/lists.dart';
+import 'package:shopkeeper/utils/product_pricing_helper.dart';
 import 'package:shopkeeper/widgets/inline_barcode_scanner_box.dart';
 import 'package:shopkeeper/widgets/print_receipt_widget.dart';
-
-enum _HistoryFilter { all, today, thisYear, betweenDates }
+import 'package:shopkeeper/widgets/total_sales_filter_card.dart';
 
 class HistoryScreen extends StatefulWidget {
-  final Future<void> Function(Map<String, dynamic> sale)? onPrintReceipt;
-
-  const HistoryScreen({super.key, this.onPrintReceipt});
+  const HistoryScreen({super.key});
 
   @override
   State<HistoryScreen> createState() => _HistoryScreenState();
@@ -18,15 +18,18 @@ class HistoryScreen extends StatefulWidget {
 
 class _HistoryScreenState extends State<HistoryScreen> {
   final TextEditingController _searchController = TextEditingController();
+  bool _showScanner = false;
+  String _searchQuery = '';
 
-  bool _isSearching = false;
-  bool _isScanning = false;
-  String _barcodeQuery = '';
-
-  _HistoryFilter _selectedFilter = _HistoryFilter.all;
-  DateTime _selectedDate = DateTime.now();
-  bool _useSelectedDate = false;
-  DateTimeRange? _customDateRange;
+  @override
+  void initState() {
+    super.initState();
+    _searchController.addListener(() {
+      setState(() {
+        _searchQuery = _searchController.text.trim().toLowerCase();
+      });
+    });
+  }
 
   @override
   void dispose() {
@@ -34,117 +37,1807 @@ class _HistoryScreenState extends State<HistoryScreen> {
     super.dispose();
   }
 
-  String _pad2(int n) => n.toString().padLeft(2, '0');
-
-  String _formatDate(DateTime dt) =>
-      '${dt.year}-${_pad2(dt.month)}-${_pad2(dt.day)}';
-
-  String _formatDateTime(DateTime dt) =>
-      '${_pad2(dt.day)}/${_pad2(dt.month)}/${dt.year} ${_pad2(dt.hour)}:${_pad2(dt.minute)}';
-
-  bool _isSameDay(DateTime a, DateTime b) =>
-      a.year == b.year && a.month == b.month && a.day == b.day;
-
-  DateTime _startOfDay(DateTime dt) => DateTime(dt.year, dt.month, dt.day);
-
-  DateTime _endOfDay(DateTime dt) =>
-      DateTime(dt.year, dt.month, dt.day, 23, 59, 59, 999);
-
-  Future<void> _pickCalendarDate() async {
-    final DateTime now = DateTime.now();
-    final DateTime initialDate = _useSelectedDate ? _selectedDate : now;
-
-    final DateTime? picked = await showDatePicker(
-      context: context,
-      initialDate: initialDate,
-      firstDate: DateTime(2020),
-      lastDate: DateTime(now.year + 5),
-    );
-
-    if (picked == null || !mounted) return;
-    setState(() {
-      _selectedDate = picked;
-      _useSelectedDate = true;
-      _selectedFilter = _HistoryFilter.today;
-      _customDateRange = null;
-    });
+  DateTime? _parseSaleDate(dynamic raw) {
+    if (raw == null) return null;
+    if (raw is DateTime) return raw;
+    if (raw is int) return DateTime.fromMillisecondsSinceEpoch(raw);
+    return DateTime.tryParse(raw.toString());
   }
 
-  Future<void> _pickDateRange() async {
-    final DateTime now = DateTime.now();
-    final DateTimeRange initialRange =
-        _customDateRange ??
-        DateTimeRange(start: DateTime(now.year, now.month, 1), end: now);
-
-    final DateTimeRange? picked = await showDateRangePicker(
-      context: context,
-      initialDateRange: initialRange,
-      firstDate: DateTime(2020),
-      lastDate: DateTime(now.year + 5),
-    );
-
-    if (picked == null || !mounted) return;
-    setState(() {
-      _customDateRange = picked;
-      _selectedFilter = _HistoryFilter.betweenDates;
-      _useSelectedDate = false;
-    });
+  String _formatDateTime(dynamic rawDate) {
+    final DateTime? dt = _parseSaleDate(rawDate);
+    if (dt == null) return 'Unknown date';
+    final String day = dt.day.toString().padLeft(2, '0');
+    final String month = dt.month.toString().padLeft(2, '0');
+    final String year = dt.year.toString();
+    final String hour = dt.hour.toString().padLeft(2, '0');
+    final String minute = dt.minute.toString().padLeft(2, '0');
+    return '$day/$month/$year $hour:$minute';
   }
 
-  void _applyFilter(_HistoryFilter filter) {
-    if (filter == _HistoryFilter.betweenDates) {
-      _pickDateRange();
-      return;
+  String _formatMoney(double value) {
+    final String currency = Currencies.selectedSymbol;
+    return '$currency${value.toStringAsFixed(2)}';
+  }
+
+  /// Computes selling price minus any item-level discount (never uses ogPrice).
+  double _effectiveUnitPrice(Map item) {
+    final double sellingPrice = ProductPricingHelper.toDouble(
+      item['price'] ?? item['sellingPrice'],
+      0.0,
+    );
+    final String discountType = (item['discountType'] ?? '').toString();
+    final double discountVal = ProductPricingHelper.toDouble(
+      item['discountValue'] ?? item['discount'],
+      0.0,
+    );
+
+    double itemDiscount = 0.0;
+    if (discountVal > 0) {
+      if (ProductPricingHelper.isPercentageType(discountType)) {
+        itemDiscount = sellingPrice * (discountVal / 100.0);
+      } else {
+        itemDiscount = discountVal;
+      }
     }
 
-    setState(() {
-      _selectedFilter = filter;
-      if (filter == _HistoryFilter.today) {
-        _useSelectedDate = true;
-        _selectedDate = DateTime.now();
-        _customDateRange = null;
+    final double helperUnit = ProductPricingHelper.unitFinalPrice(item);
+    final double candidate =
+    helperUnit > 0 ? helperUnit : (sellingPrice - itemDiscount);
+    final double fallback = (sellingPrice - itemDiscount).clamp(
+      0.0,
+      sellingPrice,
+    );
+    return candidate > 0 ? candidate : fallback;
+  }
+
+  String _saleStatus(Map sale) {
+    final String raw =
+    (sale['status'] ?? sale['paymentStatus'] ?? 'paid').toString().trim();
+    if (raw.isEmpty) return 'Paid';
+    return '${raw[0].toUpperCase()}${raw.substring(1).toLowerCase()}';
+  }
+
+  bool _isRefundedOrVoided(Map sale) {
+    if (sale['isRefunded'] == true || sale['isVoided'] == true) return true;
+    final String lower = _saleStatus(sale).toLowerCase();
+    return lower == 'refunded' ||
+        lower == 'refund' ||
+        lower == 'voided' ||
+        lower == 'void';
+  }
+
+  double _saleTotal(Map sale) {
+    final dynamic rawTotal = sale['grandTotal'] ??
+        sale['total'] ??
+        sale['amount'] ??
+        sale['totalAmount'] ??
+        0.0;
+    return ProductPricingHelper.toDouble(rawTotal, 0.0);
+  }
+
+  List _saleItems(Map sale) {
+    final dynamic rawItems = sale['items'] ?? sale['products'] ?? sale['cart'];
+    if (rawItems is List) return rawItems;
+    return const [];
+  }
+
+  Map<String, dynamic>? _findProductByName(String name) {
+    final String lower = name.trim().toLowerCase();
+    if (lower.isEmpty) return null;
+    for (final raw in Products.products) {
+      if (raw is Map &&
+          (raw['name']?.toString() ?? '').trim().toLowerCase() == lower) {
+        return Map<String, dynamic>.from(raw);
+      }
+    }
+    return null;
+  }
+
+  Map<String, double> _computeCartSummary(List items, Map sale) {
+    double itemsSubtotal = 0.0;
+    double itemDiscounts = 0.0;
+
+    for (final raw in items) {
+      if (raw is! Map) continue;
+      if (ProductPricingHelper.isDiscountRow(raw)) continue;
+      final int qty = ProductPricingHelper.safeQuantity(raw);
+      if (qty <= 0) continue;
+
+      final double sellingPrice = ProductPricingHelper.toDouble(
+        raw['price'] ?? raw['sellingPrice'],
+        0.0,
+      );
+      final double unitFinal = _effectiveUnitPrice(raw);
+      itemsSubtotal += sellingPrice * qty;
+      itemDiscounts += ((sellingPrice - unitFinal).clamp(0.0, sellingPrice)) * qty;
+    }
+
+    double extraDiscount = 0.0;
+    for (final raw in items) {
+      if (raw is! Map || !ProductPricingHelper.isDiscountRow(raw)) continue;
+      if (raw['isSelected'] == false) continue;
+      final double minSpend = ProductPricingHelper.minSpendFor(raw);
+      final double eligibleSubtotal =
+      (itemsSubtotal - itemDiscounts).clamp(0.0, double.infinity);
+      if (minSpend > 0 && eligibleSubtotal + 0.0001 < minSpend) continue;
+
+      final double val = ProductPricingHelper.toDouble(
+        raw['discountValue'] ?? raw['discount'],
+        0.0,
+      );
+      final String dType = raw['discountType']?.toString() ?? 'amount';
+      if (ProductPricingHelper.isPercentageType(dType)) {
+        extraDiscount +=
+            ProductPricingHelper.percentageToAmount(eligibleSubtotal, val);
       } else {
-        _useSelectedDate = false;
-        _customDateRange = null;
+        extraDiscount += val;
       }
-    });
+    }
+
+    if (extraDiscount == 0.0 && items.isEmpty) {
+      extraDiscount = ProductPricingHelper.toDouble(
+        sale['discount'] ?? sale['discounts'] ?? sale['discountAmount'],
+        0.0,
+      );
+    }
+
+    final double totalDiscount =
+    (itemDiscounts + extraDiscount).clamp(0.0, itemsSubtotal);
+    final double netSubtotal =
+    (itemsSubtotal - totalDiscount).clamp(0.0, double.infinity);
+
+    return {
+      'subtotal': itemsSubtotal,
+      'discount': totalDiscount,
+      'tax': 0.0,
+      'grandTotal': netSubtotal,
+    };
   }
 
-  void _toggleSearch() {
-    setState(() {
-      _isSearching = !_isSearching;
-      if (!_isSearching) {
-        _isScanning = false;
-        _searchController.clear();
-        _barcodeQuery = '';
-      }
+  List _ensureReceiptChain(Map sale) {
+    final List chain = [];
+    final List existingChain = (sale['receiptChain'] as List?) ?? const [];
+    if (existingChain.isNotEmpty) {
+    for (final raw in existingChain) {
+    if (raw is Map) {
+    chain.add(Map<String, dynamic>.from(raw));
+    }
+    }
+    return chain;
+    }
+
+    final String originalReceiptNo =
+    (sale['originalReceiptNumber'] ?? sale['receiptNumber'] ?? '')
+        .toString();
+    final dynamic originalDate = sale['originalDate'] ??
+    sale['date'] ??
+    sale['createdAt'] ??
+    sale['timestamp'];
+    final List originalItems =
+    (sale['originalItems'] as List?) ?? _saleItems(sale);
+
+    chain.add({
+    'stage': 'ORIGINAL RECEIPT',
+    'receiptNumber': originalReceiptNo,
+    'date': _parseSaleDate(originalDate)?.toIso8601String() ??
+    DateTime.now().toIso8601String(),
+    'proof': 'Original checkout transaction',
+    'items': originalItems,
     });
+
+    final List existingReplacements =
+    (sale['replacementHistory'] as List?) ?? const [];
+    for (int i = 0; i < existingReplacements.length; i++) {
+    if (existingReplacements[i] is Map) {
+    final Map rep = existingReplacements[i] as Map;
+    chain.add({
+    'stage': rep['stage']?.toString() ?? 'REPLACEMENT #${i + 1}',
+    'receiptNumber': rep['receiptNumber']?.toString() ?? originalReceiptNo,
+    'date': rep['date']?.toString() ?? DateTime.now().toIso8601String(),
+    'proof': rep['proof']?.toString() ?? '',
+    'oldItems': rep['oldItems'] ?? const [],
+    'newItems': rep['newItems'] ?? const [],
+    'oldAmount': rep['oldAmount'],
+    'newAmount': rep['newAmount'],
+    'owedBy': rep['owedBy'],
+    'items': rep['items'] ?? const [],
+    });
+    }
+    }
+
+    return chain;
   }
 
-  void _toggleScanner() {
-    setState(() {
-      _isScanning = !_isScanning;
-      if (_isScanning) {
-        _isSearching = true;
-      }
-    });
+  int _findSaleIndexInHistory(Map sale) {
+    final List currentList = History.historyNotifier.value;
+    final String targetReceiptNo =
+    (sale['receiptNumber']?.toString() ?? '').trim();
+    final String targetOriginalReceiptNo =
+    (sale['originalReceiptNumber']?.toString() ?? '').trim();
+    final String targetBarcode =
+    (sale['receiptBarcode']?.toString() ?? '').trim();
+
+    int foundIndex = currentList.indexWhere((entry) => identical(entry, sale));
+    if (foundIndex == -1 && targetBarcode.isNotEmpty) {
+      foundIndex = currentList.indexWhere(
+            (entry) =>
+        entry is Map &&
+            (entry['receiptBarcode']?.toString() ?? '').trim() == targetBarcode,
+      );
+    }
+    if (foundIndex == -1 && targetReceiptNo.isNotEmpty) {
+      foundIndex = currentList.indexWhere(
+            (entry) =>
+        entry is Map &&
+            ((entry['receiptNumber']?.toString() ?? '').trim() ==
+                targetReceiptNo ||
+                (entry['originalReceiptNumber']?.toString() ?? '').trim() ==
+                    targetReceiptNo),
+      );
+    }
+    if (foundIndex == -1 && targetOriginalReceiptNo.isNotEmpty) {
+      foundIndex = currentList.indexWhere(
+            (entry) =>
+        entry is Map &&
+            ((entry['originalReceiptNumber']?.toString() ?? '').trim() ==
+                targetOriginalReceiptNo ||
+                (entry['receiptNumber']?.toString() ?? '').trim() ==
+                    targetOriginalReceiptNo),
+      );
+    }
+    return foundIndex;
   }
 
-  void _onReceiptBarcodeScanned(String code) {
+  void _replaceHistoryEntry(Map originalSale, Map<String, dynamic> newSale) {
+    final List<dynamic> currentList = List<dynamic>.from(
+      History.historyNotifier.value,
+    );
+    final int idx = _findSaleIndexInHistory(originalSale);
+    if (idx != -1) {
+      currentList[idx] = newSale;
+    } else {
+      currentList.insert(0, newSale);
+    }
+    History.historyNotifier.value = currentList;
+    if (mounted) setState(() {});
+  }
+
+  void _restoreStockForItems(List items) {
+    for (final rawItem in items) {
+      if (rawItem is! Map || ProductPricingHelper.isDiscountRow(rawItem)) {
+        continue;
+      }
+
+      final int qty = ProductPricingHelper.safeQuantity(rawItem);
+      if (qty <= 0) continue;
+
+      final String barcode =
+      (rawItem['barcode']?.toString() ?? '').trim().toLowerCase();
+      final String name =
+      (rawItem['name']?.toString() ?? '').trim().toLowerCase();
+
+      int targetIndex = -1;
+      if (barcode.isNotEmpty) {
+        targetIndex = Products.products.indexWhere(
+              (p) =>
+          p is Map &&
+              (p['barcode']?.toString() ?? '').trim().toLowerCase() == barcode,
+        );
+      }
+      if (targetIndex == -1 && name.isNotEmpty) {
+        targetIndex = Products.products.indexWhere(
+              (p) =>
+          p is Map &&
+              (p['name']?.toString() ?? '').trim().toLowerCase() == name,
+        );
+      }
+
+      if (targetIndex != -1 && Products.products[targetIndex] is Map) {
+        final Map<String, dynamic> updatedProduct =
+        Map<String, dynamic>.from(Products.products[targetIndex] as Map);
+        final int currentStock =
+        ProductPricingHelper.toInt(updatedProduct['stock'], 0);
+        updatedProduct['stock'] = currentStock + qty;
+        Products.products[targetIndex] = updatedProduct;
+      }
+    }
+  }
+
+  void _deductStockForReplacement(String replacementProductName, int qty) {
+    if (replacementProductName.trim().isEmpty || qty <= 0) return;
+    final String lowerName = replacementProductName.trim().toLowerCase();
+    final int idx = Products.products.indexWhere(
+          (p) =>
+      p is Map &&
+          (p['name']?.toString() ?? '').trim().toLowerCase() == lowerName,
+    );
+    if (idx != -1 && Products.products[idx] is Map) {
+      final Map<String, dynamic> updated =
+      Map<String, dynamic>.from(Products.products[idx] as Map);
+      final int currentStock = ProductPricingHelper.toInt(updated['stock'], 0);
+      updated['stock'] = (currentStock - qty).clamp(0, 999999);
+      Products.products[idx] = updated;
+    }
+  }
+
+  String _generateReplacementReceiptNumber(
+      String originalReceiptNo,
+      int replacementIndex,
+      ) {
+    final String base = originalReceiptNo.trim().isNotEmpty
+        ? originalReceiptNo.trim()
+        : '${CustomTexts.storeNamePrefix}${DateTime.now().millisecondsSinceEpoch}';
+    return '$base-REP$replacementIndex';
+  }
+
+  Map<String, dynamic> _buildRefundedSale(
+      Map sale, {
+        List? selectedReturnEntries,
+      }) {
+    final DateTime now = DateTime.now();
+    final List chain = _ensureReceiptChain(sale);
+    final List allItems = _saleItems(sale);
+
+    final List existingRefunds = [];
+    final List rawExistingRefunds = (sale['refundHistory'] as List?) ?? const [];
+    for (final raw in rawExistingRefunds) {
+    if (raw is Map) {
+    existingRefunds.add(Map<String, dynamic>.from(raw));
+    }
+    }
+
+    final List productRows = [];
+    for (int i = 0; i < allItems.length; i++) {
+    final raw = allItems[i];
+    if (raw is Map && !ProductPricingHelper.isDiscountRow(raw)) {
+    productRows.add({
+    'index': i,
+    'item': Map<String, dynamic>.from(raw),
+    });
+    }
+    }
+
+    final Map<int, int> returnQtyByIndex = {};
+    if (selectedReturnEntries != null && selectedReturnEntries.isNotEmpty) {
+    for (final entry in selectedReturnEntries) {
+    final int idx = entry['itemIndex'] as int;
+    final int qty = (entry['returnQty'] as int?) ?? 0;
+    if (qty > 0) {
+    returnQtyByIndex[idx] = qty;
+    }
+    }
+    } else {
+    for (final row in productRows) {
+    final int idx = row['index'] as int;
+    final Map item = row['item'] as Map;
+    returnQtyByIndex[idx] = ProductPricingHelper.safeQuantity(item);
+    }
+    }
+
+    final List returnedItemsList = [];
+    final List remainingItemsList = [];
+    final List<String> returnedSummaryParts = [];
+    double refundedSubtotal = 0.0;
+    int totalReturnedUnits = 0;
+    int totalBoughtUnits = 0;
+
+    for (int i = 0; i < allItems.length; i++) {
+    final raw = allItems[i];
+    if (raw is! Map) continue;
+
+    if (ProductPricingHelper.isDiscountRow(raw)) {
+    remainingItemsList.add(Map<String, dynamic>.from(raw));
+    continue;
+    }
+
+    final Map<String, dynamic> itemMap = Map<String, dynamic>.from(raw);
+    final int boughtQty = ProductPricingHelper.safeQuantity(itemMap);
+    totalBoughtUnits += boughtQty;
+
+    final int retQty = (returnQtyByIndex[i] ?? 0).clamp(0, boughtQty);
+    final double unitPrice = _effectiveUnitPrice(itemMap);
+    final String itemName = itemMap['name']?.toString() ?? 'Item';
+
+    if (retQty > 0) {
+    totalReturnedUnits += retQty;
+    final double lineRefund = unitPrice * retQty;
+    refundedSubtotal += lineRefund;
+    returnedSummaryParts.add('$itemName (x$retQty)');
+
+    final Map<String, dynamic> retEntry = Map<String, dynamic>.from(itemMap);
+    retEntry['quantity'] = retQty;
+    retEntry['price'] = unitPrice;
+    returnedItemsList.add(retEntry);
+    }
+
+    final int keptQty = boughtQty - retQty;
+    if (keptQty > 0) {
+    final Map<String, dynamic> keptEntry = Map<String, dynamic>.from(itemMap);
+    keptEntry['quantity'] = keptQty;
+    remainingItemsList.add(keptEntry);
+    }
+    }
+
+    final bool isFullReturn =
+    totalBoughtUnits > 0 && totalReturnedUnits >= totalBoughtUnits;
+    final double refundedTotal = refundedSubtotal;
+
+    final int nextRefundNumber = existingRefunds.length + 1;
+    final String returnLabel = returnedSummaryParts.isNotEmpty
+    ? returnedSummaryParts.join(', ')
+        : 'All items';
+    final String proof = isFullReturn
+    ? 'Refunded on ${_formatDateTime(now)} (${sale['receiptNumber'] ?? 'Receipt'}) — $returnLabel (${_formatMoney(refundedTotal)})'
+        : 'Partial Refund #$nextRefundNumber on ${_formatDateTime(now)} — $returnLabel (${_formatMoney(refundedTotal)})';
+
+    final Map<String, dynamic> refundRecord = {
+    'stage': isFullReturn ? 'REFUNDED' : 'PARTIAL REFUND #$nextRefundNumber',
+    'receiptNumber': sale['receiptNumber']?.toString() ?? '',
+    'date': now.toIso8601String(),
+    'proof': proof,
+    'items': returnedItemsList,
+    'refundAmount': refundedTotal,
+    };
+
+    if (!isFullReturn) {
+    existingRefunds.add(refundRecord);
+    }
+
+    chain.add(refundRecord);
+
+    final Map<String, dynamic> updatedSale = Map<String, dynamic>.from(sale);
+    updatedSale['originalItems'] ??= List<dynamic>.from(allItems);
+    updatedSale['originalReceiptNumber'] ??=
+    (sale['receiptNumber']?.toString() ?? '');
+    updatedSale['originalDate'] ??=
+    _parseSaleDate(sale['date'] ?? sale['createdAt'] ?? sale['timestamp'])
+        ?.toIso8601String() ??
+    now.toIso8601String();
+    updatedSale['originalGrandTotal'] ??= _saleTotal(sale);
+
+    if (returnedItemsList.isNotEmpty) {
+    _restoreStockForItems(returnedItemsList);
+    updatedSale['stockRestored'] = true;
+    }
+
+    updatedSale['returnedItems'] = returnedItemsList;
+    updatedSale['refundAmount'] = refundedTotal;
+    updatedSale['refundHistory'] = existingRefunds;
+
+    if (isFullReturn) {
+    updatedSale['status'] = 'Refunded';
+    updatedSale['paymentStatus'] = 'Refunded';
+    updatedSale['isRefunded'] = true;
+    updatedSale['isVoided'] = false;
+    updatedSale['refundedAt'] = now.toIso8601String();
+    } else {
+    final Map<String, double> remSummary =
+    _computeCartSummary(remainingItemsList, sale);
+    updatedSale['items'] = remainingItemsList;
+    updatedSale['subtotal'] = remSummary['subtotal'] ?? 0.0;
+    updatedSale['discount'] = remSummary['discount'] ?? 0.0;
+    updatedSale['discounts'] = remSummary['discount'] ?? 0.0;
+    updatedSale['tax'] = remSummary['tax'] ?? 0.0;
+    updatedSale['grandTotal'] = remSummary['grandTotal'] ?? 0.0;
+    updatedSale['total'] = remSummary['grandTotal'] ?? 0.0;
+    updatedSale['status'] = 'Partial Refund';
+    updatedSale['paymentStatus'] = 'Partial Refund';
+    updatedSale['isRefunded'] = false;
+    updatedSale['isVoided'] = false;
+    updatedSale['partialRefundedAt'] = now.toIso8601String();
+    }
+
+    updatedSale['replacementProof'] = proof;
+    updatedSale['receiptChain'] = chain;
+    updatedSale['updatedAt'] = now.toIso8601String();
+    return updatedSale;
+  }
+
+  void _applyVoid(Map sale) {
+    final Map<String, dynamic> updatedSale = Map<String, dynamic>.from(sale);
+    if (updatedSale['stockRestored'] != true) {
+      _restoreStockForItems(_saleItems(updatedSale));
+      updatedSale['stockRestored'] = true;
+    }
+    updatedSale['status'] = 'Voided';
+    updatedSale['paymentStatus'] = 'Voided';
+    updatedSale['isVoided'] = true;
+    updatedSale['isRefunded'] = false;
+    updatedSale['updatedAt'] = DateTime.now().toIso8601String();
+
+    _replaceHistoryEntry(sale, updatedSale);
+
+    ScaffoldMessenger.of(context).clearSnackBars();
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Sale voided and item stock restored.'),
+        duration: Duration(seconds: 2),
+      ),
+    );
+  }
+
+  void _applyRefund(Map sale) {
+    final Map<String, dynamic> updatedSale = _buildRefundedSale(sale);
+    _replaceHistoryEntry(sale, updatedSale);
+
+    ScaffoldMessenger.of(context).clearSnackBars();
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Sale refunded and item stock restored.'),
+        duration: Duration(seconds: 2),
+      ),
+    );
+  }
+
+  Map<String, dynamic> _buildReplacementSale({
+    required Map sale,
+    required List replacementEntries,
+    String? owedByOverride, // 'customer' | 'me' | null (auto from price diff)
+  }) {
+    final List chain = _ensureReceiptChain(sale);
+    final List originalItemsList =
+    List<dynamic>.from((sale['originalItems'] as List?) ?? _saleItems(sale));
+    final String originalReceiptNo =
+    (sale['originalReceiptNumber'] ??
+    sale['receiptNumber'] ??
+    chain.first['receiptNumber'] ??
+    '')
+        .toString()
+        .trim();
+    final dynamic rawOriginalDate = sale['originalDate'] ??
+    sale['date'] ??
+    sale['createdAt'] ??
+    sale['timestamp'];
+    final String originalDateIso =
+    _parseSaleDate(rawOriginalDate)?.toIso8601String() ??
+    DateTime.now().toIso8601String();
+
+    final Map<String, double> originalSummary =
+    _computeCartSummary(originalItemsList, sale);
+    final double origSubtotal = sale['originalSubtotal'] != null
+    ? ProductPricingHelper.toDouble(sale['originalSubtotal'])
+        : (originalSummary['subtotal'] ?? 0.0);
+    final double origDiscounts = sale['originalDiscounts'] != null
+    ? ProductPricingHelper.toDouble(sale['originalDiscounts'])
+        : (originalSummary['discount'] ?? 0.0);
+    final double origTax = sale['originalTax'] != null
+    ? ProductPricingHelper.toDouble(sale['originalTax'])
+        : (originalSummary['tax'] ?? 0.0);
+    final double origGrandTotal = sale['originalGrandTotal'] != null
+    ? ProductPricingHelper.toDouble(sale['originalGrandTotal'])
+        : (_saleTotal(sale) > 0
+    ? _saleTotal(sale)
+        : (originalSummary['grandTotal'] ?? 0.0));
+
+    final String preservedBarcode =
+    (sale['receiptBarcode']?.toString() ?? '').trim();
+
+    final List existingReplacements = [];
+    final List rawExistingReps =
+    (sale['replacementHistory'] as List?) ?? const [];
+    for (final raw in rawExistingReps) {
+    if (raw is Map) {
+    existingReplacements.add(Map<String, dynamic>.from(raw));
+    }
+    }
+
+    final int nextRepNumber = existingReplacements.length + 1;
+    final String newReceiptNo =
+    _generateReplacementReceiptNumber(originalReceiptNo, nextRepNumber);
+    final DateTime now = DateTime.now();
+
+    final Map<int, List> entriesByItemIndex = {};
+    for (final entry in replacementEntries) {
+    final int idx = entry['itemIndex'] as int;
+    entriesByItemIndex.putIfAbsent(idx, () => []).add(entry);
+    }
+
+    final List rawSaleItems = _saleItems(sale);
+    final List updatedItems = [];
+    final List returnedItems = [];
+    final List<String> proofLines = [];
+    final List oldItemsSnapshot = [];
+    final List newItemsSnapshot = [];
+
+    double totalPrevPrice = 0.0;
+    double totalNewPrice = 0.0;
+
+    for (int i = 0; i < rawSaleItems.length; i++) {
+    final raw = rawSaleItems[i];
+    if (raw is! Map) continue;
+    final Map<String, dynamic> baseItem = Map<String, dynamic>.from(raw);
+
+    if (entriesByItemIndex.containsKey(i)) {
+    final int totalItemQty = ProductPricingHelper.safeQuantity(baseItem);
+    final double oldUnitEffective = _effectiveUnitPrice(baseItem);
+    final String origName = baseItem['name']?.toString() ?? 'Item';
+
+    int totalPrevReplacedQty = 0;
+    for (final repEntry in entriesByItemIndex[i]!) {
+    final int pQty =
+    ((repEntry['prevQty'] ?? repEntry['qty']) as int? ?? 1)
+        .clamp(1, totalItemQty);
+    totalPrevReplacedQty += pQty;
+    }
+    totalPrevReplacedQty = totalPrevReplacedQty.clamp(1, totalItemQty);
+
+    final int remainingQty = (totalItemQty - totalPrevReplacedQty).clamp(
+    0,
+    totalItemQty,
+    );
+    if (remainingQty > 0) {
+    final Map<String, dynamic> keptItem =
+    Map<String, dynamic>.from(baseItem);
+    keptItem['quantity'] = remainingQty;
+    updatedItems.add(keptItem);
+    }
+
+    int distributedPrevQty = 0;
+    final List itemRepList = entriesByItemIndex[i]!;
+    for (int r = 0; r < itemRepList.length; r++) {
+    final Map<String, dynamic> repEntry = itemRepList[r];
+    int prevQty =
+    ((repEntry['prevQty'] ?? repEntry['qty']) as int? ?? 1)
+        .clamp(1, totalPrevReplacedQty);
+    if (r == itemRepList.length - 1) {
+    prevQty = (totalPrevReplacedQty - distributedPrevQty)
+        .clamp(1, totalPrevReplacedQty);
+    } else {
+    prevQty = prevQty.clamp(
+    1,
+    (totalPrevReplacedQty - distributedPrevQty)
+        .clamp(1, totalPrevReplacedQty),
+    );
+    }
+    distributedPrevQty += prevQty;
+
+    final int newQty =
+    ((repEntry['newQty'] ?? repEntry['qty'] ?? prevQty) as int)
+        .clamp(1, 999999);
+
+    final String replacedWithName =
+    repEntry['replacementProduct']?.toString() ?? '';
+
+    returnedItems.add({
+    ...Map<String, dynamic>.from(baseItem),
+    'quantity': prevQty,
+    });
+
+    final Map<String, dynamic>? matchedProduct =
+    _findProductByName(replacedWithName);
+    final Map<String, dynamic> replacedItem =
+    Map<String, dynamic>.from(baseItem);
+
+    if (matchedProduct != null) {
+    replacedItem['name'] = matchedProduct['name'] ?? replacedWithName;
+    replacedItem['barcode'] =
+    matchedProduct['barcode'] ?? replacedItem['barcode'];
+    replacedItem['price'] =
+    matchedProduct['price'] ?? replacedItem['price'];
+    replacedItem['discountType'] =
+    matchedProduct['discountType'] ?? 'amount';
+    replacedItem['discountValue'] =
+    matchedProduct['discountValue'] ?? 0.0;
+    replacedItem['discount'] = replacedItem['discountValue'];
+    replacedItem['freeCount'] = matchedProduct['freeCount'] ?? 0;
+    replacedItem['freeProductName'] =
+    matchedProduct['freeProductName'] ?? '';
+    replacedItem['freeProductPrice'] =
+    matchedProduct['freeProductPrice'] ?? 0.0;
+    replacedItem['freeProductQty'] =
+    matchedProduct['freeProductQty'] ?? 0;
+    } else if (replacedWithName.isNotEmpty) {
+    replacedItem['name'] = replacedWithName;
+    }
+
+    replacedItem['quantity'] = newQty;
+    updatedItems.add(replacedItem);
+
+    final double newUnitEffective = _effectiveUnitPrice(replacedItem);
+    final double linePrevAmount = oldUnitEffective * prevQty;
+    final double lineNewAmount = newUnitEffective * newQty;
+
+    totalPrevPrice += linePrevAmount;
+    totalNewPrice += lineNewAmount;
+
+    oldItemsSnapshot.add({
+    'name': origName,
+    'quantity': prevQty,
+    'price': oldUnitEffective,
+    });
+
+    newItemsSnapshot.add({
+    'name': replacedItem['name']?.toString() ?? replacedWithName,
+    'quantity': newQty,
+    'price': newUnitEffective,
+    });
+
+    _deductStockForReplacement(replacedWithName, newQty);
+
+    final double diff = (lineNewAmount - linePrevAmount).abs();
+    final String resolvedOwer = owedByOverride ??
+    (lineNewAmount > linePrevAmount
+    ? 'customer'
+        : lineNewAmount < linePrevAmount
+    ? 'me'
+        : 'even');
+    final String owerLabel = resolvedOwer == 'customer'
+    ? 'Balance Due:'
+        : resolvedOwer == 'me'
+    ? 'Refund Due:'
+        : 'Even Exchange:';
+
+    proofLines.add(
+    'Replaced ${prevQty}x "$origName" -> ${newQty}x "${replacedItem['name']}" ($owerLabel ${_formatMoney(diff)})',
+    );
+    }
+    } else {
+    updatedItems.add(baseItem);
+    }
+    }
+
+    if (sale['stockRestored'] != true && returnedItems.isNotEmpty) {
+    _restoreStockForItems(returnedItems);
+    }
+
+    final Map<String, double> summary = _computeCartSummary(updatedItems, sale);
+    final double netDelta = totalNewPrice - totalPrevPrice;
+    final String resolvedOwer = owedByOverride ??
+    (netDelta > 0
+    ? 'customer'
+        : netDelta < 0
+    ? 'me'
+        : 'even');
+    final String owerLabel = resolvedOwer == 'customer'
+    ? 'Balance Due:'
+        : resolvedOwer == 'me'
+    ? 'Refund Due:'
+        : 'Even Exchange:';
+
+    final String singleEventProof =
+    '${proofLines.join(' | ')} — $owerLabel ${_formatMoney(netDelta.abs())} (Date: ${_formatDateTime(now)})';
+
+    final Map<String, dynamic> newRepRecord = {
+    'stage': 'REPLACEMENT #$nextRepNumber',
+    'receiptNumber': newReceiptNo,
+    'date': now.toIso8601String(),
+    'proof': singleEventProof,
+    'oldItems': oldItemsSnapshot,
+    'newItems': newItemsSnapshot,
+    'oldAmount': totalPrevPrice,
+    'newAmount': totalNewPrice,
+    'owedBy': resolvedOwer,
+    'items': newItemsSnapshot,
+    };
+
+    existingReplacements.add(newRepRecord);
+    chain.add(newRepRecord);
+
+    final String combinedProof = existingReplacements
+        .map((e) => '[${e['stage']}] ${e['proof'] ?? ''}')
+        .join('\n');
+
+    return {
+    ...Map<String, dynamic>.from(sale),
+    'items': updatedItems,
+    'originalItems': originalItemsList,
+    'originalReceiptNumber': originalReceiptNo,
+    'originalDate': originalDateIso,
+    'originalSubtotal': origSubtotal,
+    'originalDiscounts': origDiscounts,
+    'originalTax': origTax,
+    'originalGrandTotal': origGrandTotal,
+    'subtotal': summary['subtotal'] ?? 0.0,
+    'discount': summary['discount'] ?? 0.0,
+    'discounts': summary['discount'] ?? 0.0,
+    'tax': summary['tax'] ?? 0.0,
+    'grandTotal': summary['grandTotal'] ?? 0.0,
+    'total': summary['grandTotal'] ?? 0.0,
+    'receiptNumber': newReceiptNo,
+    'receiptBarcode': preservedBarcode,
+    'status': 'Replaced',
+    'paymentStatus': 'Replaced',
+    'isReplaced': true,
+    'isRefunded': false,
+    'isVoided': false,
+    'stockRestored': true,
+    'replacementProof': combinedProof,
+    'receiptChain': chain,
+    'replacementHistory': existingReplacements,
+    'replacedAt': now.toIso8601String(),
+    'updatedAt': now.toIso8601String(),
+    };
+  }
+
+  void _applyReplacement({
+    required Map sale,
+    required List replacementEntries,
+    String? owedByOverride,
+  }) {
+    final Map<String, dynamic> replacementSale = _buildReplacementSale(
+      sale: sale,
+      replacementEntries: replacementEntries,
+      owedByOverride: owedByOverride,
+    );
+
+    _replaceHistoryEntry(sale, replacementSale);
+
+    ScaffoldMessenger.of(context).clearSnackBars();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          'Replacement receipt ${replacementSale['receiptNumber']} created with same barcode.',
+        ),
+        duration: const Duration(seconds: 2),
+      ),
+    );
+  }
+
+  void _openReprintReceiptDialog(Map sale) {
+    final Map<String, dynamic> saleMap = Map<String, dynamic>.from(sale);
+    final List items = _saleItems(saleMap);
+    final Map<String, double> summary = _computeCartSummary(items, saleMap);
+
+    saleMap['items'] = items;
+    saleMap['subtotal'] ??= summary['subtotal'] ?? 0.0;
+    saleMap['discounts'] ??= summary['discount'] ?? 0.0;
+    saleMap['tax'] ??= summary['tax'] ?? 0.0;
+    saleMap['grandTotal'] = _saleTotal(saleMap) > 0
+        ? _saleTotal(saleMap)
+        : (summary['grandTotal'] ?? 0.0);
+    saleMap['receiptChain'] = _ensureReceiptChain(saleMap);
+    saleMap['refundHistory'] = List<dynamic>.from(
+      (saleMap['refundHistory'] as List?) ?? const [],
+    );
+
+    showDialog(
+      context: context,
+      builder: (receiptCtx) => AlertDialog(
+        title: CustomTexts.titleText(
+          title: 'Receipt Preview',
+          fontSize: 18,
+          isLightColor: false,
+        ),
+        content: SingleChildScrollView(
+          child: PrintReceiptWidget(sale: saleMap),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(receiptCtx).pop(),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _openRefundOrReplaceDialog(Map sale) {
+    final List indexedSaleItems = [];
+    final List allRawItems = _saleItems(sale);
+    for (int i = 0; i < allRawItems.length; i++) {
+    final raw = allRawItems[i];
+    if (raw is Map && !ProductPricingHelper.isDiscountRow(raw)) {
+    indexedSaleItems.add({
+    'saleIndex': i,
+    'item': raw,
+    });
+    }
+    }
+
+    final List<String> availableProductNames = Products.products
+        .whereType()
+        .map((p) => p['name']?.toString() ?? '')
+        .where((name) => name.isNotEmpty)
+        .toSet()
+        .toList();
+
+    String mode = 'refund'; // 'refund' | 'replace'
+    String owedBy = 'customer'; // 'customer' | 'me'
+    bool userSelectedOwer = false;
+
+    final Map<int, bool> selectedForReturn = {
+    for (int i = 0; i < indexedSaleItems.length; i++) i: true,
+    };
+    final Map<int, int> returnQtyPerItem = {
+    for (int i = 0; i < indexedSaleItems.length; i++)
+    i: ProductPricingHelper.safeQuantity(indexedSaleItems[i]['item'] as Map)
+        .clamp(1, 999999),
+    };
+
+    final Map<int, bool> selectedForReplace = {
+    for (int i = 0; i < indexedSaleItems.length; i++) i: i == 0,
+    };
+    final Map<int, int> prevQtyPerItem = {
+    for (int i = 0; i < indexedSaleItems.length; i++)
+    i: 1.clamp(
+    1,
+    ProductPricingHelper.safeQuantity(indexedSaleItems[i]['item'] as Map),
+    ),
+    };
+    final Map<int, int> newQtyPerItem = {
+    for (int i = 0; i < indexedSaleItems.length; i++) i: 1,
+    };
+    final Map<int, String> chosenReplacementProduct = {
+    for (int i = 0; i < indexedSaleItems.length; i++)
+    i: (() {
+    final String origName =
+    (indexedSaleItems[i]['item'] as Map)['name']?.toString() ?? '';
+    if (availableProductNames.contains(origName)) return origName;
+    return availableProductNames.isNotEmpty
+    ? availableProductNames.first
+        : origName;
+    })(),
+    };
+    String? validationError;
+
+    void syncAutoOwer(
+    void Function(void Function()) setDialogState,
+    ) {
+    if (userSelectedOwer) return;
+    double oldSum = 0.0;
+    double newSum = 0.0;
+    for (int i = 0; i < indexedSaleItems.length; i++) {
+    if (selectedForReplace[i] != true) continue;
+    final Map item = indexedSaleItems[i]['item'] as Map;
+    final int maxPrev =
+    ProductPricingHelper.safeQuantity(item).clamp(1, 999999);
+    final int pQty = (prevQtyPerItem[i] ?? 1).clamp(1, maxPrev);
+    final int nQty = (newQtyPerItem[i] ?? 1).clamp(1, 999999);
+    final double oldUnit = _effectiveUnitPrice(item);
+    final String repName = chosenReplacementProduct[i] ?? '';
+    final Map<String, dynamic>? matched = _findProductByName(repName);
+    final double newUnit =
+    matched != null ? _effectiveUnitPrice(matched) : oldUnit;
+    oldSum += oldUnit * pQty;
+    newSum += newUnit * nQty;
+    }
+    setDialogState(() {
+    owedBy = newSum >= oldSum ? 'customer' : 'me';
+    });
+    }
+
+    showDialog(
+    context: context,
+    builder: (dialogCtx) {
+    return StatefulBuilder(
+    builder: (context, setDialogState) {
+    if (!userSelectedOwer && mode == 'replace') {
+    double oldSum = 0.0;
+    double newSum = 0.0;
+    for (int i = 0; i < indexedSaleItems.length; i++) {
+    if (selectedForReplace[i] != true) continue;
+    final Map item = indexedSaleItems[i]['item'] as Map;
+    final int maxPrev =
+    ProductPricingHelper.safeQuantity(item).clamp(1, 999999);
+    final int pQty = (prevQtyPerItem[i] ?? 1).clamp(1, maxPrev);
+    final int nQty = (newQtyPerItem[i] ?? 1).clamp(1, 999999);
+    final double oldUnit = _effectiveUnitPrice(item);
+    final String repName = chosenReplacementProduct[i] ?? '';
+    final Map<String, dynamic>? matched = _findProductByName(repName);
+    final double newUnit =
+    matched != null ? _effectiveUnitPrice(matched) : oldUnit;
+    oldSum += oldUnit * pQty;
+    newSum += newUnit * nQty;
+    }
+    owedBy = newSum >= oldSum ? 'customer' : 'me';
+    }
+
+    List collectSelectedReturns() {
+    final List pickedReturns = [];
+    for (int i = 0; i < indexedSaleItems.length; i++) {
+    if (selectedForReturn[i] == true) {
+    final Map item = indexedSaleItems[i]['item'] as Map;
+    final int maxQty =
+    ProductPricingHelper.safeQuantity(item).clamp(1, 999999);
+    final int chosenQty =
+    (returnQtyPerItem[i] ?? maxQty).clamp(1, maxQty);
+    pickedReturns.add({
+    'itemIndex': indexedSaleItems[i]['saleIndex'],
+    'item': item,
+    'returnQty': chosenQty,
+    });
+    }
+    }
+    return pickedReturns;
+    }
+
+    List collectSelectedReplacements() {
+    final List pickedEntries = [];
+    for (int i = 0; i < indexedSaleItems.length; i++) {
+    if (selectedForReplace[i] == true) {
+    final Map item = indexedSaleItems[i]['item'] as Map;
+    final int maxPrevQty =
+    ProductPricingHelper.safeQuantity(item).clamp(1, 999999);
+    final int chosenPrevQty =
+    (prevQtyPerItem[i] ?? 1).clamp(1, maxPrevQty);
+    final int chosenNewQty =
+    (newQtyPerItem[i] ?? chosenPrevQty).clamp(1, 999999);
+    pickedEntries.add({
+    'itemIndex': indexedSaleItems[i]['saleIndex'],
+    'originalItem': item,
+    'replacementProduct': chosenReplacementProduct[i] ??
+    (item['name']?.toString() ?? 'Item'),
+    'prevQty': chosenPrevQty,
+    'newQty': chosenNewQty,
+    'qty': chosenPrevQty,
+    });
+    }
+    }
+    return pickedEntries;
+    }
+
+    double estimatedReturnSubtotal = 0.0;
+    int totalPickedReturnQty = 0;
+    int totalBoughtQtyAllItems = 0;
+    for (int i = 0; i < indexedSaleItems.length; i++) {
+    final Map item = indexedSaleItems[i]['item'] as Map;
+    final int maxQty =
+    ProductPricingHelper.safeQuantity(item).clamp(1, 999999);
+    totalBoughtQtyAllItems += maxQty;
+    if (selectedForReturn[i] == true) {
+    final int rQty =
+    (returnQtyPerItem[i] ?? maxQty).clamp(1, maxQty);
+    totalPickedReturnQty += rQty;
+    estimatedReturnSubtotal += _effectiveUnitPrice(item) * rQty;
+    }
+    }
+    final double estimatedRefundTotal = estimatedReturnSubtotal;
+
+    return AlertDialog(
+    title: CustomTexts.titleText(
+    title: 'Refund / Replace',
+    fontSize: 18,
+    isLightColor: false,
+    ),
+    content: SingleChildScrollView(
+    child: Column(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+    Row(
+    children: [
+    Expanded(
+    child: ChoiceChip(
+    label: const Center(child: Text('Refund')),
+    selected: mode == 'refund',
+    onSelected: (_) => setDialogState(() {
+    mode = 'refund';
+    validationError = null;
+    }),
+    ),
+    ),
+    const SizedBox(width: 8),
+    Expanded(
+    child: ChoiceChip(
+    label: const Center(child: Text('Replace')),
+    selected: mode == 'replace',
+    onSelected: (_) => setDialogState(() {
+    mode = 'replace';
+    validationError = null;
+    }),
+    ),
+    ),
+    ],
+    ),
+    const SizedBox(height: 12),
+    if (mode == 'refund') ...[
+    Row(
+    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+    children: [
+    const Flexible(
+    child: Text(
+    'Select item(s) and quantity to return:',
+    style: TextStyle(
+    fontSize: 12,
+    fontWeight: FontWeight.w600,
+    ),
+    ),
+    ),
+    if (indexedSaleItems.isNotEmpty)
+    TextButton(
+    style: TextButton.styleFrom(
+    padding: EdgeInsets.zero,
+    minimumSize: const Size(0, 28),
+    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    ),
+    onPressed: () {
+    final bool allCurrentlySelected =
+    totalPickedReturnQty >=
+    totalBoughtQtyAllItems &&
+    totalBoughtQtyAllItems > 0;
+    setDialogState(() {
+    for (int i = 0;
+    i < indexedSaleItems.length;
+    i++) {
+    final Map item =
+    indexedSaleItems[i]['item'] as Map;
+    final int maxQty = ProductPricingHelper
+        .safeQuantity(item)
+        .clamp(1, 999999);
+    selectedForReturn[i] =
+    !allCurrentlySelected;
+    returnQtyPerItem[i] = maxQty;
+    }
+    validationError = null;
+    });
+    },
+    child: Text(
+    totalPickedReturnQty >=
+    totalBoughtQtyAllItems &&
+    totalBoughtQtyAllItems > 0
+    ? 'Unselect All'
+        : 'Select All',
+    style: const TextStyle(fontSize: 11),
+    ),
+    ),
+    ],
+    ),
+    const SizedBox(height: 6),
+    if (indexedSaleItems.isEmpty)
+    const Text(
+    'No items found in this sale. Confirm full refund?',
+    )
+    else ...[
+    ...List.generate(indexedSaleItems.length, (idx) {
+    final Map item = indexedSaleItems[idx]['item'] as Map;
+    final String itemName =
+    item['name']?.toString() ?? 'Item';
+    final int maxQty =
+    ProductPricingHelper.safeQuantity(item)
+        .clamp(1, 999999);
+    final int currentRetQty =
+    (returnQtyPerItem[idx] ?? maxQty)
+        .clamp(1, maxQty);
+    final bool checked = selectedForReturn[idx] == true;
+    final double unitPrice = _effectiveUnitPrice(item);
+
+    return Card(
+    margin: const EdgeInsets.only(bottom: 8),
+    child: Padding(
+    padding: const EdgeInsets.all(8),
+    child: Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+    CheckboxListTile(
+    contentPadding: EdgeInsets.zero,
+    value: checked,
+    title: Text(
+    '$itemName (bought x$maxQty)',
+    style: const TextStyle(fontSize: 13),
+    ),
+    subtitle: Text(
+    '${_formatMoney(unitPrice)} each',
+    style: TextStyle(
+    fontSize: 11,
+    color: Colors.grey.shade600,
+    ),
+    ),
+    onChanged: (val) {
+    setDialogState(() {
+    selectedForReturn[idx] = val == true;
+    if (val == true &&
+    (returnQtyPerItem[idx] ?? 0) <=
+    0) {
+    returnQtyPerItem[idx] = maxQty;
+    }
+    validationError = null;
+    });
+    },
+    ),
+    if (checked)
+    Row(
+    mainAxisAlignment:
+    MainAxisAlignment.spaceBetween,
+    children: [
+    const Text(
+    'Return Qty:',
+    style: TextStyle(
+    fontSize: 12,
+    fontWeight: FontWeight.w500,
+    ),
+    ),
+    Row(
+    children: [
+    IconButton(
+    visualDensity:
+    VisualDensity.compact,
+    icon: const Icon(
+    Icons.remove_circle_outline,
+    ),
+    onPressed: currentRetQty > 1
+    ? () => setDialogState(() {
+    returnQtyPerItem[idx] =
+    currentRetQty - 1;
+    })
+        : null,
+    ),
+    Text(
+    '$currentRetQty / $maxQty',
+    style: const TextStyle(
+    fontWeight: FontWeight.bold,
+    ),
+    ),
+    IconButton(
+    visualDensity:
+    VisualDensity.compact,
+    icon: const Icon(
+    Icons.add_circle_outline,
+    ),
+    onPressed: currentRetQty < maxQty
+    ? () => setDialogState(() {
+    returnQtyPerItem[idx] =
+    currentRetQty + 1;
+    })
+        : null,
+    ),
+    ],
+    ),
+    ],
+    ),
+    ],
+    ),
+    ),
+    );
+    }),
+    Container(
+    padding: const EdgeInsets.all(8),
+    decoration: BoxDecoration(
+    color: Colors.grey.shade100,
+    borderRadius: BorderRadius.circular(6),
+    ),
+    child: Row(
+    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+    children: [
+    Text(
+    'Returning $totalPickedReturnQty / $totalBoughtQtyAllItems units:',
+    style: const TextStyle(
+    fontSize: 12,
+    fontWeight: FontWeight.w600,
+    ),
+    ),
+    Text(
+    _formatMoney(estimatedRefundTotal),
+    style: const TextStyle(
+    fontSize: 12,
+    fontWeight: FontWeight.bold,
+    ),
+    ),
+    ],
+    ),
+    ),
+    ],
+    ] else ...[
+    const Text(
+    'Select item(s), previous & new quantities, and replacement product:',
+    style: TextStyle(
+    fontSize: 12,
+    fontWeight: FontWeight.w600,
+    ),
+    ),
+    const SizedBox(height: 8),
+    if (indexedSaleItems.isEmpty)
+    const Text('No items found in this sale.')
+    else
+    ...List.generate(indexedSaleItems.length, (idx) {
+    final Map item = indexedSaleItems[idx]['item'] as Map;
+    final String itemName =
+    item['name']?.toString() ?? 'Item';
+    final int maxPrevQty =
+    ProductPricingHelper.safeQuantity(item)
+        .clamp(1, 999999);
+    final int currentPrevQty =
+    (prevQtyPerItem[idx] ?? 1).clamp(1, maxPrevQty);
+    final int currentNewQty =
+    (newQtyPerItem[idx] ?? 1).clamp(1, 999999);
+    final bool checked = selectedForReplace[idx] == true;
+    final List<String> dropdownItems =
+    availableProductNames.isNotEmpty
+    ? availableProductNames
+        : [itemName];
+    final String currentDropdownVal =
+    dropdownItems.contains(
+    chosenReplacementProduct[idx])
+    ? chosenReplacementProduct[idx]!
+        : dropdownItems.first;
+
+    return Card(
+    margin: const EdgeInsets.only(bottom: 8),
+    child: Padding(
+    padding: const EdgeInsets.all(8),
+    child: Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+    CheckboxListTile(
+    contentPadding: EdgeInsets.zero,
+    value: checked,
+    title: Text('$itemName (bought x$maxPrevQty)'),
+    onChanged: (val) {
+    setDialogState(() {
+    selectedForReplace[idx] = val == true;
+    validationError = null;
+    });
+    syncAutoOwer(setDialogState);
+    },
+    ),
+    if (checked) ...[
+    Row(
+    mainAxisAlignment:
+    MainAxisAlignment.spaceBetween,
+    children: [
+    const Text(
+    'Previous Item Qty:',
+    style: TextStyle(
+    fontSize: 12,
+    fontWeight: FontWeight.w500,
+    ),
+    ),
+    Row(
+    children: [
+    IconButton(
+    visualDensity:
+    VisualDensity.compact,
+    icon: const Icon(
+    Icons.remove_circle_outline,
+    ),
+    onPressed: currentPrevQty > 1
+    ? () {
+    setDialogState(() {
+    prevQtyPerItem[idx] =
+    currentPrevQty - 1;
+    });
+    syncAutoOwer(setDialogState);
+    }
+        : null,
+    ),
+    Text(
+    '$currentPrevQty / $maxPrevQty',
+    style: const TextStyle(
+    fontWeight: FontWeight.bold,
+    ),
+    ),
+    IconButton(
+    visualDensity:
+    VisualDensity.compact,
+    icon: const Icon(
+    Icons.add_circle_outline,
+    ),
+    onPressed:
+    currentPrevQty < maxPrevQty
+    ? () {
+    setDialogState(() {
+    prevQtyPerItem[idx] =
+    currentPrevQty +
+    1;
+    });
+    syncAutoOwer(
+    setDialogState,
+    );
+    }
+        : null,
+    ),
+    ],
+    ),
+    ],
+    ),
+    Row(
+    mainAxisAlignment:
+    MainAxisAlignment.spaceBetween,
+    children: [
+    const Text(
+    'New Item Qty:',
+    style: TextStyle(
+    fontSize: 12,
+    fontWeight: FontWeight.w500,
+    ),
+    ),
+    Row(
+    children: [
+    IconButton(
+    visualDensity:
+    VisualDensity.compact,
+    icon: const Icon(
+    Icons.remove_circle_outline,
+    ),
+    onPressed: currentNewQty > 1
+    ? () {
+    setDialogState(() {
+    newQtyPerItem[idx] =
+    currentNewQty - 1;
+    });
+    syncAutoOwer(setDialogState);
+    }
+        : null,
+    ),
+    Text(
+    'x$currentNewQty',
+    style: const TextStyle(
+    fontWeight: FontWeight.bold,
+    ),
+    ),
+    IconButton(
+    visualDensity:
+    VisualDensity.compact,
+    icon: const Icon(
+    Icons.add_circle_outline,
+    ),
+    onPressed: () {
+    setDialogState(() {
+    newQtyPerItem[idx] =
+    currentNewQty + 1;
+    });
+    syncAutoOwer(setDialogState);
+    },
+    ),
+    ],
+    ),
+    ],
+    ),
+    const SizedBox(height: 6),
+    DropdownButtonFormField<String>(
+    initialValue: currentDropdownVal,
+    decoration: const InputDecoration(
+    labelText: 'Replace With Product',
+    isDense: true,
+    ),
+    items: dropdownItems
+        .map(
+    (pName) => DropdownMenuItem<String>(
+    value: pName,
+    child: Text(
+    pName,
+    overflow: TextOverflow.ellipsis,
+    ),
+    ),
+    )
+        .toList(),
+    onChanged: (val) {
+    if (val != null) {
+    setDialogState(() {
+    chosenReplacementProduct[idx] = val;
+    });
+    syncAutoOwer(setDialogState);
+    }
+    },
+    ),
+    ],
+    ],
+    ),
+    ),
+    );
+    }),
+    const SizedBox(height: 6),
+    const Text(
+    'Change Due / Who owes money:',
+    style: TextStyle(
+    fontSize: 12,
+    fontWeight: FontWeight.w600,
+    ),
+    ),
+    const SizedBox(height: 6),
+    Row(
+    children: [
+    Expanded(
+    child: ChoiceChip(
+    label: const Center(
+    child: Text(
+    'Balance Due',
+    style: TextStyle(fontSize: 11),
+    ),
+    ),
+    selected: owedBy == 'customer',
+    onSelected: (_) => setDialogState(() {
+    owedBy = 'customer';
+    userSelectedOwer = true;
+    }),
+    ),
+    ),
+    const SizedBox(width: 8),
+    Expanded(
+    child: ChoiceChip(
+    label: const Center(
+    child: Text(
+    'Refund Due',
+    style: TextStyle(fontSize: 11),
+    ),
+    ),
+    selected: owedBy == 'me',
+    onSelected: (_) => setDialogState(() {
+    owedBy = 'me';
+    userSelectedOwer = true;
+    }),
+    ),
+    ),
+    ],
+    ),
+    ],
+    if (validationError != null) ...[
+    const SizedBox(height: 6),
+    Text(
+    validationError!,
+    style: const TextStyle(
+    color: Colors.red,
+    fontSize: 12,
+    fontWeight: FontWeight.w600,
+    ),
+    ),
+    ],
+    ],
+    ),
+    ),
+    actions: [
+    TextButton(
+    onPressed: () => Navigator.of(dialogCtx).pop(),
+    child: const Text('Cancel'),
+    ),
+    TextButton.icon(
+    onPressed: () {
+    if (mode == 'refund') {
+    if (indexedSaleItems.isNotEmpty) {
+    final List pickedReturns =
+    collectSelectedReturns();
+    if (pickedReturns.isEmpty) {
+    setDialogState(() {
+    validationError =
+    'Please select at least one item to return.';
+    });
+    return;
+    }
+    final Map<String, dynamic> previewSale =
+    _buildRefundedSale(
+    sale,
+    selectedReturnEntries: pickedReturns,
+    );
+    Navigator.of(dialogCtx).pop();
+    _openReprintReceiptDialog(previewSale);
+    return;
+    }
+    final Map<String, dynamic> previewSale =
+    _buildRefundedSale(sale);
+    Navigator.of(dialogCtx).pop();
+    _openReprintReceiptDialog(previewSale);
+    return;
+    }
+
+    final List pickedEntries =
+    collectSelectedReplacements();
+    if (pickedEntries.isEmpty) {
+    setDialogState(() {
+    validationError =
+    'Please select at least one item to replace.';
+    });
+    return;
+    }
+
+    final Map<String, dynamic> previewSale =
+    _buildReplacementSale(
+    sale: sale,
+    replacementEntries: pickedEntries,
+    owedByOverride: userSelectedOwer ? owedBy : null,
+    );
+    Navigator.of(dialogCtx).pop();
+    _openReprintReceiptDialog(previewSale);
+    },
+    icon: const Icon(Icons.print, size: 18),
+    label: const Text('Print Receipt'),
+    ),
+    ElevatedButton(
+    style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
+    onPressed: () {
+    if (mode == 'refund') {
+    if (indexedSaleItems.isNotEmpty) {
+    final List pickedReturns =
+    collectSelectedReturns();
+    if (pickedReturns.isEmpty) {
+    setDialogState(() {
+    validationError =
+    'Please select at least one item to return.';
+    });
+    return;
+    }
+    final Map<String, dynamic> updatedSale =
+    _buildRefundedSale(
+    sale,
+    selectedReturnEntries: pickedReturns,
+    );
+    Navigator.of(dialogCtx).pop();
+    _replaceHistoryEntry(sale, updatedSale);
+    ScaffoldMessenger.of(context).clearSnackBars();
+    ScaffoldMessenger.of(context).showSnackBar(
+    const SnackBar(
+    content: Text(
+    'Return processed and stock restored for selected items.',
+    ),
+    duration: Duration(seconds: 2),
+    ),
+    );
+    return;
+    }
+    Navigator.of(dialogCtx).pop();
+    _applyRefund(sale);
+    return;
+    }
+
+    final List pickedEntries =
+    collectSelectedReplacements();
+
+    if (pickedEntries.isEmpty) {
+    setDialogState(() {
+    validationError =
+    'Please select at least one item to replace.';
+    });
+    return;
+    }
+
+    Navigator.of(dialogCtx).pop();
+    _applyReplacement(
+    sale: sale,
+    replacementEntries: pickedEntries,
+    owedByOverride: userSelectedOwer ? owedBy : null,
+    );
+    },
+    child: Text(
+    mode == 'refund' ? 'Confirm Refund' : 'Confirm Replace',
+    ),
+    ),
+    ],
+    );
+    },
+    );
+    },
+    );
+  }
+
+  void _showSaleDetailsDialog(Map sale) {
+    final String currency = Currencies.selectedSymbol;
+    final String receiptNumber =
+    sale['receiptNumber']?.toString().trim().isNotEmpty == true
+        ? sale['receiptNumber'].toString().trim()
+        : 'N/A';
+    final String receiptBarcode =
+    sale['receiptBarcode']?.toString().trim().isNotEmpty == true
+        ? sale['receiptBarcode'].toString().trim()
+        : 'N/A';
+    final String status = _saleStatus(sale);
+    final bool alreadyClosed = _isRefundedOrVoided(sale);
+    final List items = _saleItems(sale);
+    final String? replacementProof = sale['replacementProof']?.toString();
+
+    showDialog(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        title: CustomTexts.titleText(
+          title: 'Receipt $receiptNumber',
+          fontSize: 18,
+          isLightColor: false,
+        ),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Status: $status'),
+              Text('Barcode: $receiptBarcode'),
+              Text(
+                'Date: ${_formatDateTime(sale['date'] ?? sale['createdAt'] ?? sale['timestamp'])}',
+              ),
+              Text('Payment: ${sale['paymentMethod'] ?? 'Cash'}'),
+              if (replacementProof != null && replacementProof.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Text(
+                  'Replacement Proof:\n$replacementProof',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.blue.shade800,
+                  ),
+                ),
+              ],
+              const Divider(height: 16),
+              const Text(
+                'Items',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 6),
+              if (items.isEmpty)
+                const Text('No line items recorded.')
+              else
+                ...items.map((raw) {
+                  if (raw is! Map) return const SizedBox.shrink();
+                  final String name = raw['name']?.toString() ?? 'Item';
+                  final int qty = ProductPricingHelper.safeQuantity(raw);
+                  final double unitPrice = _effectiveUnitPrice(raw);
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 2),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '$name x$qty',
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        Text(
+                          '$currency${(unitPrice * qty).toStringAsFixed(2)}',
+                          style: const TextStyle(fontWeight: FontWeight.w500),
+                        ),
+                      ],
+                    ),
+                  );
+                }),
+              const Divider(height: 16),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text(
+                    'Total',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                  Text(
+                    '$currency${_saleTotal(sale).toStringAsFixed(2)}',
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      color: CustomColors.primaryColor,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton.icon(
+            onPressed: () {
+              Navigator.of(dialogCtx).pop();
+              _openReprintReceiptDialog(sale);
+            },
+            icon: const Icon(Icons.receipt_long, size: 18),
+            label: const Text('Reprint Receipt'),
+          ),
+          if (!alreadyClosed) ...[
+            TextButton(
+              onPressed: () {
+                Navigator.of(dialogCtx).pop();
+                _applyVoid(sale);
+              },
+              child: const Text('Void', style: TextStyle(color: Colors.orange)),
+            ),
+            TextButton(
+              onPressed: () {
+                Navigator.of(dialogCtx).pop();
+                _openRefundOrReplaceDialog(sale);
+              },
+              child: const Text(
+                'Refund/Replace',
+                style: TextStyle(color: Colors.red),
+              ),
+            ),
+          ],
+          TextButton(
+            onPressed: () => Navigator.of(dialogCtx).pop(),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _handleScannedReceiptCode(String code) {
     final String cleaned = code.trim();
-    if (cleaned.isEmpty || !_isScanning) return;
+    if (cleaned.isEmpty) return;
+
+    setState(() {
+      _showScanner = false;
+      _searchController.text = cleaned;
+    });
 
     final Map<String, dynamic>? matchedSale =
-        BarcodeActions.findSaleByReceiptBarcode(cleaned);
+    BarcodeActions.findSaleByReceiptBarcode(cleaned);
 
-    setState(() {
-      _isScanning = false;
-      _isSearching = true;
-      _searchController.text = cleaned;
-      _barcodeQuery = cleaned.toLowerCase();
-    });
-
-    if (matchedSale == null && mounted) {
+    if (matchedSale != null) {
+      _showSaleDetailsDialog(matchedSale);
+    } else {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('No receipt found for barcode: $cleaned'),
@@ -154,340 +1847,206 @@ class _HistoryScreenState extends State<HistoryScreen> {
     }
   }
 
-  List _filterSales(List sales) {
-    final DateTime now = DateTime.now();
+  bool _matchesQuery(Map sale) {
+    if (_searchQuery.isEmpty) return true;
+    final String receiptNo =
+    (sale['receiptNumber']?.toString() ?? '').toLowerCase();
+    final String receiptBarcode =
+    (sale['receiptBarcode']?.toString() ?? '').toLowerCase();
+    final String payment =
+    (sale['paymentMethod']?.toString() ?? '').toLowerCase();
+    final String status = _saleStatus(sale).toLowerCase();
 
-    return sales.where((sale) {
-      final DateTime completedAt = (sale['completedAt'] as DateTime?) ?? now;
-
-      if (_useSelectedDate && !_isSameDay(completedAt, _selectedDate)) {
-        return false;
-      }
-
-      switch (_selectedFilter) {
-        case _HistoryFilter.all:
-          break;
-        case _HistoryFilter.today:
-          final DateTime targetDay = _useSelectedDate ? _selectedDate : now;
-          if (!_isSameDay(completedAt, targetDay)) return false;
-          break;
-        case _HistoryFilter.thisYear:
-          if (completedAt.year != now.year) return false;
-          break;
-        case _HistoryFilter.betweenDates:
-          if (_customDateRange != null) {
-            final DateTime start = _startOfDay(_customDateRange!.start);
-            final DateTime end = _endOfDay(_customDateRange!.end);
-            if (completedAt.isBefore(start) || completedAt.isAfter(end)) {
-              return false;
-            }
-          }
-          break;
-      }
-
-      if (_barcodeQuery.isNotEmpty) {
-        final String barcode =
-            sale['receiptBarcode']?.toString().toLowerCase() ?? '';
-        if (!barcode.contains(_barcodeQuery)) return false;
-      }
-
-      return true;
-    }).toList();
-  }
-
-  Map<String, Map<String, dynamic>> _aggregateSoldProductsThisYear(
-    List allSales,
-  ) {
-    final int currentYear = DateTime.now().year;
-    final Map<String, Map<String, dynamic>> summary = {};
-
-    for (final sale in allSales) {
-      final DateTime completedAt =
-          (sale['completedAt'] as DateTime?) ?? DateTime.now();
-      if (completedAt.year != currentYear) continue;
-
-      final List items = (sale['items'] as List?) ?? const [];
-      for (final rawItem in items) {
-        if (rawItem is! Map) continue;
-        final String key = (rawItem['barcode']?.toString().isNotEmpty == true)
-            ? rawItem['barcode'].toString()
-            : (rawItem['name']?.toString() ?? 'Unknown');
-        final String name = rawItem['name']?.toString() ?? 'Item';
-        final int qty = (rawItem['quantity'] as num?)?.toInt() ?? 1;
-        final double price = (rawItem['price'] as num?)?.toDouble() ?? 0.0;
-        final double lineTotal = price * qty;
-
-        if (!summary.containsKey(key)) {
-          summary[key] = {'name': name, 'qty': 0, 'revenue': 0.0};
-        }
-        summary[key]!['qty'] = (summary[key]!['qty'] as int) + qty;
-        summary[key]!['revenue'] =
-            (summary[key]!['revenue'] as double) + lineTotal;
-      }
-    }
-
-    return summary;
-  }
-
-  void _showProductsSoldThisYearDialog(List allSales) {
-    final int year = DateTime.now().year;
-    final Map<String, Map<String, dynamic>> productMap =
-        _aggregateSoldProductsThisYear(allSales);
-    final List rows = productMap.values.toList()
-      ..sort((a, b) => (b['qty'] as int).compareTo(a['qty'] as int));
-
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('Products Sold in $year'),
-        content: SizedBox(
-          width: double.maxFinite,
-          child: rows.isEmpty
-              ? const Text('No products sold this year yet.')
-              : ListView.separated(
-                  shrinkWrap: true,
-                  itemCount: rows.length,
-                  separatorBuilder: (_, __) => const Divider(height: 12),
-                  itemBuilder: (_, i) {
-                    final row = rows[i];
-                    final String name = row['name']?.toString() ?? 'Item';
-                    final int qty = (row['qty'] as int?) ?? 0;
-                    final double revenue = (row['revenue'] as double?) ?? 0.0;
-                    return Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Expanded(child: Text('$name  (x$qty)')),
-                        Text('\$${revenue.toStringAsFixed(2)}'),
-                      ],
-                    );
-                  },
-                ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Close'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  double _calculateTotalSales(List sales) {
-    return sales.fold<double>(
-      0.0,
-      (sum, sale) => sum + ((sale['grandTotal'] as num?)?.toDouble() ?? 0.0),
-    );
+    return receiptNo.contains(_searchQuery) ||
+        receiptBarcode.contains(_searchQuery) ||
+        payment.contains(_searchQuery) ||
+        status.contains(_searchQuery);
   }
 
   @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder<List>(
-      valueListenable: History.historyNotifier,
-      builder: (context, sales, _) {
-        final filteredSales = _filterSales(sales);
-        final double totalSalesAmount = _calculateTotalSales(filteredSales);
+    final String currency = Currencies.selectedSymbol;
 
-        return ListView(
-          padding: const EdgeInsets.all(15),
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+    return ListView(
+      padding: const EdgeInsets.all(15),
+      children: [
+        CustomTexts.titleText(title: 'Sales History', fontSize: 18),
+        const SizedBox(height: 10),
+        const TotalSalesFilterCard(),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _searchController,
+          decoration: InputDecoration(
+            hintText: 'Search receipt number or barcode...',
+            prefixIcon: const Icon(Icons.search),
+            suffixIcon: Row(
+              mainAxisSize: MainAxisSize.min,
               children: [
-                CustomTexts.titleText(title: 'Sales History'),
-                Row(
-                  children: [
-                    IconButton(
-                      tooltip: 'Calendar (default: today)',
-                      onPressed: _pickCalendarDate,
-                      icon: const Icon(Icons.calendar_today),
-                    ),
-                    IconButton(
-                      tooltip: 'Scan receipt barcode',
-                      onPressed: _toggleScanner,
-                      icon: Icon(
-                        _isScanning
-                            ? Icons.videocam_off
-                            : Icons.qr_code_scanner,
-                      ),
-                    ),
-                    IconButton(
-                      tooltip: 'Search by barcode',
-                      onPressed: _toggleSearch,
-                      icon: Icon(_isSearching ? Icons.close : Icons.search),
-                    ),
-                  ],
+                if (_searchQuery.isNotEmpty)
+                  IconButton(
+                    tooltip: 'Clear search',
+                    icon: const Icon(Icons.clear),
+                    onPressed: () => _searchController.clear(),
+                  ),
+                IconButton(
+                  tooltip: 'Scan receipt barcode',
+                  icon: Icon(
+                    _showScanner ? Icons.videocam_off : Icons.qr_code_scanner,
+                  ),
+                  onPressed: () => setState(() => _showScanner = !_showScanner),
                 ),
               ],
             ),
-            const SizedBox(height: 6),
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 10,
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        CustomTexts.subTitleText(
-                          title: _useSelectedDate
-                              ? 'Date: ${_formatDate(_selectedDate)}'
-                              : _selectedFilter ==
-                                        _HistoryFilter.betweenDates &&
-                                    _customDateRange != null
-                              ? '${_formatDate(_customDateRange!.start)} -> ${_formatDate(_customDateRange!.end)}'
-                              : _selectedFilter == _HistoryFilter.thisYear
-                              ? 'Year: ${DateTime.now().year}'
-                              : 'All Filtered Sales',
-                        ),
-                        CustomTexts.subTitleText(
-                          title: '${filteredSales.length} sale(s)',
-                        ),
-                      ],
+          ),
+        ),
+        if (_showScanner) ...[
+          const SizedBox(height: 10),
+          InlineBarcodeScannerBox(
+            height: 210,
+            onClose: () => setState(() => _showScanner = false),
+            onBarcodeDetected: _handleScannedReceiptCode,
+          ),
+        ],
+        const SizedBox(height: 14),
+        ValueListenableBuilder<List>(
+          valueListenable: History.historyNotifier,
+          builder: (context, historyItems, _) {
+            final List filtered = historyItems
+                .where((item) => item is Map && _matchesQuery(item))
+                .toList();
+
+            if (filtered.isEmpty) {
+              return Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: Center(
+                    child: Text(
+                      _searchQuery.isEmpty
+                          ? 'No sales recorded yet.'
+                          : 'No matching receipts found.',
+                      style: TextStyle(color: Colors.grey.shade600),
                     ),
-                    CustomTexts.titleText(
-                      title: '\$${totalSalesAmount.toStringAsFixed(2)}',
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: 8),
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  ChoiceChip(
-                    label: const Text('All'),
-                    selected:
-                        _selectedFilter == _HistoryFilter.all &&
-                        !_useSelectedDate,
-                    onSelected: (_) => _applyFilter(_HistoryFilter.all),
-                  ),
-                  const SizedBox(width: 6),
-                  ChoiceChip(
-                    label: Text(
-                      _useSelectedDate ? _formatDate(_selectedDate) : 'Today',
-                    ),
-                    selected:
-                        _selectedFilter == _HistoryFilter.today ||
-                        _useSelectedDate,
-                    onSelected: (_) => _applyFilter(_HistoryFilter.today),
-                  ),
-                  const SizedBox(width: 6),
-                  ChoiceChip(
-                    label: const Text('This Year'),
-                    selected: _selectedFilter == _HistoryFilter.thisYear,
-                    onSelected: (_) => _applyFilter(_HistoryFilter.thisYear),
-                  ),
-                  const SizedBox(width: 6),
-                  ChoiceChip(
-                    label: const Text('Between Dates'),
-                    selected: _selectedFilter == _HistoryFilter.betweenDates,
-                    onSelected: (_) =>
-                        _applyFilter(_HistoryFilter.betweenDates),
-                  ),
-                  const SizedBox(width: 6),
-                  ActionChip(
-                    label: const Text('Products This Year'),
-                    avatar: const Icon(Icons.inventory_2, size: 16),
-                    onPressed: () => _showProductsSoldThisYearDialog(sales),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 8),
-            if (_isScanning) ...[
-              InlineBarcodeScannerBox(
-                height: 220,
-                onBarcodeDetected: _onReceiptBarcodeScanned,
-                onClose: () {
-                  if (mounted) {
-                    setState(() => _isScanning = false);
-                  }
-                },
-              ),
-              const SizedBox(height: 10),
-            ],
-            if (_isSearching) ...[
-              TextField(
-                controller: _searchController,
-                autofocus: !_isScanning,
-                keyboardType: TextInputType.number,
-                decoration: InputDecoration(
-                  hintText: 'Search or scan receipt barcode...',
-                  prefixIcon: const Icon(Icons.receipt_long),
-                  suffixIcon: _barcodeQuery.isNotEmpty
-                      ? IconButton(
-                          tooltip: 'Clear search',
-                          icon: const Icon(Icons.clear),
-                          onPressed: () {
-                            _searchController.clear();
-                            setState(() => _barcodeQuery = '');
-                          },
-                        )
-                      : null,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
                   ),
                 ),
-                onChanged: (value) {
-                  setState(() => _barcodeQuery = value.trim().toLowerCase());
-                },
-              ),
-              const SizedBox(height: 10),
-            ],
-            if (filteredSales.isEmpty)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 32),
-                child: Center(
-                  child: CustomTexts.subTitleText(
-                    title: sales.isEmpty
-                        ? 'No completed sales yet.'
-                        : 'No matching sales found.',
-                  ),
-                ),
-              )
-            else
-              ...filteredSales.map((sale) {
+              );
+            }
+
+            return Column(
+              children: filtered.map((rawSale) {
+                final Map sale = rawSale as Map;
+                final String receiptNo =
+                sale['receiptNumber']?.toString().trim().isNotEmpty == true
+                    ? sale['receiptNumber'].toString().trim()
+                    : 'Receipt';
                 final String receiptBarcode =
-                    sale['receiptBarcode']?.toString() ?? 'N/A';
-                final DateTime completedAt =
-                    (sale['completedAt'] as DateTime?) ?? DateTime.now();
-                final double grandTotal =
-                    (sale['grandTotal'] as num?)?.toDouble() ?? 0.0;
+                    sale['receiptBarcode']?.toString().trim() ?? '';
+                final String status = _saleStatus(sale);
+                final bool closed = _isRefundedOrVoided(sale);
+                final double total = _saleTotal(sale);
+                final int itemCount = _saleItems(sale)
+                    .where(
+                      (i) => i is Map && !ProductPricingHelper.isDiscountRow(i),
+                )
+                    .fold<int>(
+                  0,
+                      (sum, i) => sum + ProductPricingHelper.safeQuantity(i),
+                );
 
                 return Card(
-                  margin: const EdgeInsets.only(bottom: 10),
-                  child: ExpansionTile(
-                    initiallyExpanded: _barcodeQuery.isNotEmpty,
-                    title: CustomTexts.titleText(
-                      title:
-                          'Barcode: $receiptBarcode  •  \$${grandTotal.toStringAsFixed(2)}',
-                    ),
-                    subtitle: CustomTexts.subTitleText(
-                      title: _formatDateTime(completedAt),
-                    ),
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-                        child: PrintReceiptWidget(
-                          sale: sale,
-                          buttonLabel: 'Reprint Receipt',
-                          onPrint: widget.onPrintReceipt,
-                        ),
+                  margin: const EdgeInsets.only(bottom: 8),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(10),
+                    onTap: () => _showSaleDetailsDialog(sale),
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                CustomTexts.titleText(
+                                  title: receiptNo,
+                                  fontSize: 15,
+                                  isLightColor: false,
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  _formatDateTime(
+                                    sale['date'] ??
+                                        sale['createdAt'] ??
+                                        sale['timestamp'],
+                                  ),
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: Colors.grey.shade600,
+                                  ),
+                                ),
+                                if (receiptBarcode.isNotEmpty) ...[
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    'code: $receiptBarcode  •  $itemCount items',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: Colors.grey.shade600,
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              Text(
+                                '$currency${total.toStringAsFixed(2)}',
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.bold,
+                                  color: closed
+                                      ? Colors.grey.shade600
+                                      : CustomColors.primaryColor,
+                                  decoration: closed
+                                      ? TextDecoration.lineThrough
+                                      : TextDecoration.none,
+                                ),
+                              ),
+                              const SizedBox(height: 3),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 7,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: closed
+                                      ? Colors.red.shade50
+                                      : Colors.green.shade50,
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: Text(
+                                  status,
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                    color: closed
+                                        ? Colors.red.shade700
+                                        : Colors.green.shade700,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
                       ),
-                    ],
+                    ),
                   ),
                 );
-              }),
-          ],
-        );
-      },
+              }).toList(),
+            );
+          },
+        ),
+      ],
     );
   }
 }

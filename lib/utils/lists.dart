@@ -4,6 +4,15 @@ class Cart {
   static final List cart = [];
 }
 
+class PaymentMethods {
+  static final List<String> methods = [
+    'Cash',
+    'bKash',
+    'Card',
+    'Bank Transfer',
+  ];
+}
+
 class History {
   static final ValueNotifier<List> historyNotifier =
   ValueNotifier<List>([]);
@@ -107,36 +116,50 @@ class Products {
 }
 
 class Discounts {
+  static const String additionalDiscountBarcode = 'additional_discount';
+
   static final List discounts = [
-    {
-      'type': 'discount',
-      'name': 'Additional Discount',
-      'barcode': 'discount',
-      'ogPrice': 0.0,
-      'price': 0.0,
-      'discountType': 'amount',
-      'discountValue': 0.0,
-      'freeCount': 0,
-      'freeProductName': '',
-      'freeProductPrice': 0.0,
-      'freeProductQty': 0,
-      'stock': 1,
-      'isSelected': false,
-    },
-    {
-      'type': 'discount',
-      'name': 'Discount \$20',
-      'barcode': 'discount20',
-      'ogPrice': 0.0,
-      'price': 0.0,
-      'discountType': 'amount',
-      'discountValue': 20.0,
-      'freeCount': 0,
-      'freeProductName': '',
-      'freeProductPrice': 0.0,
-      'freeProductQty': 0,
-      'stock': 1,
-      'isSelected': false,
-    },
+  {
+  'type': 'discount',
+  'name': 'Additional Discount',
+  'barcode': additionalDiscountBarcode,
+  'minSpend': 0.0,
+  'discountType': 'amount',
+  'discountValue': 0.0,
+  'quantity': 1,
+  'isSelected': false,
+  'isActive': true,
+  'expiryType': 'manual', // 'manual' | 'calendar' | 'limited'
+  'expiryDate': null,
+  'remainingUses': 0,
+  },
+  {
+  'type': 'discount',
+  'name': 'Discount 20',
+  'barcode': 'discount20',
+  'minSpend': 50.0,
+  'discountType': 'amount',
+  'discountValue': 20.0,
+  'quantity': 1,
+  'isSelected': false,
+  'isActive': true,
+  'expiryType': 'manual',
+  'expiryDate': null,
+  'remainingUses': 10,
+  },
+  {
+  'type': 'discount',
+  'name': 'Discount 20%',
+  'barcode': 'save20',
+  'minSpend': 100.0,
+  'discountType': 'percentages',
+  'discountValue': 20.0,
+  'quantity': 1,
+  'isSelected': false,
+  'isActive': true,
+  'expiryType': 'manual',
+  'expiryDate': null,
+  'remainingUses': 10,
+  },
   ];
 }

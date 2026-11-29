@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:shopkeeper/screens/history_screen.dart';
 import 'package:shopkeeper/screens/home_screen.dart';
 import 'package:shopkeeper/screens/products_screen.dart';
+import 'package:shopkeeper/screens/profile_screen.dart';
 import 'package:shopkeeper/utils/custom_colors.dart';
 import 'package:shopkeeper/utils/custom_texts.dart';
 
@@ -15,17 +16,24 @@ class BottomNavBar extends StatefulWidget {
 class _BottomNavBarState extends State<BottomNavBar> {
   int _selectedIndex = 0;
 
-  static const List<Widget> _widgetOptions = <Widget>[
-    HomeScreen(),
-    HistoryScreen(),
-    Center(child: ProductsScreen()),
-    Center(child: Text('Profile Screen')),
-  ];
-
   void _onItemTapped(int index) {
     setState(() {
       _selectedIndex = index;
     });
+  }
+
+  Widget _buildCurrentScreen() {
+    switch (_selectedIndex) {
+      case 0:
+        return const HomeScreen();
+      case 1:
+        return const HistoryScreen();
+      case 2:
+        return const ProductsScreen();
+      case 3:
+      default:
+        return const ProfileScreen();
+    }
   }
 
   @override
@@ -41,7 +49,7 @@ class _BottomNavBarState extends State<BottomNavBar> {
           ),
         ),
       ),
-      body: _widgetOptions.elementAt(_selectedIndex),
+      body: _buildCurrentScreen(),
       bottomNavigationBar: BottomNavigationBar(
         items: const <BottomNavigationBarItem>[
           BottomNavigationBarItem(icon: Icon(Icons.home), label: 'Home'),

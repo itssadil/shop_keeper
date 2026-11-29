@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:shopkeeper/utils/currencies.dart';
 import 'package:shopkeeper/utils/product_pricing_helper.dart';
 
 class AddToCartDialog extends StatefulWidget {
@@ -20,8 +21,10 @@ class _AddToCartDialogState extends State<AddToCartDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final String currency = Currencies.selectedSymbol;
     final String name = widget.product['name']?.toString() ?? 'Product';
-    final double unitPrice = ProductPricingHelper.toDouble(widget.product['price']);
+    final double unitPrice =
+    ProductPricingHelper.toDouble(widget.product['price']);
     final int stock = ProductPricingHelper.toInt(widget.product['stock']);
     final int maxQty = stock > 0 ? stock : 99;
 
@@ -31,7 +34,7 @@ class _AddToCartDialogState extends State<AddToCartDialog> {
         mainAxisSize: MainAxisSize.min,
         children: [
           Text(
-            'Unit Price: \$${unitPrice.toStringAsFixed(2)}',
+            'Unit Price: $currency${unitPrice.toStringAsFixed(2)}',
             style: const TextStyle(fontSize: 13, color: Colors.black54),
           ),
           if (stock > 0)
@@ -47,8 +50,9 @@ class _AddToCartDialogState extends State<AddToCartDialog> {
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               IconButton(
-                onPressed:
-                _selectedQty > 1 ? () => setState(() => _selectedQty--) : null,
+                onPressed: _selectedQty > 1
+                    ? () => setState(() => _selectedQty--)
+                    : null,
                 icon: const Icon(Icons.remove_circle_outline),
               ),
               Padding(

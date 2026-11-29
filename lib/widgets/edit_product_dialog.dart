@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:shopkeeper/utils/currencies.dart';
 import 'package:shopkeeper/utils/custom_texts.dart';
 import 'package:shopkeeper/utils/lists.dart';
+import 'package:shopkeeper/utils/product_pricing_helper.dart';
 import 'package:shopkeeper/utils/product_promo_helper.dart';
 import 'package:shopkeeper/widgets/free_item_discount_section.dart';
 import 'package:shopkeeper/widgets/quantity_stock_field.dart';
@@ -27,6 +29,7 @@ class _EditProductDialogState extends State<EditProductDialog> {
   late final Map<String, dynamic> product = Map<String, dynamic>.from(
     widget.products[widget.index] as Map,
   );
+  late final TextEditingController nameController;
   late final TextEditingController priceController;
   late final TextEditingController ogPriceController;
   late final TextEditingController qtyController;
@@ -34,24 +37,42 @@ class _EditProductDialogState extends State<EditProductDialog> {
   late final TextEditingController stockController;
   late final TextEditingController freeQtyController;
   late final TextEditingController freeCountController;
+  late final TextEditingController remainingUsesController;
 
   late int selectedOption;
   late String discountType;
+  late String expiryType; // 'manual' | 'calendar' | 'limited'
+  late bool isDiscountActive;
+  DateTime? selectedExpiryDate;
+  String? errorMessage;
   String discountTitleName = 'Discount (%)';
   String? selectedFreeProductName;
-  final List<String> options = ['%', '\$', 'Free Item'];
+
+  List<String> get _options => ['%', Currencies.selectedSymbol, 'Free Item'];
 
   @override
   void initState() {
     super.initState();
+    nameController =
+        TextEditingController(text: product['name']?.toString() ?? '');
     priceController = TextEditingController(text: '${product['price'] ?? 0}');
-    ogPriceController =
-        TextEditingController(text: '${product['ogPrice'] ?? 0}');
+    ogPriceController = TextEditingController(
+      text:
+      '${ProductPricingHelper.isDiscountRow(product) ? ProductPricingHelper.minSpendFor(product) : (product['ogPrice'] ?? 0)}',
+    );
     qtyController =
         TextEditingController(text: '${(product['quantity'] as int?) ?? 1}');
-    discountController =
-        TextEditingController(text: '${product['discountValue'] ?? 0}');
+    discountController = TextEditingController(
+      text: '${product['discountValue'] ?? product['discount'] ?? 0}',
+    );
     stockController = TextEditingController(text: '${product['stock'] ?? 0}');
+    remainingUsesController = TextEditingController(
+      text: '${ProductPricingHelper.remainingUsesFor(product)}',
+    );
+
+    expiryType = ProductPricingHelper.expiryTypeFor(product);
+    selectedExpiryDate = ProductPricingHelper.expiryDateFor(product);
+    isDiscountActive = product['isActive'] != false;
 
     final int freeQty = ((product['freeProductQty'] as num?)?.toInt() ?? 1)
         .clamp(1, 999999);
@@ -60,7 +81,14 @@ class _EditProductDialogState extends State<EditProductDialog> {
     freeQtyController = TextEditingController(text: '$freeQty');
     freeCountController = TextEditingController(text: '$freeCount');
 
-    discountType = (product['discountType'] ?? 'percentage').toString();
+    final String rawType = (product['discountType'] ?? 'percentages').toString();
+    if (_isFreeItemType(rawType)) {
+      discountType = 'free item';
+    } else if (ProductPricingHelper.isPercentageType(rawType)) {
+      discountType = 'percentages';
+    } else {
+      discountType = 'amount';
+    }
     selectedOption = ProductPromoHelper.initialOption(discountType);
     discountTitleName = ProductPromoHelper.discountLabelForOption(selectedOption);
 
@@ -68,14 +96,74 @@ class _EditProductDialogState extends State<EditProductDialog> {
     selectedFreeProductName = existingFree.isNotEmpty
         ? existingFree
         : (Products.products.isNotEmpty
-        ? Products.products.first['name'].toString()
+        ? Products.products.first['name']?.toString()
         : null);
+  }
+
+  bool _isFreeItemType(String? type) {
+    final String normalized = (type ?? '').toLowerCase().trim();
+    return normalized == 'free item' || normalized == 'free';
+  }
+
+  String _formatNumber(double val) {
+    return val % 1 == 0 ? val.toStringAsFixed(0) : val.toString();
+  }
+
+  String _cartOriginalDiscountLabel(String currency) {
+    if (_isFreeItemType(discountType)) {
+      final int buyCount =
+      ((product['freeCount'] as num?)?.toInt() ??
+          int.tryParse(freeCountController.text.trim()) ??
+          1)
+          .clamp(1, 999999);
+      final int getQty =
+      ((product['freeProductQty'] as num?)?.toInt() ??
+          int.tryParse(freeQtyController.text.trim()) ??
+          1)
+          .clamp(1, 999999);
+      final String freeName =
+      (product['freeProductName']?.toString().trim().isNotEmpty == true)
+          ? product['freeProductName'].toString().trim()
+          : (selectedFreeProductName ?? 'Item');
+      return 'Buy $buyCount Get ${getQty}x $freeName';
+    }
+
+    final double val = double.tryParse(discountController.text.trim()) ??
+        ProductPricingHelper.toDouble(
+          product['discountValue'] ?? product['discount'],
+          0.0,
+        );
+    if (ProductPricingHelper.isPercentageType(discountType)) {
+      return '${_formatNumber(val)}%';
+    }
+    return '$currency${_formatNumber(val)}';
   }
 
   void _stepCounter(TextEditingController ctrl, int delta) {
     final int next = (int.tryParse(ctrl.text.trim()) ?? 0) + delta;
     setState(() => ctrl.text = next.toString());
   }
+
+  Future<void> _pickExpiryDate() async {
+    final DateTime now = DateTime.now();
+    final DateTime initial = selectedExpiryDate ?? now;
+    final DateTime? picked = await showDatePicker(
+      context: context,
+      initialDate: initial,
+      firstDate: DateTime(2020),
+      lastDate: DateTime(now.year + 10),
+    );
+    if (picked != null && mounted) {
+      setState(() {
+        selectedExpiryDate = picked;
+        expiryType = 'calendar';
+        errorMessage = null;
+      });
+    }
+  }
+
+  String _formatDate(DateTime dt) =>
+      '${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')}/${dt.year}';
 
   void _syncToMasterProducts(Map<String, dynamic> updated) {
     final String barcode = updated['barcode']?.toString() ?? '';
@@ -99,14 +187,50 @@ class _EditProductDialogState extends State<EditProductDialog> {
   }
 
   void _saveProduct() {
-    product['ogPrice'] =
-        double.tryParse(ogPriceController.text.trim()) ?? product['ogPrice'];
-    product['price'] =
-        double.tryParse(priceController.text.trim()) ?? product['price'];
+    final bool isDiscount = ProductPricingHelper.isDiscountRow(product);
 
     if (widget.isForCart) {
-      product['quantity'] = int.tryParse(qtyController.text.trim()) ?? 1;
+      final int nextQty = int.tryParse(qtyController.text.trim()) ?? 1;
+      product['quantity'] = nextQty < 1 ? 1 : nextQty;
+
+      final Map<String, dynamic> cartCopy = Map<String, dynamic>.from(product);
+      if (widget.index >= 0 && widget.index < widget.products.length) {
+        widget.products[widget.index] = cartCopy;
+      }
+
+      widget.onStateChanged();
+      Navigator.pop(context);
+      return;
+    }
+
+    if (isDiscount && expiryType == 'calendar' && selectedExpiryDate == null) {
+      setState(() {
+        errorMessage = 'Please select an expiry date for Calendar mode.';
+      });
+      return;
+    }
+
+    final String updatedTitle = nameController.text.trim();
+    if (updatedTitle.isNotEmpty) {
+      product['name'] = updatedTitle;
+    }
+
+    if (isDiscount) {
+      final double parsedMinSpend =
+          double.tryParse(ogPriceController.text.trim()) ??
+              ProductPricingHelper.minSpendFor(product);
+      product['minSpend'] = parsedMinSpend < 0 ? 0.0 : parsedMinSpend;
+      product['expiryType'] = expiryType;
+      product['isActive'] = isDiscountActive;
+      product['expiryDate'] = selectedExpiryDate?.toIso8601String();
+      final int parsedUses =
+          int.tryParse(remainingUsesController.text.trim()) ?? 0;
+      product['remainingUses'] = parsedUses < 0 ? 0 : parsedUses;
     } else {
+      product['ogPrice'] =
+          double.tryParse(ogPriceController.text.trim()) ?? product['ogPrice'];
+      product['price'] =
+          double.tryParse(priceController.text.trim()) ?? product['price'];
       product['stock'] = int.tryParse(stockController.text.trim()) ?? 0;
     }
 
@@ -114,7 +238,7 @@ class _EditProductDialogState extends State<EditProductDialog> {
     product['discountValue'] =
         num.tryParse(discountController.text.trim()) ?? product['discountValue'];
 
-    if (discountType == 'free' || discountType == 'free item') {
+    if (!isDiscount && _isFreeItemType(discountType)) {
       final int freeQty =
       ProductPromoHelper.parseAndClamp(freeQtyController, minValue: 1);
       final int minBuy =
@@ -128,7 +252,7 @@ class _EditProductDialogState extends State<EditProductDialog> {
       );
       product['discountType'] = 'free item';
       product['discountValue'] = 0;
-    } else {
+    } else if (!isDiscount) {
       product['freeProductName'] = '';
       product['freeProductQty'] = 0;
       product['freeCount'] = 0;
@@ -141,8 +265,7 @@ class _EditProductDialogState extends State<EditProductDialog> {
       widget.products[widget.index] = updatedCopy;
     }
 
-    if (!identical(widget.products, Products.products) &&
-        updatedCopy['type'] != 'discount') {
+    if (!identical(widget.products, Products.products) && !isDiscount) {
       _syncToMasterProducts(updatedCopy);
     }
 
@@ -150,15 +273,202 @@ class _EditProductDialogState extends State<EditProductDialog> {
     Navigator.pop(context);
   }
 
+  Widget _buildDiscountTypeSelector(String currency) {
+    final bool isPercent = ProductPricingHelper.isPercentageType(discountType);
+    final List typeOptions = [
+    {'label': '%', 'type': 'percentages'},
+    {'label': currency, 'type': 'amount'},
+    ];
+
+    return Row(
+    children: typeOptions.map((opt) {
+    final String optType = opt['type']!;
+    final bool selected =
+    (optType == 'percentages' && isPercent) ||
+    (optType == 'amount' && !isPercent);
+
+    return Expanded(
+    child: Padding(
+    padding: const EdgeInsets.symmetric(horizontal: 2),
+    child: ElevatedButton(
+    style: ElevatedButton.styleFrom(
+    backgroundColor: selected
+    ? Theme.of(context).colorScheme.primary
+        : Colors.grey.shade200,
+    foregroundColor: selected ? Colors.white : Colors.black87,
+    elevation: selected ? 2 : 0,
+    padding: const EdgeInsets.symmetric(vertical: 10),
+    ),
+    onPressed: () {
+    setState(() {
+    discountType = optType;
+    });
+    },
+    child: Text(
+    opt['label']!,
+    style: const TextStyle(fontWeight: FontWeight.bold),
+    ),
+    ),
+    ),
+    );
+    }).toList(),
+    );
+  }
+
+  Widget _buildDiscountExpirySection(String currency) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SizedBox(height: 12),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Discount Active'),
+          subtitle: Text(
+            isDiscountActive
+                ? 'Enabled (still subject to expiry rule)'
+                : 'Turned off (will not apply)',
+          ),
+          value: isDiscountActive,
+          onChanged: (val) => setState(() => isDiscountActive = val),
+        ),
+        const SizedBox(height: 6),
+        CustomTexts.subTitleText(title: 'Discount Expiry'),
+        const SizedBox(height: 6),
+        DropdownButtonFormField<String>(
+          initialValue: expiryType,
+          items: const [
+            DropdownMenuItem(
+              value: 'manual',
+              child: Text('1. Until Turned Off'),
+            ),
+            DropdownMenuItem(
+              value: 'calendar',
+              child: Text('2. Calendar Date'),
+            ),
+            DropdownMenuItem(
+              value: 'limited',
+              child: Text('3. Limited Stock / Uses'),
+            ),
+          ],
+          onChanged: (val) {
+            if (val != null) {
+              setState(() {
+                expiryType = val;
+                errorMessage = null;
+              });
+            }
+          },
+          decoration: const InputDecoration(labelText: 'Expiry Mode'),
+        ),
+        if (expiryType == 'calendar') ...[
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: _pickExpiryDate,
+            icon: const Icon(Icons.calendar_today),
+            label: Text(
+              selectedExpiryDate != null
+                  ? 'Expires on: ${_formatDate(selectedExpiryDate!)}'
+                  : 'Pick Expiry Date *',
+            ),
+          ),
+        ] else if (expiryType == 'limited') ...[
+          const SizedBox(height: 8),
+          TextField(
+            controller: remainingUsesController,
+            keyboardType: TextInputType.number,
+            decoration: const InputDecoration(
+              labelText: 'Remaining Uses / Stock',
+              hintText: '0 = expired / exhausted',
+            ),
+          ),
+        ],
+        if (errorMessage != null) ...[
+          const SizedBox(height: 8),
+          Text(
+            errorMessage!,
+            style: const TextStyle(
+              color: Colors.red,
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+        const SizedBox(height: 8),
+        TextField(
+          controller: ogPriceController,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          decoration: InputDecoration(
+            labelText: 'Minimum Spend ($currency)',
+          ),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final String currency = Currencies.selectedSymbol;
     final int enteredQty = int.tryParse(qtyController.text.trim()) ?? 0;
     final int enteredStock = int.tryParse(stockController.text.trim()) ?? 0;
     final activeCtrl = widget.isForCart ? qtyController : stockController;
+    final List<String> optionLabels = _options;
+    final bool isDiscount = ProductPricingHelper.isDiscountRow(product);
+    final bool isPercent = ProductPricingHelper.isPercentageType(discountType);
+
+    if (widget.isForCart) {
+      return AlertDialog(
+        title: CustomTexts.titleText(
+          title: 'Edit Cart Item',
+          fontSize: 20,
+        ),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              CustomTexts.titleText(
+                title: nameController.text,
+                fontSize: 16,
+                isLightColor: false,
+              ),
+              const SizedBox(height: 8),
+              CustomTexts.subTitleText(
+                title: 'Original Price: $currency${ogPriceController.text}',
+              ),
+              const SizedBox(height: 4),
+              CustomTexts.subTitleText(
+                title: 'Selling Price: $currency${priceController.text}',
+              ),
+              const SizedBox(height: 4),
+              CustomTexts.subTitleText(
+                title: 'Discount: ${_cartOriginalDiscountLabel(currency)}',
+              ),
+              const SizedBox(height: 12),
+              QuantityStockField(
+                controller: activeCtrl,
+                isForCart: true,
+                enteredQty: enteredQty,
+                enteredStock: enteredStock,
+                onChanged: (_) => setState(() {}),
+                onIncrement: () => _stepCounter(activeCtrl, 1),
+                onDecrement: () => _stepCounter(activeCtrl, -1),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(onPressed: _saveProduct, child: const Text('Save')),
+        ],
+      );
+    }
 
     return AlertDialog(
       title: CustomTexts.titleText(
-        title: 'Edit ${product['name']}',
+        title: isDiscount ? 'Edit Discount' : 'Edit Product',
         fontSize: 20,
       ),
       content: SingleChildScrollView(
@@ -166,53 +476,64 @@ class _EditProductDialogState extends State<EditProductDialog> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (widget.isForCart)
-              CustomTexts.titleText(
-                title: product['type'] != 'discount'
-                    ? 'Original Price: \$${ogPriceController.text}'
-                    : 'Minimum Spend: \$${ogPriceController.text}',
-              )
-            else ...[
-              CustomTexts.subTitleText(title: 'Prices'),
-              const SizedBox(height: 10),
-              TextField(
-                controller: ogPriceController,
-                keyboardType: TextInputType.number,
-                decoration: InputDecoration(
-                  labelText: product['type'] != 'discount'
-                      ? 'Original Price (\$)'
-                      : 'Minimum Spend',
-                ),
+            TextField(
+              controller: nameController,
+              decoration: InputDecoration(
+                labelText: isDiscount ? 'Discount Title' : 'Product Title',
               ),
-            ],
-            const SizedBox(height: 10),
-            if (product['type'] != 'discount')
-              widget.isForCart
-                  ? CustomTexts.titleText(
-                title: 'Selling Price: \$${priceController.text}',
-              )
-                  : TextField(
-                controller: priceController,
-                keyboardType: TextInputType.number,
-                decoration:
-                const InputDecoration(labelText: 'Selling Price (\$)'),
-              ),
-            const SizedBox(height: 10),
-            QuantityStockField(
-              controller: activeCtrl,
-              isForCart: widget.isForCart,
-              enteredQty: enteredQty,
-              enteredStock: enteredStock,
-              onChanged: (_) => setState(() {}),
-              onIncrement: () => _stepCounter(activeCtrl, 1),
-              onDecrement: () => _stepCounter(activeCtrl, -1),
             ),
             const SizedBox(height: 10),
-            CustomTexts.subTitleText(title: 'Discounts'),
-            const SizedBox(height: 10),
-            if (!widget.isForCart) ...[
+            if (isDiscount) ...[
+              CustomTexts.subTitleText(title: 'Discount Type'),
+              const SizedBox(height: 6),
+              _buildDiscountTypeSelector(currency),
+              const SizedBox(height: 10),
+              TextField(
+                controller: discountController,
+                keyboardType:
+                const TextInputType.numberWithOptions(decimal: true),
+                decoration: InputDecoration(
+                  labelText: isPercent
+                      ? 'Discount (%)'
+                      : 'Discount Amount ($currency)',
+                ),
+              ),
+              _buildDiscountExpirySection(currency),
+            ] else ...[
+              CustomTexts.subTitleText(title: 'Prices'),
+              const SizedBox(height: 8),
+              TextField(
+                controller: ogPriceController,
+                keyboardType:
+                const TextInputType.numberWithOptions(decimal: true),
+                decoration: InputDecoration(
+                  labelText: 'Original Price ($currency)',
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: priceController,
+                keyboardType:
+                const TextInputType.numberWithOptions(decimal: true),
+                decoration: InputDecoration(
+                  labelText: 'Selling Price ($currency)',
+                ),
+              ),
+              const SizedBox(height: 10),
+              QuantityStockField(
+                controller: activeCtrl,
+                isForCart: false,
+                enteredQty: enteredQty,
+                enteredStock: enteredStock,
+                onChanged: (_) => setState(() {}),
+                onIncrement: () => _stepCounter(activeCtrl, 1),
+                onDecrement: () => _stepCounter(activeCtrl, -1),
+              ),
+              const SizedBox(height: 10),
+              CustomTexts.subTitleText(title: 'Discounts'),
+              const SizedBox(height: 8),
               Row(
-                children: List.generate(options.length, (i) {
+                children: List.generate(optionLabels.length, (i) {
                   final bool isSelected = selectedOption == i;
                   return Expanded(
                     child: Padding(
@@ -235,7 +556,7 @@ class _EditProductDialogState extends State<EditProductDialog> {
                               ProductPromoHelper.discountLabelForOption(i);
                         }),
                         child: Text(
-                          options[i],
+                          optionLabels[i],
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -256,26 +577,16 @@ class _EditProductDialogState extends State<EditProductDialog> {
               else
                 TextField(
                   controller: discountController,
-                  keyboardType: TextInputType.number,
+                  keyboardType:
+                  const TextInputType.numberWithOptions(decimal: true),
                   decoration: InputDecoration(labelText: discountTitleName),
                 ),
-            ] else if (product['type'] == 'discount')
-              TextField(
-                controller: discountController,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: 'Discount'),
-              )
-            else
-              CustomTexts.titleText(
-                title: discountType == 'percentage'
-                    ? '${discountController.text}%'
-                    : '\$${discountController.text}',
-              ),
+            ],
           ],
         ),
       ),
       actions: [
-        if (!widget.isForCart && product['name'] != 'Additional Discount')
+        if (product['name'] != 'Additional Discount')
           TextButton(
             onPressed: () {
               if (widget.index >= 0 && widget.index < widget.products.length) {
@@ -297,18 +608,15 @@ class _EditProductDialogState extends State<EditProductDialog> {
 
   @override
   void dispose() {
-    for (final c in [
-      priceController,
-      ogPriceController,
-      qtyController,
-      discountController,
-      stockController,
-      freeQtyController,
-      freeCountController,
-    ]) {
-      c.dispose();
-    }
+    nameController.dispose();
+    priceController.dispose();
+    ogPriceController.dispose();
+    qtyController.dispose();
+    discountController.dispose();
+    stockController.dispose();
+    freeQtyController.dispose();
+    freeCountController.dispose();
+    remainingUsesController.dispose();
     super.dispose();
   }
 }
-

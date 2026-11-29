@@ -1,120 +1,233 @@
 import 'package:flutter/material.dart';
 import 'package:shopkeeper/utils/lists.dart';
+import 'package:shopkeeper/utils/product_pricing_helper.dart';
 
 class BarcodeActions {
-  /// Finds the matching item map in [Products.products] by barcode.
-  static Map<String, dynamic>? findProductByBarcode(String barcode) {
-    final String target = barcode.trim().toLowerCase();
-    if (target.isEmpty) return null;
-
-    for (final item in Products.products) {
-      if (item is Map<String, dynamic>) {
-        final String itemBarcode =
-        (item['barcode']?.toString() ?? '').trim().toLowerCase();
-        if (itemBarcode == target) {
-          return item;
-        }
-      }
-    }
-    return null;
-  }
-
-  /// Add Product only:
-  /// - Sets [barcodeController.text] to [code].
-  /// - If found in [Products.products], auto-fills name, prices, stock, and discount.
-  /// - Does NOT modify [Cart.cart].
   static Map<String, dynamic>? applyScannedCodeToForm({
+    required BuildContext context,
+    TextEditingController? controller,
+    TextEditingController? barcodeController,
+    TextEditingController? nameController,
+    TextEditingController? ogPriceController,
+    TextEditingController? sellPriceController,
+    TextEditingController? stockController,
+    TextEditingController? discountController,
+    void Function(String discountType)? onDiscountTypeChanged,
     required String code,
-    required TextEditingController barcodeController,
-    required TextEditingController nameController,
-    required TextEditingController ogPriceController,
-    required TextEditingController sellPriceController,
-    required TextEditingController stockController,
-    required TextEditingController discountController,
-    required void Function(String discountType) onDiscountTypeChanged,
+    VoidCallback? onApplied,
   }) {
     final String cleaned = code.trim();
     if (cleaned.isEmpty) return null;
 
-    barcodeController.text = cleaned;
-
-    final Map<String, dynamic>? existing = findProductByBarcode(cleaned);
-    if (existing != null) {
-      nameController.text = existing['name']?.toString() ?? '';
-      ogPriceController.text = (existing['ogPrice'] ?? 0.0).toString();
-      sellPriceController.text = (existing['price'] ?? 0.0).toString();
-      stockController.text = (existing['stock'] ?? 1).toString();
-      discountController.text = (existing['discountValue'] ?? 0).toString();
-
-      final String rawType =
-          existing['discountType']?.toString() ?? 'percentage';
-      final String mappedType = rawType == 'free item' ? 'free' : rawType;
-      onDiscountTypeChanged(mappedType);
+    final TextEditingController? targetBarcodeCtrl =
+        barcodeController ?? controller;
+    if (targetBarcodeCtrl != null) {
+      targetBarcodeCtrl.text = cleaned;
+      targetBarcodeCtrl.selection = TextSelection.fromPosition(
+        TextPosition(offset: targetBarcodeCtrl.text.length),
+      );
     }
 
-    return existing;
+    Map<String, dynamic>? matchedProduct;
+    final String targetLower = cleaned.toLowerCase();
+    final int existingIndex = Products.products.indexWhere(
+          (item) =>
+      item is Map &&
+          (item['barcode']?.toString() ?? '').trim().toLowerCase() ==
+              targetLower,
+    );
+
+    if (existingIndex != -1 && Products.products[existingIndex] is Map) {
+      matchedProduct =
+      Map<String, dynamic>.from(Products.products[existingIndex] as Map);
+
+      if (nameController != null && matchedProduct['name'] != null) {
+        nameController.text = matchedProduct['name'].toString();
+      }
+      if (ogPriceController != null && matchedProduct['ogPrice'] != null) {
+        ogPriceController.text = matchedProduct['ogPrice'].toString();
+      }
+      if (sellPriceController != null && matchedProduct['price'] != null) {
+        sellPriceController.text = matchedProduct['price'].toString();
+      }
+      if (stockController != null && matchedProduct['stock'] != null) {
+        stockController.text = matchedProduct['stock'].toString();
+      }
+      if (discountController != null &&
+          matchedProduct['discountValue'] != null) {
+        discountController.text = matchedProduct['discountValue'].toString();
+      }
+      if (onDiscountTypeChanged != null &&
+          matchedProduct['discountType'] != null) {
+        onDiscountTypeChanged(matchedProduct['discountType'].toString());
+      }
+    }
+
+    onApplied?.call();
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Scanned barcode: $cleaned'),
+        duration: const Duration(seconds: 1),
+      ),
+    );
+
+    return matchedProduct;
   }
 
-  /// Home / Cart screen only:
-  /// - Checks if [code] already exists in [Cart.cart]; if so, increases `'quantity'` by 1.
-  /// - Otherwise looks up [Products.products] and adds a new entry with `'quantity': 1`.
-  static bool addScannedCodeToCart({
+  static Map<String, dynamic>? findSaleByReceiptBarcode(String code) {
+    final String target = code.trim().toLowerCase();
+    if (target.isEmpty) return null;
+
+    for (final rawSale in History.historyNotifier.value) {
+      if (rawSale is! Map) continue;
+      final String saleBarcode =
+      (rawSale['receiptBarcode']?.toString() ?? '').trim().toLowerCase();
+      if (saleBarcode == target) {
+        return rawSale is Map<String, dynamic>
+            ? rawSale
+            : Map<String, dynamic>.from(rawSale);
+      }
+    }
+
+    for (final rawSale in History.historyNotifier.value) {
+      if (rawSale is! Map) continue;
+      final String saleBarcode =
+      (rawSale['receiptBarcode']?.toString() ?? '').trim().toLowerCase();
+      if (saleBarcode.contains(target)) {
+        return rawSale is Map<String, dynamic>
+            ? rawSale
+            : Map<String, dynamic>.from(rawSale);
+      }
+    }
+
+    return null;
+  }
+
+  static void addScannedCodeToCart({
     required BuildContext context,
     required String code,
     VoidCallback? onCartUpdated,
   }) {
     final String cleaned = code.trim();
-    if (cleaned.isEmpty) return false;
+    if (cleaned.isEmpty) return;
 
-    final int existingCartIndex = Cart.cart.indexWhere(
+    final String target = cleaned.toLowerCase();
+
+    // 1. Check Products first
+    final int productIndex = Products.products.indexWhere(
           (item) =>
-      (item['barcode']?.toString() ?? '').trim().toLowerCase() ==
-          cleaned.toLowerCase(),
+      item is Map &&
+          (item['barcode']?.toString() ?? '').trim().toLowerCase() == target,
     );
 
-    if (existingCartIndex != -1) {
-      final Map<String, dynamic> cartItem =
-      Map<String, dynamic>.from(Cart.cart[existingCartIndex] as Map);
-      final int currentQty = (cartItem['quantity'] as num?)?.toInt() ?? 0;
-      cartItem['quantity'] = currentQty + 1;
-      cartItem['isSelected'] = true;
-      Cart.cart[existingCartIndex] = cartItem;
+    if (productIndex != -1 && Products.products[productIndex] is Map) {
+      final Map<String, dynamic> product =
+      Map<String, dynamic>.from(Products.products[productIndex] as Map);
+      final int stock = (product['stock'] as num?)?.toInt() ?? 0;
+
+      if (stock <= 0) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('${product['name'] ?? 'Item'} is out of stock'),
+            duration: const Duration(seconds: 2),
+          ),
+        );
+        return;
+      }
+
+      final int existingCartIndex = Cart.cart.indexWhere(
+            (c) =>
+        c is Map &&
+            (c['barcode']?.toString() ?? '').trim().toLowerCase() == target,
+      );
+
+      if (existingCartIndex != -1 && Cart.cart[existingCartIndex] is Map) {
+        final Map<String, dynamic> existingCartItem =
+        Map<String, dynamic>.from(Cart.cart[existingCartIndex] as Map);
+        final int currentQty =
+            (existingCartItem['quantity'] as num?)?.toInt() ?? 1;
+        existingCartItem['quantity'] = (currentQty + 1).clamp(1, stock);
+        existingCartItem['isSelected'] = true;
+        Cart.cart[existingCartIndex] = existingCartItem;
+      } else {
+        final Map<String, dynamic> newCartItem =
+        Map<String, dynamic>.from(product);
+        newCartItem['quantity'] = 1;
+        newCartItem['isSelected'] = true;
+        Cart.cart.add(newCartItem);
+      }
 
       onCartUpdated?.call();
-      return true;
-    }
 
-    final Map<String, dynamic>? product = findProductByBarcode(cleaned);
-    if (product == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('No product found for barcode: $cleaned')),
+        SnackBar(
+          content: Text('Added ${product['name'] ?? cleaned} to cart'),
+          duration: const Duration(seconds: 1),
+        ),
       );
-      return false;
+      return;
     }
 
-    Cart.cart.add({
-      ...Map<String, dynamic>.from(product),
-      'quantity': 1,
-      'isSelected': true,
-    });
+    // 2. Fallback: Check Discounts
+    final int discountIndex = Discounts.discounts.indexWhere(
+          (item) =>
+      item is Map &&
+          (item['barcode']?.toString() ?? '').trim().toLowerCase() == target,
+    );
 
-    onCartUpdated?.call();
-    return true;
-  }
+    if (discountIndex != -1 && Discounts.discounts[discountIndex] is Map) {
+      final Map<String, dynamic> discountMap =
+      Map<String, dynamic>.from(Discounts.discounts[discountIndex] as Map);
 
-  /// History screen:
-  /// Finds the matching sale record in [History.historyNotifier] by [receiptBarcode].
-  static Map<String, dynamic>? findSaleByReceiptBarcode(String barcode) {
-    final String target = barcode.trim().toLowerCase();
-    if (target.isEmpty) return null;
-
-    for (final sale in History.historyNotifier.value) {
-      final String saleBarcode =
-      (sale['receiptBarcode']?.toString() ?? '').trim().toLowerCase();
-      if (saleBarcode == target) {
-        return sale;
+      if (ProductPricingHelper.isDiscountExpired(discountMap)) {
+        final String reason = ProductPricingHelper.discountExpiryReason(discountMap);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              '${discountMap['name'] ?? 'Discount'} unavailable: $reason',
+            ),
+            duration: const Duration(seconds: 2),
+          ),
+        );
+        return;
       }
+
+      discountMap['type'] = 'discount';
+      discountMap['quantity'] = 1;
+      discountMap['isSelected'] = true;
+
+      final int existingDiscountIndex = Cart.cart.indexWhere(
+            (c) =>
+        c is Map &&
+            (c['barcode']?.toString() ?? '').trim().toLowerCase() == target,
+      );
+
+      if (existingDiscountIndex != -1) {
+        Cart.cart[existingDiscountIndex] = discountMap;
+      } else {
+        Cart.cart.add(discountMap);
+      }
+
+      onCartUpdated?.call();
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Applied discount: ${discountMap['name'] ?? cleaned}',
+          ),
+          duration: const Duration(seconds: 1),
+        ),
+      );
+      return;
     }
-    return null;
+
+    // 3. Not found in either list
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('No product or discount found for barcode: $cleaned'),
+        duration: const Duration(seconds: 2),
+      ),
+    );
   }
 }

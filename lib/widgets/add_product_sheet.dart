@@ -1,130 +1,233 @@
 import 'package:flutter/material.dart';
 import 'package:shopkeeper/utils/barcode_actions.dart';
+import 'package:shopkeeper/utils/currencies.dart';
 import 'package:shopkeeper/utils/custom_texts.dart';
 import 'package:shopkeeper/utils/lists.dart';
+import 'package:shopkeeper/utils/product_pricing_helper.dart';
 import 'package:shopkeeper/utils/product_promo_helper.dart';
-import 'package:shopkeeper/widgets/clearable_text_field.dart';
 import 'package:shopkeeper/widgets/free_item_discount_section.dart';
 import 'package:shopkeeper/widgets/inline_barcode_scanner_box.dart';
 
 class AddProductSheet extends StatefulWidget {
-  final ValueChanged onAddProduct;
+  final void Function(Map<String, dynamic> newProduct) onAddProduct;
+  final List? products;
+  final VoidCallback? onProductUpdated;
 
-  const AddProductSheet({super.key, required this.onAddProduct});
+  const AddProductSheet({
+    super.key,
+    required this.onAddProduct,
+    this.products,
+    this.onProductUpdated,
+  });
 
   @override
   State<AddProductSheet> createState() => _AddProductSheetState();
 }
 
 class _AddProductSheetState extends State<AddProductSheet> {
-  final TextEditingController _nameController = TextEditingController();
   final TextEditingController _barcodeController = TextEditingController();
-  final TextEditingController _stockController = TextEditingController(
-    text: '1',
-  );
-  final TextEditingController _ogPriceController = TextEditingController(
-    text: '0.0',
-  );
-  final TextEditingController _sellPriceController = TextEditingController(
-    text: '0.0',
-  );
-  final TextEditingController _discountController = TextEditingController(
-    text: '0',
-  );
-  final TextEditingController _freeQtyController = TextEditingController(
-    text: '1',
-  );
-  final TextEditingController _freeCountController = TextEditingController(
-    text: '1',
-  );
+  final TextEditingController _nameController = TextEditingController();
+  final TextEditingController _ogPriceController = TextEditingController();
+  final TextEditingController _sellPriceController = TextEditingController();
+  final TextEditingController _stockController = TextEditingController(text: '1');
+  final TextEditingController _discountController =
+  TextEditingController(text: '0');
+  final TextEditingController _freeQtyController =
+  TextEditingController(text: '1');
+  final TextEditingController _freeCountController =
+  TextEditingController(text: '1');
 
-  String _discountType = 'percentage';
+  int _selectedOption = 0;
+  String _discountType = 'percentages';
+  String _discountTitleName = 'Discount (%)';
   String? _selectedFreeProductName;
+  bool _showScanner = false;
+  String? _errorMessage;
+
+  List<String> get _options => ['%', Currencies.selectedSymbol, 'Free Item'];
 
   @override
   void initState() {
     super.initState();
+    _discountTitleName = ProductPromoHelper.discountLabelForOption(_selectedOption);
     if (Products.products.isNotEmpty) {
-      _selectedFreeProductName = Products.products.first['name'].toString();
+      _selectedFreeProductName = Products.products.first['name']?.toString();
     }
   }
 
   @override
   void dispose() {
-    _nameController.dispose();
     _barcodeController.dispose();
-    _stockController.dispose();
+    _nameController.dispose();
     _ogPriceController.dispose();
     _sellPriceController.dispose();
+    _stockController.dispose();
     _discountController.dispose();
     _freeQtyController.dispose();
     _freeCountController.dispose();
     super.dispose();
   }
 
-  void _submitProduct() {
+  void _stepStock(int delta) {
+    final int current = int.tryParse(_stockController.text.trim()) ?? 0;
+    final int next = (current + delta) < 0 ? 0 : (current + delta);
+    setState(() {
+      _stockController.text = '$next';
+      _errorMessage = null;
+    });
+  }
+
+  bool _matchesDiscountBarcode(String barcodeLower) {
+    if (barcodeLower.isEmpty) return false;
+    return Discounts.discounts.any(
+          (d) =>
+      d is Map &&
+          (d['barcode']?.toString() ?? '').trim().toLowerCase() == barcodeLower,
+    );
+  }
+
+  int _findExistingProductIndex(String barcodeLower) {
+    if (barcodeLower.isEmpty) return -1;
+    final List targetList = widget.products ?? Products.products;
+    return targetList.indexWhere(
+          (p) =>
+      p is Map &&
+          (p['barcode']?.toString() ?? '').trim().toLowerCase() == barcodeLower,
+    );
+  }
+
+  void _submit() {
+    final String rawBarcode = _barcodeController.text.trim();
     final String name = _nameController.text.trim();
-    if (name.isEmpty) return;
 
-    final String barcode = _barcodeController.text.trim().isNotEmpty
-        ? _barcodeController.text.trim()
-        : '${DateTime.now().millisecondsSinceEpoch}';
-    final int stock = int.tryParse(_stockController.text.trim()) ?? 0;
-    final double ogPrice =
-        double.tryParse(_ogPriceController.text.trim()) ?? 0.0;
-    final double sellPrice =
-        double.tryParse(_sellPriceController.text.trim()) ?? 0.0;
-
-    String resolvedDiscountType = _discountType;
-    num discountValue = num.tryParse(_discountController.text.trim()) ?? 0;
-    String freeProductName = '';
-    int freeProductQty = 0;
-    int freeCount = 0;
-    double freeProductPrice = 0.0;
-
-    if (_discountType == 'free') {
-      freeProductQty = ProductPromoHelper.parseAndClamp(
-        _freeQtyController,
-        minValue: 1,
-      );
-      freeCount = ProductPromoHelper.parseAndClamp(
-        _freeCountController,
-        minValue: 1,
-      );
-      freeProductName = _selectedFreeProductName ?? '';
-      freeProductPrice = ProductPromoHelper.resolveFreeProductPrice(
-        _selectedFreeProductName,
-        freeProductQty,
-      );
-      resolvedDiscountType = 'free item';
-      discountValue = 0;
+    if (name.isEmpty) {
+      setState(() => _errorMessage = 'Product name is required.');
+      return;
     }
+
+    final double? parsedOgPrice =
+    double.tryParse(_ogPriceController.text.trim());
+    if (parsedOgPrice == null || parsedOgPrice < 0) {
+      setState(
+            () => _errorMessage = 'Original price is required (0 or more).',
+      );
+      return;
+    }
+
+    final double? parsedSellPrice =
+    double.tryParse(_sellPriceController.text.trim());
+    if (parsedSellPrice == null || parsedSellPrice < 0) {
+      setState(
+            () => _errorMessage = 'Please enter a valid selling price (0 or more).',
+      );
+      return;
+    }
+
+    final int? parsedStock = int.tryParse(_stockController.text.trim());
+    if (parsedStock == null || parsedStock < 0) {
+      setState(() => _errorMessage = 'Stock must be 0 or a positive number.');
+      return;
+    }
+
+    final String barcodeLower = rawBarcode.toLowerCase();
+
+    // 1. Block if barcode matches an existing discount barcode
+    if (_matchesDiscountBarcode(barcodeLower)) {
+      setState(
+            () => _errorMessage =
+        'Warning: Barcode "$rawBarcode" is already used by a discount and cannot be added as a product.',
+      );
+      return;
+    }
+
+    // 2. If product barcode already exists, increment stock by 1 instead of duplicating
+    final List targetList = widget.products ?? Products.products;
+    final int existingIndex = _findExistingProductIndex(barcodeLower);
+    if (existingIndex != -1 && targetList[existingIndex] is Map) {
+      final Map<String, dynamic> existingProduct =
+      Map<String, dynamic>.from(targetList[existingIndex] as Map);
+      final int currentStock =
+      ProductPricingHelper.toInt(existingProduct['stock'], 0);
+      final int updatedStock = currentStock + 1;
+      existingProduct['stock'] = updatedStock;
+
+      targetList[existingIndex] = existingProduct;
+
+      if (!identical(targetList, Products.products)) {
+        final int masterIdx = Products.products.indexWhere(
+              (p) =>
+          p is Map &&
+              (p['barcode']?.toString() ?? '').trim().toLowerCase() ==
+                  barcodeLower,
+        );
+        if (masterIdx != -1) {
+          final Map<String, dynamic> masterCopy =
+          Map<String, dynamic>.from(Products.products[masterIdx] as Map);
+          masterCopy['stock'] = updatedStock;
+          Products.products[masterIdx] = masterCopy;
+        }
+      }
+
+      widget.onProductUpdated?.call();
+      FocusScope.of(context).unfocus();
+      Navigator.of(context).pop();
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Barcode already exists: "${existingProduct['name']}" stock increased to $updatedStock.',
+          ),
+          duration: const Duration(seconds: 2),
+        ),
+      );
+      return;
+    }
+
+    // 3. Build and add new product (auto-generate barcode if left blank)
+    final String finalBarcode = rawBarcode.isNotEmpty
+        ? rawBarcode
+        : 'prod_${DateTime.now().millisecondsSinceEpoch}';
+
+    final double discountVal =
+        double.tryParse(_discountController.text.trim()) ?? 0.0;
+    final bool isFree = _selectedOption == 2;
+    final int freeQty = isFree
+        ? ProductPromoHelper.parseAndClamp(_freeQtyController, minValue: 1)
+        : 0;
+    final int freeCount = isFree
+        ? ProductPromoHelper.parseAndClamp(_freeCountController, minValue: 1)
+        : 0;
+    final String freeName = isFree ? (_selectedFreeProductName ?? '') : '';
+    final double freePrice = isFree
+        ? ProductPromoHelper.resolveFreeProductPrice(freeName, freeQty)
+        : 0.0;
 
     final Map<String, dynamic> newProduct = {
       'type': 'product',
       'name': name,
-      'barcode': barcode,
-      'ogPrice': ogPrice,
-      'price': sellPrice,
-      'discountType': resolvedDiscountType,
-      'discountValue': discountValue,
+      'barcode': finalBarcode,
+      'ogPrice': parsedOgPrice,
+      'price': parsedSellPrice,
+      'stock': parsedStock,
+      'quantity': 1,
+      'discountType': isFree ? 'free item' : _discountType,
+      'discountValue': isFree ? 0.0 : (discountVal < 0 ? 0.0 : discountVal),
       'freeCount': freeCount,
-      'freeProductName': freeProductName,
-      'freeProductPrice': freeProductPrice,
-      'freeProductQty': freeProductQty,
-      'stock': stock,
+      'freeProductName': freeName,
+      'freeProductPrice': freePrice,
+      'freeProductQty': freeQty,
       'isSelected': false,
     };
 
     widget.onAddProduct(newProduct);
+    widget.onProductUpdated?.call();
     FocusScope.of(context).unfocus();
     Navigator.of(context).pop();
   }
 
-  bool _showScanner = false;
-
   @override
   Widget build(BuildContext context) {
+    final String currency = Currencies.selectedSymbol;
     final double bottomInset = MediaQuery.of(context).viewInsets.bottom;
 
     return Padding(
@@ -134,15 +237,46 @@ class _AddProductSheetState extends State<AddProductSheet> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            CustomTexts.titleText(title: 'Add Product', fontSize: 18),
+            CustomTexts.titleText(title: 'Add New Product', fontSize: 18),
             const SizedBox(height: 12),
+            TextField(
+              controller: _nameController,
+              onChanged: (_) {
+                if (_errorMessage != null) setState(() => _errorMessage = null);
+              },
+              decoration: const InputDecoration(
+                labelText: 'Product Name *',
+                hintText: 'Required',
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _barcodeController,
+              onChanged: (_) {
+                if (_errorMessage != null) setState(() => _errorMessage = null);
+              },
+              decoration: InputDecoration(
+                labelText: 'Barcode (Optional)',
+                hintText: 'Auto-generated if left empty',
+                suffixIcon: IconButton(
+                  tooltip: 'Scan barcode',
+                  icon: Icon(
+                    _showScanner ? Icons.videocam_off : Icons.qr_code_scanner,
+                  ),
+                  onPressed: () {
+                    setState(() => _showScanner = !_showScanner);
+                  },
+                ),
+              ),
+            ),
             if (_showScanner) ...[
               const SizedBox(height: 10),
               InlineBarcodeScannerBox(
                 height: 210,
                 onClose: () => setState(() => _showScanner = false),
                 onBarcodeDetected: (code) {
-                  final existing = BarcodeActions.applyScannedCodeToForm(
+                  BarcodeActions.applyScannedCodeToForm(
+                    context: context,
                     code: code,
                     barcodeController: _barcodeController,
                     nameController: _nameController,
@@ -150,175 +284,167 @@ class _AddProductSheetState extends State<AddProductSheet> {
                     sellPriceController: _sellPriceController,
                     stockController: _stockController,
                     discountController: _discountController,
-                    onDiscountTypeChanged: (newType) {
-                      setState(() => _discountType = newType);
+                    onDiscountTypeChanged: (type) {
+                      setState(() {
+                        _discountType = type;
+                        _selectedOption =
+                            ProductPromoHelper.initialOption(type);
+                        _discountTitleName =
+                            ProductPromoHelper.discountLabelForOption(
+                              _selectedOption,
+                            );
+                      });
+                    },
+                    onApplied: () {
+                      if (mounted) {
+                        setState(() {
+                          _showScanner = false;
+                          _errorMessage = null;
+                        });
+                      }
                     },
                   );
-
-                  if (existing != null && context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text('Auto-filled: ${existing['name']}')),
-                    );
-                  }
                 },
               ),
             ],
             const SizedBox(height: 10),
-            CustomTexts.subTitleText(title: 'Product Name'),
-            const SizedBox(height: 5),
-            ClearableTextField(
-              controller: _nameController,
-              labelText: 'Product Name',
-            ),
-            const SizedBox(height: 10),
-            CustomTexts.subTitleText(title: 'Barcode & Stock'),
-            const SizedBox(height: 5),
             Row(
               children: [
                 Expanded(
-                  flex: 2,
-                  child: TextFormField(
-                    controller: _barcodeController,
+                  child: TextField(
+                    controller: _ogPriceController,
+                    keyboardType:
+                    const TextInputType.numberWithOptions(decimal: true),
+                    onChanged: (_) {
+                      if (_errorMessage != null) {
+                        setState(() => _errorMessage = null);
+                      }
+                    },
                     decoration: InputDecoration(
-                      labelText: 'Barcode',
-                      suffixIcon: IconButton(
-                        onPressed: () {
-                          setState(() => _showScanner = !_showScanner);
-                        },
-                        icon: Icon(
-                          _showScanner ? Icons.close : Icons.document_scanner,
-                        ),
+                      labelText: 'Original Price ($currency) *',
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: TextField(
+                    controller: _sellPriceController,
+                    keyboardType:
+                    const TextInputType.numberWithOptions(decimal: true),
+                    onChanged: (_) {
+                      if (_errorMessage != null) {
+                        setState(() => _errorMessage = null);
+                      }
+                    },
+                    decoration: InputDecoration(
+                      labelText: 'Selling Price ($currency) *',
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _stockController,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'Initial Stock *',
+                    ),
+                  ),
+                ),
+                IconButton(
+                  onPressed: () => _stepStock(-1),
+                  icon: const Icon(Icons.remove_circle_outline),
+                ),
+                IconButton(
+                  onPressed: () => _stepStock(1),
+                  icon: const Icon(Icons.add_circle_outline),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            CustomTexts.subTitleText(title: 'Promotion / Discount (Optional)'),
+            const SizedBox(height: 6),
+            Row(
+              children: List.generate(_options.length, (i) {
+                final bool isSelected = _selectedOption == i;
+                return Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 2),
+                    child: ElevatedButton(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: isSelected
+                            ? Theme.of(context).colorScheme.primary
+                            : Colors.grey.shade200,
+                        foregroundColor:
+                        isSelected ? Colors.white : Colors.black87,
+                        elevation: isSelected ? 2 : 0,
+                        padding: EdgeInsets.zero,
+                      ),
+                      onPressed: () => setState(() {
+                        _selectedOption = i;
+                        _discountType =
+                            ProductPromoHelper.discountTypeForOption(i);
+                        _discountTitleName =
+                            ProductPromoHelper.discountLabelForOption(i);
+                      }),
+                      child: Text(
+                        _options[i],
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
                     ),
                   ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: TextFormField(
-                    controller: _stockController,
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(labelText: 'Stock'),
-                  ),
-                ),
-              ],
+                );
+              }),
             ),
             const SizedBox(height: 10),
-            CustomTexts.subTitleText(title: 'Pricing (Original & Selling)'),
-            const SizedBox(height: 5),
-            Row(
-              children: [
-                Expanded(
-                  child: TextFormField(
-                    controller: _ogPriceController,
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
-                    ),
-                    decoration: const InputDecoration(labelText: 'Original'),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: TextFormField(
-                    controller: _sellPriceController,
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
-                    ),
-                    decoration: const InputDecoration(labelText: 'Selling'),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            CustomTexts.subTitleText(title: 'Discount'),
-            const SizedBox(height: 5),
-            if (_discountType == 'free') ...[
-              DropdownButtonFormField<String>(
-                initialValue: _discountType,
-                isExpanded: true,
-                items: const [
-                  DropdownMenuItem(
-                    value: 'percentage',
-                    child: Text('Percent (%)', overflow: TextOverflow.ellipsis),
-                  ),
-                  DropdownMenuItem(
-                    value: 'amount',
-                    child: Text('Amount (\$)', overflow: TextOverflow.ellipsis),
-                  ),
-                  DropdownMenuItem(
-                    value: 'free',
-                    child: Text('Free Item', overflow: TextOverflow.ellipsis),
-                  ),
-                ],
-                onChanged: (val) {
-                  if (val != null) {
-                    setState(() => _discountType = val);
-                  }
-                },
-                decoration: const InputDecoration(labelText: 'Type'),
-              ),
-              const SizedBox(height: 10),
+            if (_selectedOption == 2)
               FreeItemDiscountSection(
                 freeQtyController: _freeQtyController,
                 freeCountController: _freeCountController,
                 selectedFreeProductName: _selectedFreeProductName,
-                onProductChanged: (val) {
-                  setState(() => _selectedFreeProductName = val);
-                },
+                onProductChanged: (val) =>
+                    setState(() => _selectedFreeProductName = val),
+              )
+            else
+              TextField(
+                controller: _discountController,
+                keyboardType:
+                const TextInputType.numberWithOptions(decimal: true),
+                decoration: InputDecoration(labelText: _discountTitleName),
               ),
-            ] else
-              Row(
-                children: [
-                  Expanded(
-                    child: DropdownButtonFormField<String>(
-                      initialValue: _discountType,
-                      isExpanded: true,
-                      items: const [
-                        DropdownMenuItem(
-                          value: 'percentage',
-                          child: Text(
-                            'Percent (%)',
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        DropdownMenuItem(
-                          value: 'amount',
-                          child: Text(
-                            'Amount (\$)',
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        DropdownMenuItem(
-                          value: 'free',
-                          child: Text(
-                            'Free Item',
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ],
-                      onChanged: (val) {
-                        if (val != null) {
-                          setState(() => _discountType = val);
-                        }
-                      },
-                      decoration: const InputDecoration(labelText: 'Type'),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: TextFormField(
-                      controller: _discountController,
-                      keyboardType: const TextInputType.numberWithOptions(
-                        decimal: true,
-                      ),
-                      decoration: const InputDecoration(labelText: 'Value'),
-                    ),
-                  ),
-                ],
+            if (_errorMessage != null) ...[
+              const SizedBox(height: 10),
+              Text(
+                _errorMessage!,
+                style: const TextStyle(
+                  color: Colors.red,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
-            const SizedBox(height: 14),
-            ElevatedButton(
-              onPressed: _submitProduct,
-              child: const Text('Add Product'),
+            ],
+            const SizedBox(height: 16),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                TextButton(
+                  onPressed: () {
+                    FocusScope.of(context).unfocus();
+                    Navigator.of(context).pop();
+                  },
+                  child: const Text('Cancel'),
+                ),
+                const SizedBox(width: 8),
+                ElevatedButton(
+                  onPressed: _submit,
+                  child: const Text('Save Product'),
+                ),
+              ],
             ),
           ],
         ),

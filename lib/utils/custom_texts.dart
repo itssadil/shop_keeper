@@ -28,4 +28,10 @@ class CustomTexts {
 
 
   static final String storeName = "Nuraiza's tiny Toes";
+  static final String storeNamePrefix = "NT";
+  static final String storeAddress = "14 High Street, Bristol";
+  static final String storePhoneNumber = "0117 496 0123";
+  static final String storeVatNo = "GB123456789";
+  static final String returnedDateBeforeDays = "15";
+
 }
