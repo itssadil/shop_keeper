@@ -125,6 +125,26 @@ SHA-256 in Firebase → Project settings → Shopkeeper Android → Add fingerpr
 SHA-1/SHA-256 from Play Console → Setup → App signing and add them in
 Firebase too, otherwise Google Sign-In fails for store installs.
 
+### Google sign-in on Android: "No Google account" / "No credentials available"
+
+Android signs in through Credential Manager. The app first shows the
+"Sign in with Google" sheet and, if Android reports no credentials, falls back
+to the standard account chooser. If it still fails:
+
+1. **Phone has a Google account**: Settings → Passwords & accounts (or
+   Accounts) → Add account → Google.
+2. **Google Play services is up to date**: Play Store → search "Google Play
+   services" → Update.
+3. **The APK's signing key is registered**: the SHA-1 of the key that signed
+   the installed APK must be in Firebase → Project settings → Shopkeeper
+   Android (both keys above already are). An APK built on another PC uses
+   that PC's debug key; add its SHA-1/SHA-256 first.
+4. **The build has the config**: run/build with
+   `--dart-define-from-file=firebase_config.json` (it includes
+   `GOOGLE_WEB_CLIENT_ID`, which Credential Manager needs).
+5. Check **Profile → Error log**: failed sign-ins are recorded with the
+   technical cause (e.g. `GoogleSignInException(unknownError): …`).
+
 ### Building
 
 ```powershell
@@ -202,7 +222,17 @@ from the Cash tab.
 
 ---
 
-## 7. Where data is stored on the device
+## 7. Welcome screen, new stores and demo mode
+
+The welcome screen offers:
+
+| Option | What happens |
+|---|---|
+| **Sign in with Google** | Opens the account's store (synced from the cloud). A new account goes to store setup first. |
+| **Set up a new store** | Store setup → **Back up your store** (required): sign in with Google (the app's Firebase project) or use your own Firebase project. The store then moves into that account and syncs to every device signed in to it (web and Android). On Windows, where Google sign-in isn't available, the store can be kept on that PC only. |
+| **Try the demo** | A sample store with products, discounts and three sales. Nothing is saved anywhere: restarting the app or tapping **Exit demo** resets it to the original demo, and nothing from the demo reaches a real store. |
+
+## 8. Where data is stored on the device
 
 | Platform | Storage |
 |---|---|
@@ -215,7 +245,7 @@ only the rows that changed. Settings, the open cart, the printer choice and
 the sync bookkeeping stay in SharedPreferences. Data from versions that used a
 single JSON blob is moved into the database automatically on first launch.
 
-## 8. Tests
+## 9. Tests
 
 ```powershell
 flutter analyze
