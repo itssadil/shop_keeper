@@ -2,11 +2,15 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:shopkeeper/theme/app_theme.dart';
 import 'package:shopkeeper/theme/app_widgets.dart';
+import 'package:shopkeeper/utils/amounts.dart';
 import 'package:shopkeeper/utils/barcode_actions.dart';
 import 'package:shopkeeper/utils/currencies.dart';
 import 'package:shopkeeper/utils/custom_texts.dart';
 import 'package:shopkeeper/utils/lists.dart';
 import 'package:shopkeeper/utils/product_pricing_helper.dart';
+import 'package:shopkeeper/utils/stock_helper.dart';
+import 'package:shopkeeper/services/app_data.dart';
+import 'package:shopkeeper/services/store_profile.dart';
 import 'package:shopkeeper/widgets/inline_barcode_scanner_box.dart';
 import 'package:shopkeeper/widgets/print_receipt_widget.dart';
 import 'package:shopkeeper/widgets/total_sales_filter_card.dart';
@@ -22,6 +26,10 @@ class _HistoryScreenState extends State<HistoryScreen> {
   final TextEditingController _searchController = TextEditingController();
   bool _showScanner = false;
   String _searchQuery = '';
+
+  /// Date filter chosen in [TotalSalesFilterCard]; applied to the list below
+  /// together with [_searchQuery].
+  SalesFilter _salesFilter = SalesFilter.all;
 
   @override
   void initState() {
@@ -128,17 +136,42 @@ class _HistoryScreenState extends State<HistoryScreen> {
     return const [];
   }
 
-  Map<String, dynamic>? _findProductByName(String name) {
-    final String lower = name.trim().toLowerCase();
-    if (lower.isEmpty) return null;
-    for (final raw in Products.products) {
-      if (raw is Map &&
-          (raw['name']?.toString() ?? '').trim().toLowerCase() == lower) {
-        return Map<String, dynamic>.from(raw);
-      }
+  /// Tax rate the sale was charged at (falls back to today's rate only for
+  /// old sales that recorded no tax information at all).
+  double _taxRate(Map sale) =>
+      ProductPricingHelper.taxRateOf(sale, fallback: Amounts.defaultTax);
+
+  /// The sale's lines with what the customer actually paid per unit
+  /// (including their share of cart discounts and tax). Sales made before
+  /// this was recorded at checkout get it worked out from their totals.
+  List<Map<String, dynamic>> _paidItems(Map sale) =>
+      ProductPricingHelper.withPaidAmounts(
+        _saleItems(sale),
+        grandTotal: _saleTotal(sale),
+        tax: ProductPricingHelper.toDouble(sale['tax']),
+      );
+
+  double _paidUnit(Map item, {double taxRate = 0.0}) =>
+      ProductPricingHelper.paidUnitPrice(item, taxRate: taxRate);
+
+  /// Price per unit of the product a customer swaps [oldItem] for: the same
+  /// product keeps what they paid; a different one costs today's price plus
+  /// the sale's tax rate (matches [_buildReplacementSale]).
+  double _replacementUnit(Map oldItem, Map newProduct, double taxRate) {
+    final int oldIdx = StockHelper.findProductIndex(oldItem);
+    if (oldIdx != -1 && StockHelper.findProductIndex(newProduct) == oldIdx) {
+      return _paidUnit(oldItem);
     }
-    return null;
+    return ProductPricingHelper.paidUnitPrice(
+      Map<String, dynamic>.from(newProduct)
+        ..remove(ProductPricingHelper.paidUnitPriceKey)
+        ..remove(ProductPricingHelper.paidUnitTaxKey),
+      taxRate: taxRate,
+    );
   }
+
+  Map<String, dynamic>? _findProductByName(String name) =>
+      StockHelper.findProductByName(name);
 
   Map<String, double> _computeCartSummary(List items, Map sale) {
     double itemsSubtotal = 0.0;
@@ -318,71 +351,42 @@ class _HistoryScreenState extends State<HistoryScreen> {
       currentList.insert(0, newSale);
     }
     History.historyNotifier.value = currentList;
+    AppData.instance.saveSoon();
     if (mounted) setState(() {});
   }
 
-  void _restoreStockForItems(List items) {
-    for (final rawItem in items) {
-      if (rawItem is! Map || ProductPricingHelper.isDiscountRow(rawItem)) {
-        continue;
-      }
-
-      final int qty = ProductPricingHelper.safeQuantity(rawItem);
-      if (qty <= 0) continue;
-
-      final String barcode = (rawItem['barcode']?.toString() ?? '')
-          .trim()
-          .toLowerCase();
-      final String name = (rawItem['name']?.toString() ?? '')
-          .trim()
-          .toLowerCase();
-
-      int targetIndex = -1;
-      if (barcode.isNotEmpty) {
-        targetIndex = Products.products.indexWhere(
-          (p) =>
-              p is Map &&
-              (p['barcode']?.toString() ?? '').trim().toLowerCase() == barcode,
-        );
-      }
-      if (targetIndex == -1 && name.isNotEmpty) {
-        targetIndex = Products.products.indexWhere(
-          (p) =>
-              p is Map &&
-              (p['name']?.toString() ?? '').trim().toLowerCase() == name,
-        );
-      }
-
-      if (targetIndex != -1 && Products.products[targetIndex] is Map) {
-        final Map<String, dynamic> updatedProduct = Map<String, dynamic>.from(
-          Products.products[targetIndex] as Map,
-        );
-        final int currentStock = ProductPricingHelper.toInt(
-          updatedProduct['stock'],
-          0,
-        );
-        updatedProduct['stock'] = currentStock + qty;
-        Products.products[targetIndex] = updatedProduct;
-      }
-    }
+  /// True when [sale] is an old copy: the history already holds a newer
+  /// version of the same receipt (for example a dialog opened before another
+  /// refund or replacement was saved). Acting on it would apply stock twice.
+  bool _isStale(Map sale) {
+    final int idx = _findSaleIndexInHistory(sale);
+    if (idx == -1) return false;
+    final dynamic current = History.historyNotifier.value[idx];
+    if (identical(current, sale)) return false;
+    return current is Map && current['updatedAt'] != sale['updatedAt'];
   }
 
-  void _deductStockForReplacement(String replacementProductName, int qty) {
-    if (replacementProductName.trim().isEmpty || qty <= 0) return;
-    final String lowerName = replacementProductName.trim().toLowerCase();
-    final int idx = Products.products.indexWhere(
-      (p) =>
-          p is Map &&
-          (p['name']?.toString() ?? '').trim().toLowerCase() == lowerName,
+  void _showStaleMessage() {
+    ScaffoldMessenger.of(context).clearSnackBars();
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text(
+          'This receipt changed since it was opened. Please open it again.',
+        ),
+        duration: Duration(seconds: 3),
+      ),
     );
-    if (idx != -1 && Products.products[idx] is Map) {
-      final Map<String, dynamic> updated = Map<String, dynamic>.from(
-        Products.products[idx] as Map,
-      );
-      final int currentStock = ProductPricingHelper.toInt(updated['stock'], 0);
-      updated['stock'] = (currentStock - qty).clamp(0, 999999);
-      Products.products[idx] = updated;
-    }
+  }
+
+  /// Saves an updated sale and applies its stock moves in one step, so stock
+  /// only ever changes when the sale record changes with it.
+  void _commitSaleChange(
+    Map originalSale,
+    Map<String, dynamic> updatedSale,
+    List<StockMove> stockMoves,
+  ) {
+    StockHelper.apply(stockMoves);
+    _replaceHistoryEntry(originalSale, updatedSale);
   }
 
   String _generateReplacementReceiptNumber(
@@ -395,13 +399,20 @@ class _HistoryScreenState extends State<HistoryScreen> {
     return '$base-REP$replacementIndex';
   }
 
+  /// Builds the sale as it looks after a refund. Does not touch stock: the
+  /// units going back on the shelf are added to [stockMoves] instead, and are
+  /// only applied by [_commitSaleChange] when the refund is confirmed. That
+  /// keeps the "Print Receipt" preview from changing stock.
   Map<String, dynamic> _buildRefundedSale(
     Map sale, {
     List? selectedReturnEntries,
+    List<StockMove>? stockMoves,
   }) {
     final DateTime now = DateTime.now();
     final List chain = _ensureReceiptChain(sale);
-    final List allItems = _saleItems(sale);
+    // Lines carry what was actually paid (cart discount share + tax), so the
+    // refund matches the money taken at the till.
+    final List allItems = _paidItems(sale);
 
     final List existingRefunds = [];
     final List rawExistingRefunds =
@@ -458,7 +469,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
       totalBoughtUnits += boughtQty;
 
       final int retQty = (returnQtyByIndex[i] ?? 0).clamp(0, boughtQty);
-      final double unitPrice = _effectiveUnitPrice(itemMap);
+      final double unitPrice = _paidUnit(itemMap);
       final String itemName = itemMap['name']?.toString() ?? 'Item';
 
       if (retQty > 0) {
@@ -471,7 +482,9 @@ class _HistoryScreenState extends State<HistoryScreen> {
           itemMap,
         );
         retEntry['quantity'] = retQty;
-        retEntry['price'] = unitPrice;
+        retEntry['listPrice'] = itemMap['price'];
+        retEntry['price'] = unitPrice; // shown on the refund slip
+        retEntry['refundUnitPrice'] = unitPrice;
         returnedItemsList.add(retEntry);
       }
 
@@ -487,7 +500,11 @@ class _HistoryScreenState extends State<HistoryScreen> {
 
     final bool isFullReturn =
         totalBoughtUnits > 0 && totalReturnedUnits >= totalBoughtUnits;
-    final double refundedTotal = refundedSubtotal;
+    // A full return gives back exactly what is still owed on the sale, so
+    // rounding of per-unit shares can never refund a penny too much or little.
+    final double refundedTotal = isFullReturn
+        ? ProductPricingHelper.roundMoney(_saleTotal(sale))
+        : ProductPricingHelper.roundMoney(refundedSubtotal);
 
     final int nextRefundNumber = existingRefunds.length + 1;
     final String returnLabel = returnedSummaryParts.isNotEmpty
@@ -521,11 +538,17 @@ class _HistoryScreenState extends State<HistoryScreen> {
             ?.toIso8601String() ??
         now.toIso8601String();
     updatedSale['originalGrandTotal'] ??= _saleTotal(sale);
+    // Keep the receipt's original totals and the rate the sale was taxed at,
+    // before the current totals change below.
+    updatedSale['originalSubtotal'] ??= sale['subtotal'];
+    updatedSale['originalDiscounts'] ??= sale['discounts'] ?? sale['discount'];
+    updatedSale['originalTax'] ??= sale['tax'];
+    updatedSale['taxRate'] ??= _taxRate(sale);
 
-    if (returnedItemsList.isNotEmpty) {
-      _restoreStockForItems(returnedItemsList);
-      updatedSale['stockRestored'] = true;
-    }
+    // Only the returned units go back on the shelf. Units the customer keeps
+    // stay in `items`, so a later refund or void can still return them.
+    stockMoves?.addAll(StockHelper.restoreMoves(returnedItemsList));
+    updatedSale.remove('stockRestored');
 
     updatedSale['returnedItems'] = returnedItemsList;
     updatedSale['refundAmount'] = refundedTotal;
@@ -538,14 +561,14 @@ class _HistoryScreenState extends State<HistoryScreen> {
       updatedSale['isVoided'] = false;
       updatedSale['refundedAt'] = now.toIso8601String();
     } else {
-      final Map<String, double> remSummary = _computeCartSummary(
-        remainingItemsList,
-        sale,
-      );
+      // What the customer still owns, at the prices they actually paid
+      // (tax included), so reports and later refunds stay correct.
+      final Map<String, double> remSummary =
+          ProductPricingHelper.totalsFromPaidLines(remainingItemsList);
       updatedSale['items'] = remainingItemsList;
       updatedSale['subtotal'] = remSummary['subtotal'] ?? 0.0;
-      updatedSale['discount'] = remSummary['discount'] ?? 0.0;
-      updatedSale['discounts'] = remSummary['discount'] ?? 0.0;
+      updatedSale['discount'] = remSummary['discounts'] ?? 0.0;
+      updatedSale['discounts'] = remSummary['discounts'] ?? 0.0;
       updatedSale['tax'] = remSummary['tax'] ?? 0.0;
       updatedSale['grandTotal'] = remSummary['grandTotal'] ?? 0.0;
       updatedSale['total'] = remSummary['grandTotal'] ?? 0.0;
@@ -563,18 +586,27 @@ class _HistoryScreenState extends State<HistoryScreen> {
   }
 
   void _applyVoid(Map sale) {
-    final Map<String, dynamic> updatedSale = Map<String, dynamic>.from(sale);
-    if (updatedSale['stockRestored'] != true) {
-      _restoreStockForItems(_saleItems(updatedSale));
-      updatedSale['stockRestored'] = true;
+    if (_isRefundedOrVoided(sale)) return; // stock already back on the shelf
+    if (_isStale(sale)) {
+      _showStaleMessage();
+      return;
     }
+    final Map<String, dynamic> updatedSale = Map<String, dynamic>.from(sale);
+    // `items` always holds exactly what the customer still has (partial
+    // refunds remove returned units, replacements swap lines), so restoring
+    // it never double-counts units that were already returned.
+    final List<StockMove> moves = StockHelper.restoreMoves(
+      _saleItems(updatedSale),
+    );
+    updatedSale.remove('stockRestored');
     updatedSale['status'] = 'Voided';
     updatedSale['paymentStatus'] = 'Voided';
     updatedSale['isVoided'] = true;
     updatedSale['isRefunded'] = false;
+    updatedSale['voidedAt'] = DateTime.now().toIso8601String();
     updatedSale['updatedAt'] = DateTime.now().toIso8601String();
 
-    _replaceHistoryEntry(sale, updatedSale);
+    _commitSaleChange(sale, updatedSale, moves);
 
     ScaffoldMessenger.of(context).clearSnackBars();
     ScaffoldMessenger.of(context).showSnackBar(
@@ -585,23 +617,44 @@ class _HistoryScreenState extends State<HistoryScreen> {
     );
   }
 
-  void _applyRefund(Map sale) {
-    final Map<String, dynamic> updatedSale = _buildRefundedSale(sale);
-    _replaceHistoryEntry(sale, updatedSale);
+  void _applyRefund(Map sale, {List? selectedReturnEntries}) {
+    if (_isRefundedOrVoided(sale)) return;
+    if (_isStale(sale)) {
+      _showStaleMessage();
+      return;
+    }
+    final List<StockMove> moves = [];
+    final Map<String, dynamic> updatedSale = _buildRefundedSale(
+      sale,
+      selectedReturnEntries: selectedReturnEntries,
+      stockMoves: moves,
+    );
+    _commitSaleChange(sale, updatedSale, moves);
 
     ScaffoldMessenger.of(context).clearSnackBars();
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Sale refunded and item stock restored.'),
-        duration: Duration(seconds: 2),
+      SnackBar(
+        content: Text(
+          updatedSale['isRefunded'] == true
+              ? 'Sale refunded and item stock restored.'
+              : 'Return processed and stock restored for selected items.',
+        ),
+        duration: const Duration(seconds: 2),
       ),
     );
   }
 
+  /// Builds the sale as it looks after a replacement. Like
+  /// [_buildRefundedSale] it never touches stock itself: each swapped line
+  /// adds "+prevQty of the old product" and "-newQty of the new product" to
+  /// [stockMoves]. Netting those per product handles every case the same way:
+  /// a different product, the same product with a different quantity, and
+  /// repeated replacements or returns on one receipt.
   Map<String, dynamic> _buildReplacementSale({
     required Map sale,
     required List replacementEntries,
     String? owedByOverride, // 'customer' | 'me' | null (auto from price diff)
+    List<StockMove>? stockMoves,
   }) {
     final List chain = _ensureReceiptChain(sale);
     final List originalItemsList = List<dynamic>.from(
@@ -627,15 +680,22 @@ class _HistoryScreenState extends State<HistoryScreen> {
       originalItemsList,
       sale,
     );
-    final double origSubtotal = sale['originalSubtotal'] != null
-        ? ProductPricingHelper.toDouble(sale['originalSubtotal'])
-        : (originalSummary['subtotal'] ?? 0.0);
-    final double origDiscounts = sale['originalDiscounts'] != null
-        ? ProductPricingHelper.toDouble(sale['originalDiscounts'])
-        : (originalSummary['discount'] ?? 0.0);
-    final double origTax = sale['originalTax'] != null
-        ? ProductPricingHelper.toDouble(sale['originalTax'])
-        : (originalSummary['tax'] ?? 0.0);
+    // Prefer the totals recorded at checkout; the recomputed summary is only
+    // a fallback for very old sales (it can't know the tax that was charged).
+    final double origSubtotal = ProductPricingHelper.toDouble(
+      sale['originalSubtotal'] ??
+          sale['subtotal'] ??
+          originalSummary['subtotal'],
+    );
+    final double origDiscounts = ProductPricingHelper.toDouble(
+      sale['originalDiscounts'] ??
+          sale['discounts'] ??
+          sale['discount'] ??
+          originalSummary['discount'],
+    );
+    final double origTax = ProductPricingHelper.toDouble(
+      sale['originalTax'] ?? sale['tax'] ?? originalSummary['tax'],
+    );
     final double origGrandTotal = sale['originalGrandTotal'] != null
         ? ProductPricingHelper.toDouble(sale['originalGrandTotal'])
         : (_saleTotal(sale) > 0
@@ -667,7 +727,10 @@ class _HistoryScreenState extends State<HistoryScreen> {
       entriesByItemIndex.putIfAbsent(idx, () => []).add(entry);
     }
 
-    final List rawSaleItems = _saleItems(sale);
+    // Lines carry what was actually paid, so a swap credits the customer
+    // with the real amount (cart discount share + tax), not the list price.
+    final List rawSaleItems = _paidItems(sale);
+    final double taxRate = _taxRate(sale);
     final List updatedItems = [];
     final List returnedItems = [];
     final List<String> proofLines = [];
@@ -684,7 +747,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
 
       if (entriesByItemIndex.containsKey(i)) {
         final int totalItemQty = ProductPricingHelper.safeQuantity(baseItem);
-        final double oldUnitEffective = _effectiveUnitPrice(baseItem);
+        final double oldUnitEffective = _paidUnit(baseItem);
         final String origName = baseItem['name']?.toString() ?? 'Item';
 
         int totalPrevReplacedQty = 0;
@@ -749,16 +812,27 @@ class _HistoryScreenState extends State<HistoryScreen> {
           final Map<String, dynamic>? matchedProduct = _findProductByName(
             replacedWithName,
           );
-          final Map<String, dynamic> replacedItem = Map<String, dynamic>.from(
+          Map<String, dynamic> replacedItem = Map<String, dynamic>.from(
             baseItem,
           );
+          // Swapping for the same product (e.g. a faulty unit) keeps the price
+          // the customer paid; a different product is charged at today's
+          // price plus the sale's tax rate.
+          final bool sameProduct =
+              matchedProduct != null &&
+              StockHelper.findProductIndex(matchedProduct) ==
+                  StockHelper.findProductIndex(baseItem) &&
+              StockHelper.findProductIndex(baseItem) != -1;
 
-          if (matchedProduct != null) {
+          if (matchedProduct != null && !sameProduct) {
             replacedItem['name'] = matchedProduct['name'] ?? replacedWithName;
             replacedItem['barcode'] =
                 matchedProduct['barcode'] ?? replacedItem['barcode'];
             replacedItem['price'] =
                 matchedProduct['price'] ?? replacedItem['price'];
+            // Cost price of the new product, so profit stays correct.
+            replacedItem['ogPrice'] =
+                matchedProduct['ogPrice'] ?? replacedItem['ogPrice'];
             replacedItem['discountType'] =
                 matchedProduct['discountType'] ?? 'amount';
             replacedItem['discountValue'] =
@@ -772,13 +846,27 @@ class _HistoryScreenState extends State<HistoryScreen> {
             replacedItem['freeProductQty'] =
                 matchedProduct['freeProductQty'] ?? 0;
           } else if (replacedWithName.isNotEmpty) {
+            // Unknown product: keep a name-only line with no barcode so a later
+            // void or refund can't put stock back on the old product.
             replacedItem['name'] = replacedWithName;
+            replacedItem.remove('barcode');
           }
 
           replacedItem['quantity'] = newQty;
+          if (!sameProduct) {
+            replacedItem = ProductPricingHelper.stampAtCurrentPrice(
+              replacedItem,
+              taxRate: taxRate,
+            );
+          }
           updatedItems.add(replacedItem);
 
-          final double newUnitEffective = _effectiveUnitPrice(replacedItem);
+          stockMoves?.add(StockMove(baseItem, prevQty));
+          if (matchedProduct != null) {
+            stockMoves?.add(StockMove(replacedItem, -newQty));
+          }
+
+          final double newUnitEffective = _paidUnit(replacedItem);
           final double linePrevAmount = oldUnitEffective * prevQty;
           final double lineNewAmount = newUnitEffective * newQty;
 
@@ -796,8 +884,6 @@ class _HistoryScreenState extends State<HistoryScreen> {
             'quantity': newQty,
             'price': newUnitEffective,
           });
-
-          _deductStockForReplacement(replacedWithName, newQty);
 
           final double diff = (lineNewAmount - linePrevAmount).abs();
           final String resolvedOwer =
@@ -822,11 +908,11 @@ class _HistoryScreenState extends State<HistoryScreen> {
       }
     }
 
-    if (sale['stockRestored'] != true && returnedItems.isNotEmpty) {
-      _restoreStockForItems(returnedItems);
-    }
-
-    final Map<String, double> summary = _computeCartSummary(updatedItems, sale);
+    // Totals of what the customer now holds, at the prices actually charged.
+    final Map<String, double> summary =
+        ProductPricingHelper.totalsFromPaidLines(updatedItems);
+    totalPrevPrice = ProductPricingHelper.roundMoney(totalPrevPrice);
+    totalNewPrice = ProductPricingHelper.roundMoney(totalNewPrice);
     final double netDelta = totalNewPrice - totalPrevPrice;
     final String resolvedOwer =
         owedByOverride ??
@@ -874,9 +960,10 @@ class _HistoryScreenState extends State<HistoryScreen> {
       'originalDiscounts': origDiscounts,
       'originalTax': origTax,
       'originalGrandTotal': origGrandTotal,
+      'taxRate': taxRate,
       'subtotal': summary['subtotal'] ?? 0.0,
-      'discount': summary['discount'] ?? 0.0,
-      'discounts': summary['discount'] ?? 0.0,
+      'discount': summary['discounts'] ?? 0.0,
+      'discounts': summary['discounts'] ?? 0.0,
       'tax': summary['tax'] ?? 0.0,
       'grandTotal': summary['grandTotal'] ?? 0.0,
       'total': summary['grandTotal'] ?? 0.0,
@@ -887,7 +974,6 @@ class _HistoryScreenState extends State<HistoryScreen> {
       'isReplaced': true,
       'isRefunded': false,
       'isVoided': false,
-      'stockRestored': true,
       'replacementProof': combinedProof,
       'receiptChain': chain,
       'replacementHistory': existingReplacements,
@@ -896,18 +982,56 @@ class _HistoryScreenState extends State<HistoryScreen> {
     };
   }
 
+  /// Checks a planned replacement without changing anything. Returns an
+  /// error message, or null when it is safe to apply.
+  String? _validateReplacement(Map sale, List replacementEntries) {
+    for (final entry in replacementEntries) {
+      final String name = entry['replacementProduct']?.toString() ?? '';
+      if (_findProductByName(name) == null) {
+        return '"$name" is not in your product list.';
+      }
+    }
+    final List<StockMove> moves = [];
+    _buildReplacementSale(
+      sale: sale,
+      replacementEntries: replacementEntries,
+      stockMoves: moves,
+    );
+    final List<String> shortages = StockHelper.shortages(moves);
+    if (shortages.isNotEmpty) {
+      return 'Not enough stock: ${shortages.join('; ')}';
+    }
+    return null;
+  }
+
   void _applyReplacement({
     required Map sale,
     required List replacementEntries,
     String? owedByOverride,
   }) {
+    if (_isRefundedOrVoided(sale)) return;
+    if (_isStale(sale)) {
+      _showStaleMessage();
+      return;
+    }
+    final String? problem = _validateReplacement(sale, replacementEntries);
+    if (problem != null) {
+      ScaffoldMessenger.of(context).clearSnackBars();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(problem), duration: const Duration(seconds: 3)),
+      );
+      return;
+    }
+
+    final List<StockMove> moves = [];
     final Map<String, dynamic> replacementSale = _buildReplacementSale(
       sale: sale,
       replacementEntries: replacementEntries,
       owedByOverride: owedByOverride,
+      stockMoves: moves,
     );
 
-    _replaceHistoryEntry(sale, replacementSale);
+    _commitSaleChange(sale, replacementSale, moves);
 
     ScaffoldMessenger.of(context).clearSnackBars();
     ScaffoldMessenger.of(context).showSnackBar(
@@ -964,7 +1088,8 @@ class _HistoryScreenState extends State<HistoryScreen> {
   void _openRefundOrReplaceDialog(Map sale) {
     final p = context.pal;
     final List indexedSaleItems = [];
-    final List allRawItems = _saleItems(sale);
+    final List allRawItems = _paidItems(sale);
+    final double dialogTaxRate = _taxRate(sale);
     for (int i = 0; i < allRawItems.length; i++) {
       final raw = allRawItems[i];
       if (raw is Map && !ProductPricingHelper.isDiscountRow(raw)) {
@@ -1029,11 +1154,11 @@ class _HistoryScreenState extends State<HistoryScreen> {
             .clamp(1, 999999);
         final int pQty = (prevQtyPerItem[i] ?? 1).clamp(1, maxPrev);
         final int nQty = (newQtyPerItem[i] ?? 1).clamp(1, 999999);
-        final double oldUnit = _effectiveUnitPrice(item);
+        final double oldUnit = _paidUnit(item);
         final String repName = chosenReplacementProduct[i] ?? '';
         final Map<String, dynamic>? matched = _findProductByName(repName);
         final double newUnit = matched != null
-            ? _effectiveUnitPrice(matched)
+            ? _replacementUnit(item, matched, dialogTaxRate)
             : oldUnit;
         oldSum += oldUnit * pQty;
         newSum += newUnit * nQty;
@@ -1058,13 +1183,13 @@ class _HistoryScreenState extends State<HistoryScreen> {
                     .clamp(1, 999999);
                 final int pQty = (prevQtyPerItem[i] ?? 1).clamp(1, maxPrev);
                 final int nQty = (newQtyPerItem[i] ?? 1).clamp(1, 999999);
-                final double oldUnit = _effectiveUnitPrice(item);
+                final double oldUnit = _paidUnit(item);
                 final String repName = chosenReplacementProduct[i] ?? '';
                 final Map<String, dynamic>? matched = _findProductByName(
                   repName,
                 );
                 final double newUnit = matched != null
-                    ? _effectiveUnitPrice(matched)
+                    ? _replacementUnit(item, matched, dialogTaxRate)
                     : oldUnit;
                 oldSum += oldUnit * pQty;
                 newSum += newUnit * nQty;
@@ -1135,7 +1260,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
                   maxQty,
                 );
                 totalPickedReturnQty += rQty;
-                estimatedReturnSubtotal += _effectiveUnitPrice(item) * rQty;
+                estimatedReturnSubtotal += _paidUnit(item) * rQty;
               }
             }
             final double estimatedRefundTotal = estimatedReturnSubtotal;
@@ -1252,7 +1377,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
                                 maxQty,
                               );
                           final bool checked = selectedForReturn[idx] == true;
-                          final double unitPrice = _effectiveUnitPrice(item);
+                          final double unitPrice = _paidUnit(item);
 
                           return Card(
                             margin: const EdgeInsets.only(bottom: 8),
@@ -1700,22 +1825,10 @@ class _HistoryScreenState extends State<HistoryScreen> {
                           });
                           return;
                         }
-                        final Map<String, dynamic> updatedSale =
-                            _buildRefundedSale(
-                              sale,
-                              selectedReturnEntries: pickedReturns,
-                            );
                         Navigator.of(dialogCtx).pop();
-                        _replaceHistoryEntry(sale, updatedSale);
-                        if (!mounted) return;
-                        ScaffoldMessenger.of(this.context).clearSnackBars();
-                        ScaffoldMessenger.of(this.context).showSnackBar(
-                          const SnackBar(
-                            content: Text(
-                              'Return processed and stock restored for selected items.',
-                            ),
-                            duration: Duration(seconds: 2),
-                          ),
+                        _applyRefund(
+                          sale,
+                          selectedReturnEntries: pickedReturns,
                         );
                         return;
                       }
@@ -1731,6 +1844,15 @@ class _HistoryScreenState extends State<HistoryScreen> {
                         validationError =
                             'Please select at least one item to replace.';
                       });
+                      return;
+                    }
+
+                    final String? problem = _validateReplacement(
+                      sale,
+                      pickedEntries,
+                    );
+                    if (problem != null) {
+                      setDialogState(() => validationError = problem);
                       return;
                     }
 
@@ -1753,6 +1875,57 @@ class _HistoryScreenState extends State<HistoryScreen> {
     );
   }
 
+  /// Last day a sale can be returned, from the store's "returns within N
+  /// days" setting. Null when returns have no time limit (0 days) or the
+  /// sale date is unknown.
+  DateTime? _returnDeadline(Map sale) {
+    final int days = StoreProfileState.current.returnDays;
+    if (days <= 0) return null;
+    final DateTime? soldAt = SalesFilter.saleDate(sale);
+    if (soldAt == null) return null;
+    final DateTime lastDay = DateTime(
+      soldAt.year,
+      soldAt.month,
+      soldAt.day + days,
+    );
+    return DateTime(lastDay.year, lastDay.month, lastDay.day, 23, 59, 59);
+  }
+
+  /// True when the refund/replace may go ahead: either the sale is inside
+  /// the return window, or the user confirmed an exception.
+  Future<bool> _confirmOutsideReturnWindow(Map sale) async {
+    final DateTime? deadline = _returnDeadline(sale);
+    if (deadline == null || !DateTime.now().isAfter(deadline)) return true;
+    if (!mounted) return false;
+
+    final int days = StoreProfileState.current.returnDays;
+    final String lastDay =
+        '${deadline.day.toString().padLeft(2, '0')}/'
+        '${deadline.month.toString().padLeft(2, '0')}/${deadline.year}';
+    final bool? proceed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Outside return period'),
+        content: Text(
+          'Your store accepts returns within $days days. '
+          'The last day for this receipt was $lastDay.\n\n'
+          'Continue anyway as an exception?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Continue anyway'),
+          ),
+        ],
+      ),
+    );
+    return proceed == true;
+  }
+
   void _showSaleDetailsDialog(Map sale) {
     final p = context.pal;
     final String currency = Currencies.selectedSymbol;
@@ -1766,7 +1939,11 @@ class _HistoryScreenState extends State<HistoryScreen> {
         : 'N/A';
     final String status = _saleStatus(sale);
     final bool alreadyClosed = _isRefundedOrVoided(sale);
-    final List items = _saleItems(sale);
+    // Product lines at what was actually paid (discounts and tax included),
+    // so the lines add up to the total shown below.
+    final List items = _paidItems(
+      sale,
+    ).where((i) => !ProductPricingHelper.isDiscountRow(i)).toList();
     final String? replacementProof = sale['replacementProof']?.toString();
 
     showDialog(
@@ -1812,7 +1989,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
                   if (raw is! Map) return const SizedBox.shrink();
                   final String name = raw['name']?.toString() ?? 'Item';
                   final int qty = ProductPricingHelper.safeQuantity(raw);
-                  final double unitPrice = _effectiveUnitPrice(raw);
+                  final double unitPrice = _paidUnit(raw);
                   return Padding(
                     padding: const EdgeInsets.symmetric(vertical: 2),
                     child: Row(
@@ -1870,9 +2047,11 @@ class _HistoryScreenState extends State<HistoryScreen> {
               child: Text('Void', style: TextStyle(color: p.warning)),
             ),
             TextButton(
-              onPressed: () {
+              onPressed: () async {
                 Navigator.of(dialogCtx).pop();
-                _openRefundOrReplaceDialog(sale);
+                if (await _confirmOutsideReturnWindow(sale)) {
+                  _openRefundOrReplaceDialog(sale);
+                }
               },
               child: Text('Refund/Replace', style: TextStyle(color: p.danger)),
             ),
@@ -1943,7 +2122,13 @@ class _HistoryScreenState extends State<HistoryScreen> {
           ),
         ),
         const SizedBox(height: 12),
-        const TotalSalesFilterCard(),
+        TotalSalesFilterCard(
+          initialFilter: _salesFilter.option,
+          onChanged: (filter) {
+            if (filter == _salesFilter) return;
+            setState(() => _salesFilter = filter);
+          },
+        ),
         const SizedBox(height: 12),
         TextField(
           controller: _searchController,
@@ -1982,8 +2167,14 @@ class _HistoryScreenState extends State<HistoryScreen> {
         ValueListenableBuilder<List>(
           valueListenable: History.historyNotifier,
           builder: (context, historyItems, _) {
+            final SalesFilter salesFilter = _salesFilter;
             final List filtered = historyItems
-                .where((item) => item is Map && _matchesQuery(item))
+                .where(
+                  (item) =>
+                      item is Map &&
+                      salesFilter.matches(item) &&
+                      _matchesQuery(item),
+                )
                 .toList();
 
             if (filtered.isEmpty) {
@@ -2000,9 +2191,9 @@ class _HistoryScreenState extends State<HistoryScreen> {
                       ),
                       const SizedBox(height: 12),
                       Text(
-                        _searchQuery.isEmpty
+                        historyItems.isEmpty
                             ? 'No sales recorded yet.'
-                            : 'No matching receipts found.',
+                            : 'No receipts match this filter or search.',
                         style: TextStyle(color: p.textMuted),
                       ),
                     ],

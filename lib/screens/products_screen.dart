@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:shopkeeper/services/app_data.dart';
 import 'package:shopkeeper/theme/app_theme.dart';
 import 'package:shopkeeper/theme/app_widgets.dart';
 import 'package:shopkeeper/utils/custom_texts.dart';
@@ -96,6 +97,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
     setState(() {
       Discounts.discounts.add(newDiscount);
     });
+    AppData.instance.saveSoon();
   }
 
   @override
@@ -292,6 +294,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
           setState(() {
             Products.products.add(newProduct);
           });
+          AppData.instance.saveSoon();
         },
       ),
     );

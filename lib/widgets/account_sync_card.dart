@@ -1,0 +1,215 @@
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/material.dart';
+import 'package:shopkeeper/screens/store_profile_setup_screen.dart';
+import 'package:shopkeeper/services/app_flow.dart';
+import 'package:shopkeeper/services/auth_service.dart';
+import 'package:shopkeeper/services/cloud_sync.dart';
+import 'package:shopkeeper/theme/app_theme.dart';
+import 'package:shopkeeper/theme/app_widgets.dart';
+
+/// Profile-tab card: who is signed in, cloud backup state, and the account
+/// actions (edit store, switch account, sign out, Firebase settings).
+class AccountSyncCard extends StatefulWidget {
+  const AccountSyncCard({super.key});
+
+  @override
+  State<AccountSyncCard> createState() => _AccountSyncCardState();
+}
+
+class _AccountSyncCardState extends State<AccountSyncCard> {
+  bool _busy = false;
+
+  Future<void> _runAndRoute(Future<String> Function() action) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      final String route = await action();
+      if (!mounted) return;
+      Navigator.of(context).pushNamedAndRemoveUntil(route, (_) => false);
+    } on AuthFailure catch (e) {
+      if (!mounted) return;
+      if (!e.cancelled) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(e.message)),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _signOut() async {
+    final bool? ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Sign out?'),
+        content: const Text(
+          'Your shop data is saved on this device and in the cloud. '
+          'Sign in again to continue where you left off.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Sign out'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    await _runAndRoute(() async {
+      await AppFlow.instance.signOut();
+      return AppRoutes.login;
+    });
+  }
+
+  Future<void> _switchAccount() async {
+    await _runAndRoute(() async {
+      // Save this shop first; the next account loads its own data.
+      await AppFlow.instance.signOut();
+      try {
+        return await AppFlow.instance.signInWithGoogle(
+          forceAccountPicker: true,
+        );
+      } on AuthFailure {
+        // Already signed out, so a cancelled picker goes to the login page.
+        return AppRoutes.login;
+      }
+    });
+  }
+
+  Future<void> _editStore() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => const StoreProfileSetupScreen(isEditing: true),
+      ),
+    );
+  }
+
+  String _formatTime(DateTime t) =>
+      '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.pal;
+    final User? user = AuthService.instance.currentUser;
+    final bool signedIn = user != null;
+
+    return SurfaceCard(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              CircleAvatar(
+                radius: 20,
+                backgroundColor: p.primarySoft,
+                foregroundImage: user?.photoURL != null
+                    ? NetworkImage(user!.photoURL!)
+                    : null,
+                child: Icon(
+                  signedIn ? Icons.person_rounded : Icons.cloud_off_rounded,
+                  color: p.primary,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      signedIn
+                          ? (user.displayName ?? user.email ?? 'Signed in')
+                          : 'Offline mode',
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        color: p.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    if (signedIn)
+                      ValueListenableBuilder<String?>(
+                        valueListenable: CloudSync.instance.lastError,
+                        builder: (context, error, _) {
+                          return ValueListenableBuilder<DateTime?>(
+                            valueListenable: CloudSync.instance.lastSyncedAt,
+                            builder: (context, syncedAt, _) {
+                              final String text = error ??
+                                  (syncedAt != null
+                                      ? '${user.email ?? ''} · backed up ${_formatTime(syncedAt)}'
+                                      : (user.email ?? 'Cloud backup on'));
+                              return Text(
+                                text,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: error != null ? p.warning : p.textMuted,
+                                ),
+                              );
+                            },
+                          );
+                        },
+                      )
+                    else
+                      Text(
+                        'Data is saved on this device only.',
+                        style: TextStyle(fontSize: 12, color: p.textMuted),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              OutlinedButton.icon(
+                onPressed: _busy ? null : _editStore,
+                icon: const Icon(Icons.storefront_rounded, size: 18),
+                label: const Text('Edit store details'),
+              ),
+              if (signedIn) ...[
+                OutlinedButton.icon(
+                  onPressed: _busy ? null : _switchAccount,
+                  icon: const Icon(Icons.switch_account_rounded, size: 18),
+                  label: const Text('Switch account'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: _busy ? null : _signOut,
+                  icon: Icon(Icons.logout_rounded, size: 18, color: p.danger),
+                  label: Text('Sign out', style: TextStyle(color: p.danger)),
+                ),
+              ] else if (AuthService.instance.isGoogleSignInSupported)
+                ElevatedButton.icon(
+                  onPressed: _busy
+                      ? null
+                      : () => _runAndRoute(
+                          () => AppFlow.instance.signInWithGoogle(),
+                        ),
+                  icon: const Icon(Icons.login_rounded, size: 18),
+                  label: const Text('Sign in to back up'),
+                ),
+              TextButton.icon(
+                onPressed: _busy
+                    ? null
+                    : () => Navigator.of(
+                        context,
+                      ).pushNamed(AppRoutes.firebaseSettings),
+                icon: const Icon(Icons.settings_rounded, size: 18),
+                label: const Text('Firebase settings'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}

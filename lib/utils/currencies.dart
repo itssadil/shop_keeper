@@ -16,6 +16,15 @@ class Currencies {
     return '£';
   }
 
+  /// Marks the currency with [code] as selected. Unknown codes are ignored.
+  static void selectByCode(String code) {
+    final String target = code.trim().toUpperCase();
+    if (!currencies.any((c) => c['code'] == target)) return;
+    for (final item in currencies) {
+      item['isSelected'] = item['code'] == target;
+    }
+  }
+
   static String get selectedCode {
     for (final item in currencies) {
       if (item['isSelected'] == true) {

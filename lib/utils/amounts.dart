@@ -1,3 +1,6 @@
+import 'package:shopkeeper/services/store_profile.dart';
+
 class Amounts {
-  static final double defaultTax = 0.075; //7.5%
+  /// Tax rate as a fraction (0.075 = 7.5%), set in the store profile.
+  static double get defaultTax => StoreProfileState.current.taxRate;
 }

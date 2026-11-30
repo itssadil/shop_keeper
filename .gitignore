@@ -46,3 +46,18 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# Leftover patch files
+*.patch
+
+# Signing keys and secrets (never commit these)
+*.jks
+*.keystore
+android/key.properties
+*.p12
+*.pem
+
+# Firebase platform config files (kept local; see docs/SETUP.md)
+android/app/google-services.json
+ios/Runner/GoogleService-Info.plist
+.firebase/

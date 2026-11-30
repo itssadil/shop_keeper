@@ -252,4 +252,145 @@ class ProductPricingHelper {
           (item) => item is Map && item['isSelected'] != false,
     );
   }
+
+  // ---------------------------------------------------------------------------
+  // What the customer actually paid per line (for refunds and replacements)
+  // ---------------------------------------------------------------------------
+
+  /// Key on a sale line: amount paid per unit, after the line's own discount,
+  /// its share of any cart-wide discount, and tax.
+  static const String paidUnitPriceKey = 'paidUnitPrice';
+
+  /// Key on a sale line: the tax included in [paidUnitPriceKey].
+  static const String paidUnitTaxKey = 'paidUnitTax';
+
+  static double roundMoney(double value) =>
+      (value * 100).roundToDouble() / 100;
+
+  /// Tax rate used for [sale]: the rate saved at checkout, or worked out from
+  /// the sale's own totals for older sales.
+  static double taxRateOf(Map sale, {double? fallback}) {
+    final dynamic saved = sale['taxRate'];
+    if (saved is num && saved >= 0) return saved.toDouble();
+
+    final double subtotal = toDouble(
+      sale['originalSubtotal'] ?? sale['subtotal'],
+    );
+    final double discounts = toDouble(
+      sale['originalDiscounts'] ?? sale['discounts'] ?? sale['discount'],
+    );
+    final double tax = toDouble(sale['originalTax'] ?? sale['tax']);
+    final double taxable = subtotal - discounts;
+    if (taxable > 0 && tax > 0) return tax / taxable;
+    return fallback ?? 0.0;
+  }
+
+  /// Returns copies of [items] where every product line carries
+  /// [paidUnitPriceKey] and [paidUnitTaxKey].
+  ///
+  /// Lines that already have them (stamped at checkout) are left alone. The
+  /// rest of [grandTotal] / [tax] is shared across the remaining lines in
+  /// proportion to their price after line discounts. That spreads cart
+  /// discounts and tax the same way the checkout applied them, so the paid
+  /// amounts always add up to what the customer paid.
+  static List<Map<String, dynamic>> withPaidAmounts(
+    List items, {
+    required double grandTotal,
+    required double tax,
+  }) {
+    final List<Map<String, dynamic>> result = [
+      for (final raw in items)
+        if (raw is Map) Map<String, dynamic>.from(raw),
+    ];
+
+    double stampedPaid = 0.0;
+    double stampedTax = 0.0;
+    double unstampedNet = 0.0;
+    final List<Map<String, dynamic>> unstamped = [];
+
+    for (final Map<String, dynamic> line in result) {
+      if (isDiscountRow(line)) continue;
+      final int qty = safeQuantity(line);
+      if (line[paidUnitPriceKey] is num) {
+        stampedPaid += toDouble(line[paidUnitPriceKey]) * qty;
+        stampedTax += toDouble(line[paidUnitTaxKey]) * qty;
+      } else {
+        unstamped.add(line);
+        unstampedNet += unitFinalPrice(line) * qty;
+      }
+    }
+    if (unstamped.isEmpty) return result;
+
+    final double paidLeft = (grandTotal - stampedPaid).clamp(
+      0.0,
+      double.infinity,
+    );
+    final double taxLeft = (tax - stampedTax).clamp(0.0, paidLeft);
+
+    for (final Map<String, dynamic> line in unstamped) {
+      final double unitNet = unitFinalPrice(line);
+      if (unstampedNet <= 0) {
+        line[paidUnitPriceKey] = 0.0;
+        line[paidUnitTaxKey] = 0.0;
+        continue;
+      }
+      final double share = unitNet / unstampedNet;
+      line[paidUnitPriceKey] = paidLeft * share;
+      line[paidUnitTaxKey] = taxLeft * share;
+    }
+    return result;
+  }
+
+  /// Paid amount per unit for a line stamped by [withPaidAmounts]. For an
+  /// unstamped line (e.g. a new product chosen in a replacement) this is the
+  /// current price after its own discount, plus tax at [taxRate].
+  static double paidUnitPrice(Map line, {double taxRate = 0.0}) {
+    if (line[paidUnitPriceKey] is num) return toDouble(line[paidUnitPriceKey]);
+    return unitFinalPrice(line) * (1 + taxRate);
+  }
+
+  static double paidUnitTax(Map line, {double taxRate = 0.0}) {
+    if (line[paidUnitTaxKey] is num) return toDouble(line[paidUnitTaxKey]);
+    return unitFinalPrice(line) * taxRate;
+  }
+
+  /// Gives a line taken at today's price its paid amounts: price after its
+  /// own discount, plus tax at [taxRate]. Used for replacement products.
+  static Map<String, dynamic> stampAtCurrentPrice(
+    Map line, {
+    required double taxRate,
+  }) {
+    final Map<String, dynamic> copy = Map<String, dynamic>.from(line)
+      ..remove(paidUnitPriceKey)
+      ..remove(paidUnitTaxKey);
+    final double unitNet = unitFinalPrice(copy);
+    copy[paidUnitPriceKey] = unitNet * (1 + taxRate);
+    copy[paidUnitTaxKey] = unitNet * taxRate;
+    return copy;
+  }
+
+  /// Sale totals rebuilt from stamped lines, so they always match the paid
+  /// amounts used for refunds: subtotal (list prices), discounts, tax, total.
+  static Map<String, double> totalsFromPaidLines(List items) {
+    double subtotal = 0.0;
+    double tax = 0.0;
+    double grandTotal = 0.0;
+    for (final raw in items) {
+      if (raw is! Map || isDiscountRow(raw)) continue;
+      final int qty = safeQuantity(raw);
+      subtotal += toDouble(raw['price']) * qty;
+      tax += toDouble(raw[paidUnitTaxKey]) * qty;
+      grandTotal += toDouble(raw[paidUnitPriceKey]) * qty;
+    }
+    final double discounts = (subtotal - (grandTotal - tax)).clamp(
+      0.0,
+      double.infinity,
+    );
+    return {
+      'subtotal': roundMoney(subtotal),
+      'discounts': roundMoney(discounts),
+      'tax': roundMoney(tax),
+      'grandTotal': roundMoney(grandTotal),
+    };
+  }
 }

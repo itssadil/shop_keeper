@@ -1,0 +1,108 @@
+import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shopkeeper/services/json_codec.dart';
+
+/// Thin wrapper around [SharedPreferences].
+///
+/// Shop data is kept per account ("namespace"): `local` for offline use, or
+/// the Firebase user id once someone signs in. That way switching Google
+/// accounts never mixes one store's products and sales into another's.
+class LocalStore {
+  LocalStore._();
+  static final LocalStore instance = LocalStore._();
+
+  static const String localNamespace = 'local';
+
+  // App-wide keys (not tied to an account).
+  static const String _firebaseConfigKey = 'firebase.userConfig.v1';
+  static const String _offlineModeKey = 'session.offlineMode';
+  static const String _themeModeKey = 'settings.themeMode';
+
+  SharedPreferences? _prefs;
+
+  bool get isReady => _prefs != null;
+
+  Future<void> init() async {
+    _prefs ??= await SharedPreferences.getInstance();
+  }
+
+  SharedPreferences get _p {
+    final SharedPreferences? prefs = _prefs;
+    if (prefs == null) {
+      throw StateError('LocalStore.init() must be awaited before use.');
+    }
+    return prefs;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Generic JSON helpers
+  // ---------------------------------------------------------------------------
+
+  dynamic readJson(String key) {
+    final String? raw = _prefs?.getString(key);
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      return AppJson.decode(raw);
+    } catch (e) {
+      debugPrint('LocalStore: could not read "$key": $e');
+      return null;
+    }
+  }
+
+  Future<void> writeJson(String key, Object? value) async {
+    if (value == null) {
+      await _p.remove(key);
+    } else {
+      await _p.setString(key, AppJson.encode(value));
+    }
+  }
+
+  Future<void> writeRawString(String key, String value) =>
+      _p.setString(key, value);
+
+  // ---------------------------------------------------------------------------
+  // Per-account shop data
+  // ---------------------------------------------------------------------------
+
+  static String _dataKey(String ns) => 'shop.$ns.data.v1';
+  static String _profileKey(String ns) => 'shop.$ns.storeProfile.v1';
+
+  Map<String, dynamic>? readShopData(String ns) {
+    final dynamic data = readJson(_dataKey(ns));
+    return data is Map<String, dynamic> ? data : null;
+  }
+
+  /// [encoded] is the already-encoded JSON (see [AppJson.encode]) so the
+  /// caller can reuse it for change detection without encoding twice.
+  Future<void> writeShopDataEncoded(String ns, String encoded) =>
+      writeRawString(_dataKey(ns), encoded);
+
+  Map<String, dynamic>? readStoreProfile(String ns) {
+    final dynamic data = readJson(_profileKey(ns));
+    return data is Map<String, dynamic> ? data : null;
+  }
+
+  Future<void> writeStoreProfile(String ns, Map<String, dynamic> profile) =>
+      writeJson(_profileKey(ns), profile);
+
+  // ---------------------------------------------------------------------------
+  // App-wide settings
+  // ---------------------------------------------------------------------------
+
+  Map<String, dynamic>? readFirebaseConfig() {
+    final dynamic data = readJson(_firebaseConfigKey);
+    return data is Map<String, dynamic> ? data : null;
+  }
+
+  Future<void> writeFirebaseConfig(Map<String, dynamic>? config) =>
+      writeJson(_firebaseConfigKey, config);
+
+  bool get offlineMode => _prefs?.getBool(_offlineModeKey) ?? false;
+
+  Future<void> setOfflineMode(bool value) => _p.setBool(_offlineModeKey, value);
+
+  String? get themeMode => _prefs?.getString(_themeModeKey);
+
+  Future<void> setThemeMode(String value) =>
+      _p.setString(_themeModeKey, value);
+}

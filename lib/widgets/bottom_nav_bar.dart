@@ -3,8 +3,8 @@ import 'package:shopkeeper/screens/history_screen.dart';
 import 'package:shopkeeper/screens/home_screen.dart';
 import 'package:shopkeeper/screens/products_screen.dart';
 import 'package:shopkeeper/screens/profile_screen.dart';
+import 'package:shopkeeper/services/store_profile.dart';
 import 'package:shopkeeper/theme/app_theme.dart';
-import 'package:shopkeeper/utils/custom_texts.dart';
 
 class BottomNavBar extends StatefulWidget {
   const BottomNavBar({super.key});
@@ -55,13 +55,17 @@ class _BottomNavBarState extends State<BottomNavBar> {
             ),
             const SizedBox(width: 10),
             Flexible(
-              child: Text(
-                CustomTexts.storeName,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                  color: p.textPrimary,
+              // Updates as soon as the store name is edited.
+              child: ValueListenableBuilder<StoreProfile>(
+                valueListenable: StoreProfileState.notifier,
+                builder: (context, profile, _) => Text(
+                  profile.name,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    color: p.textPrimary,
+                  ),
                 ),
               ),
             ),

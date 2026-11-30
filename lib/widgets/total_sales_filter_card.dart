@@ -5,8 +5,9 @@ import 'package:shopkeeper/utils/custom_texts.dart';
 import 'package:shopkeeper/utils/lists.dart';
 import 'package:shopkeeper/utils/product_pricing_helper.dart';
 import 'package:shopkeeper/theme/app_theme.dart';
+import 'package:shopkeeper/utils/sales_filter.dart';
 
-enum SalesFilterOption { all, today, thisYear, custom }
+export 'package:shopkeeper/utils/sales_filter.dart';
 
 class SalesSummaryTotals {
   const SalesSummaryTotals({
@@ -24,11 +25,16 @@ class TotalSalesFilterCard extends StatefulWidget {
     this.title = 'Sales & Profit Summary',
     this.initialFilter = SalesFilterOption.all,
     this.onFilterChanged,
+    this.onChanged,
   });
 
   final String title;
   final SalesFilterOption initialFilter;
   final ValueChanged<SalesFilterOption>? onFilterChanged;
+
+  /// Called with the full filter (option and custom date range) every time
+  /// the user changes it, so a sales list can be filtered the same way.
+  final ValueChanged<SalesFilter>? onChanged;
 
   @override
   State<TotalSalesFilterCard> createState() => _TotalSalesFilterCardState();
@@ -44,84 +50,12 @@ class _TotalSalesFilterCardState extends State<TotalSalesFilterCard> {
     _selectedFilter = widget.initialFilter;
   }
 
-  DateTime? _parseSingleDate(dynamic raw) {
-    if (raw == null) return null;
-    if (raw is DateTime) return raw.toLocal();
+  SalesFilter get _filter =>
+      SalesFilter(option: _selectedFilter, customRange: _customRange);
 
-    if (raw is num) {
-      final int n = raw.toInt();
-      if (n <= 0) return null;
-      // Handle 10-digit Unix seconds vs 13-digit milliseconds
-      final int ms = n < 10000000000 ? n * 1000 : n;
-      return DateTime.fromMillisecondsSinceEpoch(ms).toLocal();
-    }
-
-    final String text = raw.toString().trim();
-    if (text.isEmpty) return null;
-
-    // Numeric string timestamp
-    final int? numeric = int.tryParse(text);
-    if (numeric != null && numeric > 0) {
-      final int ms = numeric < 10000000000 ? numeric * 1000 : numeric;
-      return DateTime.fromMillisecondsSinceEpoch(ms).toLocal();
-    }
-
-    // Standard ISO / RFC date strings
-    final DateTime? iso = DateTime.tryParse(text);
-    if (iso != null) return iso.toLocal();
-
-    // Common UK/slash/dash date formats: dd/MM/yyyy or dd-MM-yyyy (with optional HH:mm[:ss])
-    final RegExp slashDashRegex = RegExp(
-      r'^(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})(?:[,\s]+(\d{1,2}):(\d{2})(?::(\d{2}))?)?$',
-    );
-    final Match? match = slashDashRegex.firstMatch(text);
-    if (match != null) {
-      final int day = int.parse(match.group(1)!);
-      final int month = int.parse(match.group(2)!);
-      int year = int.parse(match.group(3)!);
-      if (year < 100) year += 2000;
-      final int hour = int.tryParse(match.group(4) ?? '0') ?? 0;
-      final int minute = int.tryParse(match.group(5) ?? '0') ?? 0;
-      final int second = int.tryParse(match.group(6) ?? '0') ?? 0;
-      if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
-        return DateTime(year, month, day, hour, minute, second);
-      }
-    }
-
-    return null;
-  }
-
-  DateTime? _parseSaleDate(Map sale) {
-    const List<String> candidateKeys = [
-      'date',
-      'createdAt',
-      'timestamp',
-      'dateTime',
-      'datetime',
-      'saleDate',
-      'orderDate',
-      'time',
-    ];
-
-    for (final String key in candidateKeys) {
-      if (sale.containsKey(key) && sale[key] != null) {
-        final DateTime? parsed = _parseSingleDate(sale[key]);
-        if (parsed != null) return parsed;
-      }
-    }
-
-    // Fallback: scan any map value that parses as a DateTime
-    for (final dynamic value in sale.values) {
-      if (value is DateTime || value is int) {
-        final DateTime? parsed = _parseSingleDate(value);
-        if (parsed != null) return parsed;
-      } else if (value is String) {
-        final DateTime? parsed = _parseSingleDate(value);
-        if (parsed != null) return parsed;
-      }
-    }
-
-    return null;
+  void _notifyChanged() {
+    widget.onFilterChanged?.call(_selectedFilter);
+    widget.onChanged?.call(_filter);
   }
 
   bool _isVoidOrRefunded(Map sale) {
@@ -222,37 +156,6 @@ class _TotalSalesFilterCardState extends State<TotalSalesFilterCard> {
     return netRevenue - totalCost;
   }
 
-  bool _matchesFilter(DateTime? date) {
-    if (_selectedFilter == SalesFilterOption.all) return true;
-    if (date == null) return false;
-
-    final DateTime now = DateTime.now();
-    final DateTime saleDay = DateTime(date.year, date.month, date.day);
-
-    if (_selectedFilter == SalesFilterOption.today) {
-      final DateTime today = DateTime(now.year, now.month, now.day);
-      return saleDay == today;
-    }
-    if (_selectedFilter == SalesFilterOption.thisYear) {
-      return date.year == now.year;
-    }
-    if (_selectedFilter == SalesFilterOption.custom) {
-      if (_customRange == null) return true;
-      final DateTime startDay = DateTime(
-        _customRange!.start.year,
-        _customRange!.start.month,
-        _customRange!.start.day,
-      );
-      final DateTime endDay = DateTime(
-        _customRange!.end.year,
-        _customRange!.end.month,
-        _customRange!.end.day,
-      );
-      return !saleDay.isBefore(startDay) && !saleDay.isAfter(endDay);
-    }
-    return true;
-  }
-
   Future<void> _selectCustomRange() async {
     final DateTime now = DateTime.now();
     final DateTimeRange? picked = await showDateRangePicker(
@@ -270,7 +173,7 @@ class _TotalSalesFilterCardState extends State<TotalSalesFilterCard> {
         _customRange = picked;
         _selectedFilter = SalesFilterOption.custom;
       });
-      widget.onFilterChanged?.call(_selectedFilter);
+      _notifyChanged();
     }
   }
 
@@ -294,11 +197,11 @@ class _TotalSalesFilterCardState extends State<TotalSalesFilterCard> {
   SalesSummaryTotals _calculateTotals(List historyItems) {
     double salesTotal = 0.0;
     double profitTotal = 0.0;
+    final SalesFilter filter = _filter;
 
     for (final raw in historyItems) {
       if (raw is! Map) continue;
-      final DateTime? saleDate = _parseSaleDate(raw);
-      if (_matchesFilter(saleDate)) {
+      if (filter.matches(raw)) {
         salesTotal += _saleAmount(raw);
         profitTotal += _saleProfit(raw);
       }
@@ -372,7 +275,7 @@ class _TotalSalesFilterCardState extends State<TotalSalesFilterCard> {
           return;
         }
         setState(() => _selectedFilter = option);
-        widget.onFilterChanged?.call(option);
+        _notifyChanged();
       },
     );
   }

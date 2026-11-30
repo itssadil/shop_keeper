@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:shopkeeper/services/app_data.dart';
+import 'package:shopkeeper/services/store_profile.dart';
 import 'package:shopkeeper/utils/amounts.dart';
+import 'package:shopkeeper/widgets/account_sync_card.dart';
 import 'package:shopkeeper/utils/currencies.dart';
 import 'package:shopkeeper/theme/app_theme.dart';
 import 'package:shopkeeper/utils/custom_texts.dart';
@@ -28,6 +31,23 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   Color get _primary => context.pal.primary;
 
+  @override
+  void initState() {
+    super.initState();
+    // Rebuild when the store details are edited.
+    StoreProfileState.notifier.addListener(_onProfileChanged);
+  }
+
+  @override
+  void dispose() {
+    StoreProfileState.notifier.removeListener(_onProfileChanged);
+    super.dispose();
+  }
+
+  void _onProfileChanged() {
+    if (mounted) setState(() {});
+  }
+
   // ---------------------------------------------------------------------------
   // Logic (unchanged behaviour)
   // ---------------------------------------------------------------------------
@@ -42,6 +62,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final Map<dynamic, dynamic> chosen = Currencies.currencies[selectedIndex];
     final String code = chosen['code']?.toString() ?? '';
     final String symbol = chosen['symbol']?.toString() ?? '';
+
+    // Remember the choice (locally and in the cloud store profile).
+    AppData.instance.saveStoreProfile(
+      StoreProfileState.current.copyWith(currencyCode: code),
+    );
 
     ScaffoldMessenger.of(context).clearSnackBars();
     ScaffoldMessenger.of(context).showSnackBar(
@@ -686,6 +711,21 @@ class _ProfileScreenState extends State<ProfileScreen> {
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
       children: [
         _FadeSlideIn(index: 0, child: _buildHeader()),
+        const SizedBox(height: 22),
+        _FadeSlideIn(
+          index: 1,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _sectionTitle(
+                'Account & backup',
+                subtitle: 'Sign in to keep your shop backed up in the cloud.',
+              ),
+              const SizedBox(height: 10),
+              const AccountSyncCard(),
+            ],
+          ),
+        ),
         const SizedBox(height: 22),
         _FadeSlideIn(
           index: 1,

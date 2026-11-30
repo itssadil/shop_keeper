@@ -1,12 +1,21 @@
 import 'package:flutter/material.dart';
-import 'package:shopkeeper/utils/currencies.dart';
+import 'package:flutter/services.dart';
+import 'package:shopkeeper/services/app_data.dart';
+import 'package:shopkeeper/services/app_flow.dart';
+import 'package:shopkeeper/services/auth_service.dart';
+import 'package:shopkeeper/services/store_profile.dart';
 import 'package:shopkeeper/theme/app_theme.dart';
 import 'package:shopkeeper/theme/app_widgets.dart';
-import 'package:shopkeeper/widgets/clearable_text_field.dart';
+import 'package:shopkeeper/utils/currencies.dart';
 import 'package:shopkeeper/utils/custom_texts.dart';
+import 'package:shopkeeper/widgets/clearable_text_field.dart';
 
+/// First-run store setup, also used later to edit the store details
+/// (pass `isEditing: true`, e.g. from the profile page).
 class StoreProfileSetupScreen extends StatefulWidget {
-  const StoreProfileSetupScreen({super.key});
+  const StoreProfileSetupScreen({super.key, this.isEditing = false});
+
+  final bool isEditing;
 
   @override
   State<StoreProfileSetupScreen> createState() =>
@@ -14,179 +23,347 @@ class StoreProfileSetupScreen extends StatefulWidget {
 }
 
 class _StoreProfileSetupScreenState extends State<StoreProfileSetupScreen> {
-  final TextEditingController _shopNameTEController = TextEditingController();
-  final TextEditingController _shopAddressTEController =
-      TextEditingController();
-  final TextEditingController _emailTEController = TextEditingController();
-  final TextEditingController _passwordTEController = TextEditingController();
-  String _selectedCurrency = 'BDT';
-  bool _isVisiblePassword = false;
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _name;
+  late final TextEditingController _prefix;
+  late final TextEditingController _address;
+  late final TextEditingController _phone;
+  late final TextEditingController _email;
+  late final TextEditingController _vat;
+  late final TextEditingController _returnDays;
+  late final TextEditingController _tax;
+  late final TextEditingController _discount;
+  late String _selectedCurrency;
+  bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final StoreProfile profile = StoreProfileState.current;
+    // On first setup, start with empty shop fields rather than the demo shop.
+    final bool fresh = !profile.setupComplete;
+    String pick(String value) => fresh ? '' : value;
+
+    _name = TextEditingController(text: pick(profile.name));
+    _prefix = TextEditingController(text: pick(profile.receiptPrefix));
+    _address = TextEditingController(text: pick(profile.address));
+    _phone = TextEditingController(text: pick(profile.phone));
+    _email = TextEditingController(
+      text: profile.email.isNotEmpty
+          ? profile.email
+          : (AuthService.instance.currentUser?.email ?? ''),
+    );
+    _vat = TextEditingController(text: pick(profile.vatNumber));
+    _returnDays = TextEditingController(text: '${profile.returnDays}');
+    _tax = TextEditingController(text: _formatNumber(profile.taxPercent));
+    _discount = TextEditingController(
+      text: _formatNumber(profile.defaultDiscountPercent),
+    );
+    _selectedCurrency = profile.currencyCode;
+  }
+
+  static String _formatNumber(double v) =>
+      v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toString();
+
+  String? _validatePercent(String? value) {
+    final String text = (value ?? '').trim();
+    if (text.isEmpty) return null;
+    final double? v = double.tryParse(text);
+    if (v == null || v < 0 || v > 100) return 'Enter 0 – 100';
+    return null;
+  }
+
+  Future<void> _save() async {
+    if (_saving) return;
+    if (!(_formKey.currentState?.validate() ?? false)) return;
+    setState(() => _saving = true);
+
+    final String name = _name.text.trim();
+    final String prefix = _prefix.text.trim().isEmpty
+        ? StoreProfile.prefixFromName(name)
+        : _prefix.text.trim().toUpperCase();
+
+    final StoreProfile updated = StoreProfileState.current.copyWith(
+      name: name,
+      receiptPrefix: prefix,
+      address: _address.text.trim(),
+      phone: _phone.text.trim(),
+      email: _email.text.trim(),
+      vatNumber: _vat.text.trim(),
+      returnDays: int.tryParse(_returnDays.text.trim()) ?? 15,
+      taxPercent: double.tryParse(_tax.text.trim()) ?? 0.0,
+      defaultDiscountPercent: double.tryParse(_discount.text.trim()) ?? 0.0,
+      currencyCode: _selectedCurrency,
+      setupComplete: true,
+    );
+
+    await AppData.instance.saveStoreProfile(updated);
+    if (!mounted) return;
+    setState(() => _saving = false);
+
+    if (widget.isEditing && Navigator.of(context).canPop()) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Store details saved.')),
+      );
+      Navigator.of(context).pop(true);
+    } else {
+      Navigator.of(
+        context,
+      ).pushNamedAndRemoveUntil(AppRoutes.home, (_) => false);
+    }
+  }
+
+  Future<void> _backToSignIn() async {
+    await AppFlow.instance.signOut();
+    if (!mounted) return;
+    Navigator.of(context).pushNamedAndRemoveUntil(AppRoutes.login, (_) => false);
+  }
+
+  Widget _gap() => const SizedBox(height: 14);
 
   @override
   Widget build(BuildContext context) {
     final p = context.pal;
+    final String? signedInEmail = AuthService.instance.currentUser?.email;
+
     return Scaffold(
       appBar: AppBar(
-        title: const Text("Store Profile Setup"),
+        automaticallyImplyLeading: widget.isEditing,
+        title: Text(widget.isEditing ? 'Edit store details' : 'Set up your store'),
       ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
-        child: SurfaceCard(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                ClearableTextField(
-                  controller: _shopNameTEController,
-                  labelText: "Enter store name",
-                ),
-                SizedBox(height: 15),
-                ClearableTextField(
-                  controller: _shopAddressTEController,
-                  labelText: "Enter store address",
-                ),
-                SizedBox(height: 15),
-                CustomTexts.titleText(title: "Store Logo"),
-                SizedBox(height: 8),
-                SurfaceCard(
-                  onTap: () {},
-                  color: p.surfaceAlt,
-                  radius: 14,
-                  child: Row(
-                      children: [
-                        IconBadge(Icons.image_outlined, size: 48, color: p.textMuted),
-                        const SizedBox(width: 12),
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            CustomTexts.titleText(
-                              title: 'Tap to Upload or change logo',
-                              isLightColor: false,
-                            ),
-                            SizedBox(height: 2),
-                            CustomTexts.subTitleText(
-                              title: 'PNG [Coming soon...]',
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                ),
-                SizedBox(height: 15),
-                ClearableTextField(
-                  controller: _emailTEController,
-                  keyboardType: TextInputType.emailAddress,
-                  labelText: "E-mail",
-                ),
-                SizedBox(height: 15),
-                TextFormField(
-                  controller: _passwordTEController,
-                  obscureText: _isVisiblePassword ? false : true,
-                  decoration: InputDecoration(
-                    labelText: "Password",
-                    suffixIcon: IconButton(
-                      onPressed: () {
-                        setState(() {
-                          _isVisiblePassword = !_isVisiblePassword;
-                        });
-                      },
-                      icon: Icon(
-                        _isVisiblePassword
-                            ? Icons.visibility_off_outlined
-                            : Icons.visibility_outlined,
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 560),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(16),
+              child: Form(
+                key: _formKey,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (!widget.isEditing) ...[
+                      Text(
+                        'These details appear on receipts and across the app. '
+                        'You can change them later from the Profile tab.',
+                        style: TextStyle(fontSize: 13, color: p.textMuted),
                       ),
-                    ),
-                  ),
-                ),
-                SizedBox(height: 15),
-                CustomTexts.titleText(title: "Currency"),
-                SizedBox(height: 8),
-                Row(
-                  children: Currencies.currencies.map((currency) {
-                    final isSelected = _selectedCurrency == currency['code'];
-                    return Expanded(
-                      child: Padding(
-                        padding: EdgeInsets.symmetric(horizontal: 4),
-                        child: InkWell(
-                          onTap: () {
-                            setState(() {
-                              _selectedCurrency = currency['code']!;
-                            });
-                          },
-                          child: Container(
-                            height: 65,
-                            decoration: BoxDecoration(
-                              color: isSelected ? p.primary : p.surface,
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(
-                                color: isSelected ? p.primary : p.border,
-                                width: 1.5,
-                              ),
-                            ),
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Text(
-                                  currency['symbol']!,
-                                  style: TextStyle(
-                                    fontSize: 18,
-                                    fontWeight: FontWeight.bold,
-                                    color: isSelected ? p.onPrimary : p.primary,
-                                  ),
-                                ),
-                                SizedBox(height: 2),
-
-                                Text(
-                                  currency['code']!,
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                    color: isSelected
-                                        ? p.onPrimary.withValues(alpha: 0.8)
-                                        : p.textMuted,
-                                  ),
-                                ),
-                              ],
-                            ),
+                      if (signedInEmail != null) ...[
+                        const SizedBox(height: 6),
+                        Text(
+                          'Signed in as $signedInEmail',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: p.primary,
                           ),
                         ),
-                      ),
-                    );
-                  }).toList(),
-                ),
-                SizedBox(height: 15),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextFormField(
-                        decoration: InputDecoration(
-                          labelText: "Default Tax %",
-                          hintText: "eg: 8.5",
-                          suffixText: "%",
-                          suffixStyle: TextStyle(color: p.textMuted),
-                        ),
+                      ],
+                      const SizedBox(height: 12),
+                    ],
+                    SurfaceCard(
+                      padding: const EdgeInsets.all(20),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          CustomTexts.titleText(title: 'Store'),
+                          const SizedBox(height: 8),
+                          TextFormField(
+                            controller: _name,
+                            textCapitalization: TextCapitalization.words,
+                            decoration: const InputDecoration(
+                              labelText: 'Store name *',
+                            ),
+                            validator: (v) => (v ?? '').trim().isEmpty
+                                ? 'Please enter your store name'
+                                : null,
+                          ),
+                          _gap(),
+                          TextFormField(
+                            controller: _prefix,
+                            textCapitalization: TextCapitalization.characters,
+                            maxLength: 4,
+                            inputFormatters: [
+                              FilteringTextInputFormatter.allow(
+                                RegExp('[A-Za-z0-9]'),
+                              ),
+                            ],
+                            decoration: const InputDecoration(
+                              labelText: 'Receipt prefix',
+                              hintText: 'Leave empty to use your initials',
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          ClearableTextField(
+                            controller: _address,
+                            labelText: 'Address',
+                          ),
+                          _gap(),
+                          ClearableTextField(
+                            controller: _phone,
+                            keyboardType: TextInputType.phone,
+                            labelText: 'Phone',
+                          ),
+                          _gap(),
+                          ClearableTextField(
+                            controller: _email,
+                            keyboardType: TextInputType.emailAddress,
+                            labelText: 'E-mail',
+                          ),
+                          _gap(),
+                          ClearableTextField(
+                            controller: _vat,
+                            labelText: 'VAT / tax number',
+                          ),
+                          _gap(),
+                          TextFormField(
+                            controller: _returnDays,
+                            keyboardType: TextInputType.number,
+                            inputFormatters: [
+                              FilteringTextInputFormatter.digitsOnly,
+                            ],
+                            decoration: const InputDecoration(
+                              labelText: 'Returns accepted within (days)',
+                              helperText: '0 = no time limit',
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                    SizedBox(width: 10),
-                    Expanded(
-                      child: TextFormField(
-                        decoration: InputDecoration(
-                          labelText: "Default Discount %",
-                          hintText: "eg: 5.0",
-                          suffixText: "%",
-                          suffixStyle: TextStyle(color: p.textMuted),
-                        ),
+                    const SizedBox(height: 14),
+                    SurfaceCard(
+                      padding: const EdgeInsets.all(20),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          CustomTexts.titleText(title: 'Currency'),
+                          const SizedBox(height: 8),
+                          Row(
+                            children: Currencies.currencies.map((currency) {
+                              final bool isSelected =
+                                  _selectedCurrency == currency['code'];
+                              return Expanded(
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 4,
+                                  ),
+                                  child: InkWell(
+                                    borderRadius: BorderRadius.circular(12),
+                                    onTap: () => setState(
+                                      () => _selectedCurrency =
+                                          currency['code'].toString(),
+                                    ),
+                                    child: Container(
+                                      height: 65,
+                                      decoration: BoxDecoration(
+                                        color: isSelected
+                                            ? p.primary
+                                            : p.surface,
+                                        borderRadius: BorderRadius.circular(12),
+                                        border: Border.all(
+                                          color: isSelected
+                                              ? p.primary
+                                              : p.border,
+                                          width: 1.5,
+                                        ),
+                                      ),
+                                      child: Column(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.center,
+                                        children: [
+                                          Text(
+                                            currency['symbol'].toString(),
+                                            style: TextStyle(
+                                              fontSize: 18,
+                                              fontWeight: FontWeight.bold,
+                                              color: isSelected
+                                                  ? p.onPrimary
+                                                  : p.primary,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            currency['code'].toString(),
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w600,
+                                              color: isSelected
+                                                  ? p.onPrimary.withValues(
+                                                      alpha: 0.8,
+                                                    )
+                                                  : p.textMuted,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              );
+                            }).toList(),
+                          ),
+                          _gap(),
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(
+                                child: TextFormField(
+                                  controller: _tax,
+                                  keyboardType:
+                                      const TextInputType.numberWithOptions(
+                                        decimal: true,
+                                      ),
+                                  validator: _validatePercent,
+                                  decoration: InputDecoration(
+                                    labelText: 'Default tax %',
+                                    hintText: 'eg: 20',
+                                    suffixText: '%',
+                                    suffixStyle: TextStyle(color: p.textMuted),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: TextFormField(
+                                  controller: _discount,
+                                  keyboardType:
+                                      const TextInputType.numberWithOptions(
+                                        decimal: true,
+                                      ),
+                                  validator: _validatePercent,
+                                  decoration: InputDecoration(
+                                    labelText: 'Default discount %',
+                                    hintText: 'eg: 5',
+                                    suffixText: '%',
+                                    suffixStyle: TextStyle(color: p.textMuted),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
                       ),
                     ),
+                    const SizedBox(height: 18),
+                    ElevatedButton(
+                      onPressed: _saving ? null : _save,
+                      child: _saving
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : Text(widget.isEditing ? 'Save changes' : 'Finish setup'),
+                    ),
+                    if (!widget.isEditing)
+                      TextButton(
+                        onPressed: _saving ? null : _backToSignIn,
+                        child: const Text('Back to sign in'),
+                      ),
                   ],
                 ),
-                SizedBox(height: 15),
-                ElevatedButton(onPressed: () {}, child: Text("Setup")),
-                TextButton(
-                  onPressed: () => Navigator.pop(context),
-                  child: Text("Back to sign in page"),
-                ),
-              ],
+              ),
+            ),
           ),
         ),
       ),
@@ -195,10 +372,19 @@ class _StoreProfileSetupScreenState extends State<StoreProfileSetupScreen> {
 
   @override
   void dispose() {
-    _shopNameTEController.dispose();
-    _shopAddressTEController.dispose();
-    _emailTEController.dispose();
-    _passwordTEController.dispose();
+    for (final c in [
+      _name,
+      _prefix,
+      _address,
+      _phone,
+      _email,
+      _vat,
+      _returnDays,
+      _tax,
+      _discount,
+    ]) {
+      c.dispose();
+    }
     super.dispose();
   }
 }

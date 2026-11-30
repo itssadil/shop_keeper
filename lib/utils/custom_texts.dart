@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:shopkeeper/services/store_profile.dart';
 import 'package:shopkeeper/theme/app_theme.dart';
 
 class CustomTexts {
@@ -32,11 +33,13 @@ class CustomTexts {
     );
   }
 
-  static final String storeName = "Nuraiza's tiny Toes";
-  static final String storeNamePrefix = "NT";
-  static final String storeAddress = "14 High Street, Bristol";
-  static final String storePhoneNumber = "0117 496 0123";
-  static final String storeVatNo = "GB123456789";
-  static final String returnedDateBeforeDays = "15";
-
+  // Store details come from the saved store profile (see StoreProfileState),
+  // so receipts, headers and the profile page all show what the owner set up.
+  static String get storeName => StoreProfileState.current.name;
+  static String get storeNamePrefix => StoreProfileState.current.receiptPrefix;
+  static String get storeAddress => StoreProfileState.current.address;
+  static String get storePhoneNumber => StoreProfileState.current.phone;
+  static String get storeVatNo => StoreProfileState.current.vatNumber;
+  static String get returnedDateBeforeDays =>
+      StoreProfileState.current.returnDays.toString();
 }

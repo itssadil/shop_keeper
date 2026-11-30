@@ -607,6 +607,10 @@ class PrintReceiptWidget extends StatelessWidget {
     final double grandTotal = ProductPricingHelper.toDouble(
       sale['originalGrandTotal'] ?? sale['grandTotal'],
     );
+    // Tax charged on this sale (added on top of subtotal − discounts).
+    final double taxAmount = ProductPricingHelper.toDouble(
+      sale['originalTax'] ?? sale['tax'],
+    );
 
     final double tendered = sale['amountTendered'] != null
         ? ProductPricingHelper.toDouble(sale['amountTendered'])
@@ -619,7 +623,10 @@ class PrintReceiptWidget extends StatelessWidget {
     final String resolvedCashier =
         sale['cashier']?.toString() ?? '$cashierName (Till$tillId)';
 
-    final String taxRateLabel = _formatTaxRateLabel(Amounts.defaultTax);
+    // The rate this sale was charged at, not today's setting.
+    final String taxRateLabel = _formatTaxRateLabel(
+      ProductPricingHelper.taxRateOf(sale, fallback: Amounts.defaultTax),
+    );
 
     final List refundEvents = [];
     final List rawRefunds = (sale['refundHistory'] as List?) ?? const [];
@@ -952,7 +959,10 @@ class PrintReceiptWidget extends StatelessWidget {
                     'Discounts',
                     '-${discounts.toStringAsFixed(2)}',
                   ),
-                _buildReceiptDetailRow('VAT ($taxRateLabel)', 'Included'),
+                _buildReceiptDetailRow(
+                  'VAT ($taxRateLabel)',
+                  taxAmount.toStringAsFixed(2),
+                ),
 
                 _thermalRule(vertical: 5, solid: true),
                 _buildReceiptDetailRow(

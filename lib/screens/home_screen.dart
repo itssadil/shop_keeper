@@ -1,9 +1,12 @@
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:shopkeeper/utils/amounts.dart';
 import 'package:shopkeeper/utils/barcode_actions.dart';
 import 'package:shopkeeper/utils/custom_texts.dart';
 import 'package:shopkeeper/utils/lists.dart';
 import 'package:shopkeeper/utils/product_pricing_helper.dart';
+import 'package:shopkeeper/utils/stock_helper.dart';
+import 'package:shopkeeper/services/app_data.dart';
 import 'package:shopkeeper/widgets/cart_search_bar.dart';
 import 'package:shopkeeper/widgets/cart_summary_card.dart';
 import 'package:shopkeeper/widgets/empty_cart_placeholder.dart';
@@ -75,50 +78,13 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  int _findProductIndex(Map item) {
-    final String barcode =
-    (item['barcode']?.toString() ?? '').trim().toLowerCase();
-    final String name = (item['name']?.toString() ?? '').trim().toLowerCase();
-
-    int index = -1;
-    if (barcode.isNotEmpty) {
-      index = Products.products.indexWhere(
-            (product) =>
-        product is Map &&
-            (product['barcode']?.toString() ?? '').trim().toLowerCase() ==
-                barcode,
-      );
-    }
-    if (index == -1 && name.isNotEmpty) {
-      index = Products.products.indexWhere(
-            (product) =>
-        product is Map &&
-            (product['name']?.toString() ?? '').trim().toLowerCase() == name,
-      );
-    }
-    return index;
-  }
-
-  /// Returns a message for every cart line that asks for more than is in stock.
+  /// Returns a message for every product the cart asks more of than is in
+  /// stock. Lines for the same product are added together first.
   List<String> _stockProblems() {
-    final List<String> problems = [];
-    for (final item in Cart.cart) {
-      if (item is! Map || item['isSelected'] != true) continue;
-      if (_isDiscountRow(item)) continue;
-
-      final int index = _findProductIndex(item);
-      if (index == -1 || Products.products[index] is! Map) continue;
-
-      final int stock = ProductPricingHelper.toInt(
-        (Products.products[index] as Map)['stock'],
-        0,
-      );
-      final int qty = ProductPricingHelper.safeQuantity(item);
-      if (qty > stock) {
-        problems.add('${item['name'] ?? 'Item'} ($stock in stock, $qty in cart)');
-      }
-    }
-    return problems;
+    final List selected = Cart.cart
+        .where((item) => item is Map && item['isSelected'] == true)
+        .toList();
+    return StockHelper.shortages(StockHelper.deductMoves(selected));
   }
 
   /// Uses up one "limited uses" discount per completed sale, but only when the
@@ -148,22 +114,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _deductStockFromProducts(List soldItems) {
-    for (final soldItem in soldItems) {
-      if (soldItem is! Map) continue;
-      if (_isDiscountRow(soldItem)) continue;
-
-      final int soldQty = ProductPricingHelper.safeQuantity(soldItem);
-      final int targetIndex = _findProductIndex(soldItem);
-
-      if (targetIndex != -1 && Products.products[targetIndex] is Map) {
-        final Map<String, dynamic> targetProduct =
-        Map<String, dynamic>.from(Products.products[targetIndex] as Map);
-        final int currentStock =
-        ProductPricingHelper.toInt(targetProduct['stock'], 0);
-        targetProduct['stock'] = (currentStock - soldQty).clamp(0, currentStock);
-        Products.products[targetIndex] = targetProduct;
-      }
-    }
+    StockHelper.apply(StockHelper.deductMoves(soldItems));
   }
 
   bool _isSameDay(DateTime a, DateTime b) =>
@@ -205,10 +156,15 @@ class _HomeScreenState extends State<HomeScreen> {
       }) {
     final Map<String, String> identifiers = _generateReceiptIdentifiers(now);
 
-    final List soldItems = Cart.cart
-        .where((item) => item is Map && item['isSelected'] == true)
-        .map((item) => Map<String, dynamic>.from(item as Map))
-        .toList();
+    // Each product line records what the customer actually paid for it
+    // (its share of cart discounts and tax), so refunds and replacements
+    // later return exactly that amount.
+    final List soldItems = ProductPricingHelper.withPaidAmounts(
+      Cart.cart.where((item) => item is Map && item['isSelected'] == true)
+          .toList(),
+      grandTotal: _grandTotal,
+      tax: _tax,
+    );
 
     final List appliedDiscounts = Cart.cart
         .where(
@@ -228,6 +184,7 @@ class _HomeScreenState extends State<HomeScreen> {
       'subtotal': _subtotal,
       'discounts': _discounts,
       'tax': _tax,
+      'taxRate': Amounts.defaultTax,
       'grandTotal': _grandTotal,
       'amountTendered': amountTendered,
       'paymentMethod': paymentMethod,
@@ -274,6 +231,7 @@ class _HomeScreenState extends State<HomeScreen> {
       _grandTotal = 0.0;
       _activeCart = 0;
     });
+    AppData.instance.saveSoon();
 
     showDialog(
       context: context,
