@@ -25,8 +25,8 @@ class PrintReceiptWidget extends StatelessWidget {
     required this.sale,
     this.buttonLabel = 'Print Receipt',
     this.buttonIcon = Icons.print,
-    this.cashierName = 'Adil',
-    this.tillId = '01',
+    this.cashierName = '',
+    this.tillId = '',
     this.paymentMethod = 'Cash',
     this.amountTendered,
     this.onPrint,
@@ -639,7 +639,13 @@ class PrintReceiptWidget extends StatelessWidget {
     final String resolvedPaymentMethod =
         sale['paymentMethod']?.toString() ?? paymentMethod;
     final String resolvedCashier =
-        sale['cashier']?.toString() ?? '$cashierName (Till$tillId)';
+        sale['cashier']?.toString() ??
+        [
+          if (cashierName.isNotEmpty) cashierName,
+          if (tillId.isNotEmpty) 'Till $tillId',
+          if (cashierName.isEmpty && tillId.isEmpty)
+            (sale['deviceName']?.toString() ?? ''),
+        ].where((s) => s.isNotEmpty).join(' · ');
 
     // The rate this sale was charged at, not today's setting.
     final String taxRateLabel = _formatTaxRateLabel(
@@ -724,7 +730,8 @@ class PrintReceiptWidget extends StatelessWidget {
                 /// Compact Receipt Meta
                 _buildReceiptDetailRow('Receipt', receiptNumber),
                 _buildReceiptDetailRow('Date', _formatReceiptDate(completedAt)),
-                _buildReceiptDetailRow('Cashier', resolvedCashier),
+                if (resolvedCashier.isNotEmpty)
+                  _buildReceiptDetailRow('Till', resolvedCashier),
 
                 _thermalRule(vertical: 6),
 

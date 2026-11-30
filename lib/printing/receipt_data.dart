@@ -309,7 +309,10 @@ class ReceiptData {
       meta: [
         ReceiptRow('Receipt', receiptNumber),
         ReceiptRow('Date', formatDate(completedAt)),
-        if (cashier.isNotEmpty) ReceiptRow('Cashier', cashier),
+        if (cashier.isNotEmpty)
+          ReceiptRow('Cashier', cashier)
+        else if ((sale['deviceName']?.toString() ?? '').isNotEmpty)
+          ReceiptRow('Till', sale['deviceName'].toString()),
       ],
       items: items,
       appliedDiscounts: appliedDiscounts,
