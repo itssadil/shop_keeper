@@ -2,6 +2,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:shopkeeper/services/builtin_firebase_config.dart';
+import 'package:shopkeeper/services/error_reporter.dart';
 import 'package:shopkeeper/services/firebase_service.dart';
 
 /// A sign-in problem with a message that can be shown to the shop owner.
@@ -75,15 +76,38 @@ class AuthService {
         throw const AuthFailure('Google Sign-In did not return a user.');
       }
       return user;
-    } on AuthFailure {
+    } on AuthFailure catch (e, st) {
+      _logFailure(e, e, st);
       rethrow;
-    } on GoogleSignInException catch (e) {
-      throw _fromGoogleException(e);
-    } on FirebaseAuthException catch (e) {
-      throw _fromFirebaseAuthException(e);
-    } catch (e) {
-      throw AuthFailure('Sign-in failed: $e');
+    } on GoogleSignInException catch (e, st) {
+      final AuthFailure failure = _fromGoogleException(e);
+      _logFailure(failure, e, st);
+      throw failure;
+    } on FirebaseAuthException catch (e, st) {
+      final AuthFailure failure = _fromFirebaseAuthException(e);
+      _logFailure(failure, e, st);
+      throw failure;
+    } catch (e, st) {
+      final AuthFailure failure = AuthFailure('Sign-in failed: $e');
+      _logFailure(failure, e, st);
+      throw failure;
     }
+  }
+
+  /// Keeps a record of failed sign-ins (Profile → Error log, and Crashlytics
+  /// on Android) with the readable message and the technical cause.
+  void _logFailure(AuthFailure failure, Object cause, StackTrace stack) {
+    if (failure.cancelled) return;
+    final String technical = cause is GoogleSignInException
+        ? 'GoogleSignInException(${cause.code.name}): ${cause.description}'
+        : (cause is FirebaseAuthException
+              ? 'FirebaseAuthException(${cause.code}): ${cause.message}'
+              : '');
+    ErrorReporter.instance.report(
+      technical.isEmpty ? failure.message : '${failure.message} [$technical]',
+      stack,
+      context: 'Google sign-in',
+    );
   }
 
   Future<UserCredential> _signInWeb(
@@ -110,9 +134,7 @@ class AuthService {
         await google.signOut();
       } catch (_) {}
     }
-    final GoogleSignInAccount account = await google.authenticate(
-      scopeHint: const ['email'],
-    );
+    final GoogleSignInAccount account = await _pickGoogleAccount(google);
     final String? idToken = account.authentication.idToken;
     if (idToken == null || idToken.isEmpty) {
       throw const AuthFailure(
@@ -123,6 +145,49 @@ class AuthService {
     return auth.signInWithCredential(
       GoogleAuthProvider.credential(idToken: idToken),
     );
+  }
+
+  /// Shows the Google account picker.
+  ///
+  /// Android's Credential Manager first gets the "Sign in with Google"
+  /// button flow. On some phones that flow reports "No credentials
+  /// available" even though Google accounts exist; the standard account
+  /// chooser (unfiltered, so it lists every account on the phone) then
+  /// still works, so it's tried before giving up.
+  Future<GoogleSignInAccount> _pickGoogleAccount(GoogleSignIn google) async {
+    try {
+      return await google.authenticate(scopeHint: const ['email']);
+    } on GoogleSignInException catch (e) {
+      if (!isNoCredentialError(e)) rethrow;
+      debugPrint('AuthService: button flow found no credentials; '
+          'trying the account chooser.');
+      GoogleSignInAccount? account;
+      try {
+        account = await google.attemptLightweightAuthentication(
+          reportAllExceptions: true,
+        );
+      } on GoogleSignInException catch (fallbackError) {
+        if (fallbackError.code == GoogleSignInExceptionCode.canceled) {
+          throw const AuthFailure('Sign-in was cancelled.', cancelled: true);
+        }
+        if (!isNoCredentialError(fallbackError)) rethrow;
+      }
+      if (account != null) return account;
+      throw const AuthFailure(noGoogleAccountMessage);
+    }
+  }
+
+  /// Shown when Android finds no Google account it can use.
+  static const String noGoogleAccountMessage =
+      'No Google account is available on this phone. Add one in '
+      'Settings → Passwords & accounts (or Accounts) → Add account → Google, '
+      'make sure Google Play services is up to date, then try again.';
+
+  /// Credential Manager's "nothing to offer" error (no matching account).
+  static bool isNoCredentialError(GoogleSignInException e) {
+    final String text = '${e.description ?? ''} ${e.details ?? ''}'
+        .toLowerCase();
+    return text.contains('no credential');
   }
 
   /// google_sign_in must be initialised exactly once per client ID.
@@ -182,6 +247,9 @@ class AuthService {
           'The Google account picker could not be shown. Please try again.',
         );
       default:
+        if (isNoCredentialError(e)) {
+          return const AuthFailure(noGoogleAccountMessage);
+        }
         return AuthFailure(
           'Google Sign-In failed: ${e.description ?? e.code.name}',
         );

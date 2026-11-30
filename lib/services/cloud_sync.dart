@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shopkeeper/cashbook/cash_book.dart';
 import 'package:shopkeeper/cashbook/cash_entry.dart';
 import 'package:shopkeeper/services/app_data.dart';
+import 'package:shopkeeper/services/error_reporter.dart';
 import 'package:shopkeeper/services/firebase_service.dart';
 import 'package:shopkeeper/services/json_codec.dart';
 import 'package:shopkeeper/services/local_store.dart';
@@ -156,8 +157,11 @@ class CloudSync {
       try {
         // Keep data and queued writes on the device, so the app works
         // offline and uploads when the connection comes back.
+        // Not on the web: there several open tabs compete for the browser's
+        // cache, which can stall requests; the app keeps its own local copy
+        // of the data anyway.
         db.settings = const Settings(
-          persistenceEnabled: true,
+          persistenceEnabled: !kIsWeb,
           cacheSizeBytes: Settings.CACHE_SIZE_UNLIMITED,
         );
       } catch (_) {
@@ -186,7 +190,23 @@ class CloudSync {
   /// Downloads changes for [user], merges them, uploads local changes and
   /// starts live listeners. Never throws: offline, the app keeps working
   /// and catches up later.
+  Completer<void> _profileReady = Completer<void>()..complete();
+
+  /// Completes once the store profile has been downloaded (or that failed)
+  /// during [syncAfterSignIn]. The app waits only for this before choosing
+  /// between store setup and home; the rest syncs in the background.
+  Future<void> get profileReady => _profileReady.future;
+
   Future<void> syncAfterSignIn(User user) async {
+    _profileReady = Completer<void>();
+    try {
+      await _syncAfterSignIn(user);
+    } finally {
+      if (!_profileReady.isCompleted) _profileReady.complete();
+    }
+  }
+
+  Future<void> _syncAfterSignIn(User user) async {
     await stop();
     final FirebaseFirestore? db = _db;
     if (db == null) return;
@@ -195,12 +215,16 @@ class CloudSync {
     _state = SyncState.fromJson(saved is Map<String, dynamic> ? saved : null);
 
     try {
-      final DocumentSnapshot<Map<String, dynamic>> profileDoc = await db
-          .collection('users')
-          .doc(user.uid)
-          .get()
-          .timeout(_timeout);
-      await _mergeProfile(profileDoc, user);
+      try {
+        final DocumentSnapshot<Map<String, dynamic>> profileDoc = await db
+            .collection('users')
+            .doc(user.uid)
+            .get()
+            .timeout(_timeout);
+        await _mergeProfile(profileDoc, user);
+      } finally {
+        if (!_profileReady.isCompleted) _profileReady.complete();
+      }
 
       for (final String name in _collections) {
         await _pull(db, user.uid, name);
@@ -211,9 +235,9 @@ class CloudSync {
       await _saveState();
       lastError.value = null;
       lastSyncedAt.value = DateTime.now();
-    } catch (e) {
+    } catch (e, st) {
       lastError.value = 'Cloud sync is unavailable right now: ${_describe(e)}';
-      debugPrint('CloudSync: $e');
+      ErrorReporter.instance.report(e, st, context: 'Cloud sync');
     }
 
     await push();
