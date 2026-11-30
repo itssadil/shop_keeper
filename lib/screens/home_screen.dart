@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:shopkeeper/printing/printer_settings.dart';
 import 'package:shopkeeper/printing/receipt_printer.dart';
 import 'package:shopkeeper/services/local_store.dart';
+import 'package:shopkeeper/sync/sync_logic.dart';
 import 'package:shopkeeper/services/store_profile.dart';
 import 'package:shopkeeper/utils/amounts.dart';
 import 'package:shopkeeper/utils/barcode_actions.dart';
@@ -169,33 +170,31 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _isSameDay(DateTime a, DateTime b) =>
       a.year == b.year && a.month == b.month && a.day == b.day;
 
+  /// This till's sale number for today (other tills count separately; their
+  /// receipt numbers carry a different device code, so they never clash).
   int _getTodaySaleSequence(DateTime now) {
-    final int todayCount = History.historyNotifier.value.where((sale) {
-      final DateTime? completedAt = sale['completedAt'] as DateTime?;
-      return completedAt != null && _isSameDay(completedAt, now);
-    }).length;
-    return todayCount + 1;
+    final String device = LocalStore.instance.deviceId;
+    int highest = 0;
+    for (final dynamic sale in History.historyNotifier.value) {
+      if (sale is! Map || sale['deviceId'] != device) continue;
+      final dynamic at = sale['completedAt'];
+      if (at is! DateTime || !_isSameDay(at, now)) continue;
+      final String number = sale['receiptNumber']?.toString() ?? '';
+      final int seq =
+          int.tryParse(number.substring(number.lastIndexOf('-') + 1)) ?? 0;
+      if (seq > highest) highest = seq;
+    }
+    return highest + 1;
   }
 
-  Map<String, String> _generateReceiptIdentifiers(DateTime dateTime) {
-    final String prefix = CustomTexts.storeNamePrefix;
-    final String yy = (dateTime.year % 100).toString().padLeft(2, '0');
-    final String mm = dateTime.month.toString().padLeft(2, '0');
-    final String dd = dateTime.day.toString().padLeft(2, '0');
-    final String hh = dateTime.hour.toString().padLeft(2, '0');
-    final String min = dateTime.minute.toString().padLeft(2, '0');
-    final String dailySeq =
-    _getTodaySaleSequence(dateTime).toString().padLeft(4, '0');
-
-    final String dateTimePart = '$dd$mm$yy$hh$min';
-    final String datePart = '$dd$mm$yy';
-    final String barcodeNumber = '$dateTimePart$dailySeq';
-    final String receiptNumber = '$prefix$datePart-$dailySeq';
-
-    return {
-      'receiptNumber': receiptNumber,
-      'receiptBarcode': barcodeNumber,
-    };
+  ({String receiptNumber, String receiptBarcode, String saleId})
+  _generateReceiptIdentifiers(DateTime dateTime) {
+    return SyncLogic.receiptIdentifiers(
+      at: dateTime,
+      prefix: CustomTexts.storeNamePrefix,
+      deviceId: LocalStore.instance.deviceId,
+      sequence: _getTodaySaleSequence(dateTime),
+    );
   }
 
   Map<String, dynamic> _buildSaleRecord(
@@ -203,7 +202,7 @@ class _HomeScreenState extends State<HomeScreen> {
         required double amountTendered,
         required String paymentMethod,
       }) {
-    final Map<String, String> identifiers = _generateReceiptIdentifiers(now);
+    final identifiers = _generateReceiptIdentifiers(now);
 
     // Each product line records what the customer actually paid for it
     // (its share of cart discounts and tax), so refunds and replacements
@@ -224,10 +223,12 @@ class _HomeScreenState extends State<HomeScreen> {
         .toList();
 
     return {
-      'id': now.millisecondsSinceEpoch.toString(),
-      'receiptNumber': identifiers['receiptNumber'],
-      'receiptBarcode': identifiers['receiptBarcode'],
+      'id': identifiers.saleId,
+      'receiptNumber': identifiers.receiptNumber,
+      'receiptBarcode': identifiers.receiptBarcode,
+      'revision': 0,
       'completedAt': now,
+      'updatedAt': now.toIso8601String(),
       'items': soldItems,
       'discountsList': appliedDiscounts,
       'subtotal': _subtotal,

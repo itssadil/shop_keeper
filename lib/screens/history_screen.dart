@@ -11,6 +11,7 @@ import 'package:shopkeeper/utils/product_pricing_helper.dart';
 import 'package:shopkeeper/utils/stock_helper.dart';
 import 'package:shopkeeper/services/app_data.dart';
 import 'package:shopkeeper/services/local_store.dart';
+import 'package:shopkeeper/sync/sync_logic.dart';
 import 'package:shopkeeper/services/store_profile.dart';
 import 'package:shopkeeper/widgets/inline_barcode_scanner_box.dart';
 import 'package:shopkeeper/widgets/print_receipt_widget.dart';
@@ -345,6 +346,9 @@ class _HistoryScreenState extends State<HistoryScreen> {
     final List<dynamic> currentList = List<dynamic>.from(
       History.historyNotifier.value,
     );
+    // Every change is a new revision, so sync never overwrites a sale.
+    newSale['revision'] = SyncLogic.revisionOf(originalSale) + 1;
+    newSale['revisionDevice'] = LocalStore.instance.deviceId;
     final int idx = _findSaleIndexInHistory(originalSale);
     if (idx != -1) {
       currentList[idx] = newSale;
