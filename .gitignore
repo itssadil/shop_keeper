@@ -64,3 +64,6 @@ ios/Runner/GoogleService-Info.plist
 
 # Gradle build output
 android/build/
+
+# Built-in Firebase config passed with --dart-define-from-file (see docs/SETUP.md)
+firebase_config.json

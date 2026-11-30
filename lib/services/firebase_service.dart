@@ -5,6 +5,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shopkeeper/models/firebase_user_config.dart';
+import 'package:shopkeeper/services/builtin_firebase_config.dart';
 import 'package:shopkeeper/services/local_store.dart';
 
 /// Where the running Firebase app got its settings from.
@@ -114,11 +115,16 @@ class FirebaseService {
       }
     }
 
-    // Fall back to the app's built-in configuration.
+    // Fall back to the app's built-in configuration: the project compiled in
+    // with --dart-define-from-file, else the platform's native config files.
     try {
+      final FirebaseUserConfig? builtIn =
+          BuiltInFirebaseConfig.forCurrentPlatform();
       _app = Firebase.apps.any((a) => a.name == defaultFirebaseAppName)
           ? Firebase.app()
-          : await Firebase.initializeApp().timeout(_initTimeout);
+          : await Firebase.initializeApp(
+              options: builtIn?.toOptions(),
+            ).timeout(_initTimeout);
       return _publish(
         FirebaseStatus(
           source: FirebaseSource.builtIn,
