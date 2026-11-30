@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:shopkeeper/printing/printer_settings.dart';
 import 'package:shopkeeper/services/app_data.dart';
 import 'package:shopkeeper/services/app_flow.dart';
+import 'package:shopkeeper/services/error_reporter.dart';
 import 'package:shopkeeper/services/local_store.dart';
 import 'package:shopkeeper/services/store_profile.dart';
 import 'package:shopkeeper/utils/amounts.dart';
@@ -546,6 +547,80 @@ class _ProfileScreenState extends State<ProfileScreen> {
     if (mounted) setState(() {});
   }
 
+  Future<void> _showErrorLog() async {
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) {
+          final List<ErrorLogEntry> entries = ErrorReporter.instance.entries;
+          return AlertDialog(
+            title: const Text('Error log'),
+            content: SizedBox(
+              width: double.maxFinite,
+              child: entries.isEmpty
+                  ? const Text('No errors recorded on this device.')
+                  : ListView.separated(
+                      shrinkWrap: true,
+                      itemCount: entries.length,
+                      separatorBuilder: (_, _) => const Divider(height: 12),
+                      itemBuilder: (_, i) {
+                        final ErrorLogEntry e = entries[i];
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '${e.at.toLocal()}'.substring(0, 19) +
+                                  (e.fatal ? '  · crash' : ''),
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: context.pal.textMuted,
+                              ),
+                            ),
+                            SelectableText(
+                              e.message,
+                              style: const TextStyle(fontSize: 12),
+                            ),
+                          ],
+                        );
+                      },
+                    ),
+            ),
+            actions: [
+              if (entries.isNotEmpty)
+                TextButton(
+                  onPressed: () async {
+                    await ErrorReporter.instance.clear();
+                    setLocal(() {});
+                  },
+                  child: const Text('Clear'),
+                ),
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Close'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildErrorLogTile() {
+    final int count = ErrorReporter.instance.entries.length;
+    return _surfaceCard(
+      padding: EdgeInsets.zero,
+      child: ListTile(
+        leading: Icon(Icons.bug_report_outlined, color: _primary),
+        title: const Text('Error log'),
+        subtitle: Text(
+          count == 0 ? 'No errors recorded' : '$count recorded on this device',
+        ),
+        trailing: const Icon(Icons.chevron_right_rounded),
+        onTap: _showErrorLog,
+      ),
+    );
+  }
+
   Widget _buildTillTile() {
     final String name = LocalStore.instance.deviceName;
     return _surfaceCard(
@@ -833,6 +908,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
               _buildPrinterTile(),
               const SizedBox(height: 10),
               _buildTillTile(),
+              const SizedBox(height: 10),
+              _buildErrorLogTile(),
             ],
           ),
         ),

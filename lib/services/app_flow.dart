@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart' show FirebaseApp;
+import 'package:shopkeeper/services/app_hardening.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shopkeeper/printing/printer_settings.dart';
 import 'package:shopkeeper/services/app_data.dart';
@@ -40,6 +42,8 @@ class AppFlow {
     PrinterSettingsStore.load();
     CloudSync.instance.attach();
     await FirebaseService.instance.ensureInitialized();
+    final FirebaseApp? app = FirebaseService.instance.app;
+    if (app != null) await AppHardening.afterFirebaseStarted(app);
     _started = true;
   }
 

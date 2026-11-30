@@ -1,0 +1,222 @@
+# Shopkeeper – setup guide
+
+This covers everything outside the Dart code: Firebase, Android signing,
+building for each platform, and printers.
+
+---
+
+## 1. Get the code running
+
+```powershell
+flutter pub get
+flutter run --dart-define-from-file=firebase_config.json
+```
+
+`firebase_config.json` (project root) holds the app's built-in Firebase
+settings. It is **git-ignored**. A template is in
+`firebase_config.example.json`; the real values for this project are in the
+Firebase console (see §2) or in the existing file on the development PC.
+
+In Android Studio the `main.dart` run configuration already passes
+`--dart-define-from-file=firebase_config.json`.
+
+Without the file the app still runs: it works offline, and the owner can
+enter Firebase settings in **Profile → Firebase settings**.
+
+---
+
+## 2. Firebase project
+
+| | |
+|---|---|
+| Project | `shopkeeper-pos` |
+| Project ID | `shopkeeper-pos-8cf87` |
+| Console | https://console.firebase.google.com/project/shopkeeper-pos-8cf87 |
+| Firestore | `(default)`, **europe-west2 (London)**, production mode |
+| Auth | Google sign-in enabled |
+| Apps | Android `shop.shopkeeper.shopkeeper`, Web "Shopkeeper Web" |
+
+### `firebase_config.json` keys
+
+| Key | Where to find it |
+|---|---|
+| `FIREBASE_PROJECT_ID`, `FIREBASE_MESSAGING_SENDER_ID`, `FIREBASE_AUTH_DOMAIN`, `FIREBASE_STORAGE_BUCKET` | Project settings → General |
+| `FIREBASE_WEB_API_KEY`, `FIREBASE_WEB_APP_ID` | Project settings → Your apps → Shopkeeper Web → SDK config |
+| `FIREBASE_ANDROID_API_KEY` | Google Cloud console → APIs & Services → Credentials → "Android key (auto created by Firebase)" |
+| `FIREBASE_ANDROID_APP_ID` | Project settings → Your apps → Shopkeeper Android → App ID |
+| `GOOGLE_WEB_CLIENT_ID` | Authentication → Sign-in method → Google → Web SDK configuration → Web client ID |
+| `APP_CHECK_WEB_SITE_KEY` (optional) | reCAPTCHA v3 site key, see §5 |
+
+These values identify the project; they are not passwords. Access is
+protected by the Firestore rules (and App Check once enforced).
+
+### Firestore security rules
+
+The rules are in `firestore.rules` and are **already published**. To change
+them, edit the file and paste it into Firestore → Rules → Publish (or deploy
+with the Firebase CLI: `firebase deploy --only firestore:rules`).
+
+What they enforce:
+
+- each shop's data lives under `users/{uid}` and only that signed-in user can
+  read or write it;
+- `sales`, `saleRevisions` and `cashEntries` can be **created but never
+  changed or deleted** (append-only history);
+- everything else is denied.
+
+### Data layout (multi-device sync)
+
+```
+users/{uid}                    store profile
+users/{uid}/products/{id}      one per product; `stock` is an atomic counter
+users/{uid}/discounts/{id}     one per discount; `remainingUses` counter
+users/{uid}/sales/{saleId}     the sale as first synced (never updated)
+users/{uid}/saleRevisions/{id} each later version (refund, exchange, void)
+users/{uid}/cashEntries/{id}   cash book entries (never updated)
+users/{uid}/data/catalog       old single-document catalogue (migrated once)
+```
+
+Every document has `serverUpdatedAt`; devices download only documents newer
+than the last one they saw, then keep a live listener open.
+
+---
+
+## 3. Android
+
+### Signing keys — BACK THESE UP
+
+| File | What it is |
+|---|---|
+| `android/app/upload-keystore.jks` | Release (upload) key. Alias `upload`. |
+| `android/key.properties` | Passwords and path for the keystore. |
+
+Both are git-ignored. **Copy them to a safe place outside this PC** (password
+manager attachment, encrypted USB drive, private cloud folder). Without them
+you cannot publish updates to the same Google Play listing.
+
+`android/app/build.gradle.kts` signs release builds with this key when
+`android/key.properties` exists, and falls back to the debug key otherwise.
+
+### SHA fingerprints
+
+All four are registered on the Android app in Firebase (needed for Google
+Sign-In):
+
+| Key | SHA-1 | SHA-256 |
+|---|---|---|
+| Debug (this PC's `~/.android/debug.keystore`) | `90:6D:41:BC:49:72:41:B4:DE:4A:4D:39:01:7D:0E:E2:A1:0F:64:B8` | `40:F9:8C:9C:76:FE:92:36:B1:81:E3:8B:89:AF:FD:73:7C:AE:7E:85:AF:1F:22:08:33:EF:0A:5D:E9:4B:EE:87` |
+| Release (upload key) | `0F:2C:F8:6A:DC:2B:E9:DE:C2:C2:F6:8C:34:A7:D4:53:5A:68:4B:8E` | `2D:85:FA:51:9C:60:BA:8D:14:E5:18:8C:08:73:4A:0F:3D:77:9B:C7:9C:8C:99:3A:32:A7:CA:71:8D:CE:E5:32` |
+
+To print them again:
+
+```powershell
+cd android; .\gradlew signingReport
+```
+
+**Other PCs** have a different debug key: add that PC's debug SHA-1 and
+SHA-256 in Firebase → Project settings → Shopkeeper Android → Add fingerprint.
+
+**Google Play:** after the first upload, copy the *App signing key*
+SHA-1/SHA-256 from Play Console → Setup → App signing and add them in
+Firebase too, otherwise Google Sign-In fails for store installs.
+
+### Building
+
+```powershell
+flutter build apk --release --dart-define-from-file=firebase_config.json
+flutter build appbundle --release --dart-define-from-file=firebase_config.json
+```
+
+**Gradle "Unable to establish loopback connection"**: on this PC Gradle's
+Java process can't open its local socket because the user folder path has a
+space. Run the build with:
+
+```powershell
+$env:JAVA_TOOL_OPTIONS = "-Djdk.net.unixdomain.tmpdir=C:/Temp/jdk-uds"; flutter build apk --debug --dart-define-from-file=firebase_config.json
+```
+
+(create `C:\Temp\jdk-uds` first). To make it permanent, set
+`JAVA_TOOL_OPTIONS` as a user environment variable in Windows settings.
+
+---
+
+## 4. Windows desktop
+
+1. Install **Visual Studio 2022 (or newer) Community** with the workload
+   **Desktop development with C++** (the Visual Studio *Installer* alone is
+   not enough).
+2. Check: `flutter doctor` should show a green tick for Visual Studio.
+3. Build:
+
+```powershell
+flutter build windows --release --dart-define-from-file=firebase_config.json
+```
+
+The first build downloads the Firebase C++ SDK and SQLite, so it takes a
+while. Google Sign-In is not available on Windows, so the desktop app runs in
+offline mode (data stays on that PC; no cloud sync).
+
+---
+
+## 5. App Check and crash reporting
+
+**App Check** is switched on in the app but **not enforced** in the console
+yet. To finish setting it up:
+
+1. Firebase console → App Check → Apps:
+   - Android: register with **Play Integrity** (needs the app on Google Play,
+     at least in internal testing, and the SHA-256 of the app signing key).
+   - Web: create a reCAPTCHA v3 key at https://www.google.com/recaptcha/admin,
+     register it for Shopkeeper Web, and put the *site key* in
+     `firebase_config.json` as `APP_CHECK_WEB_SITE_KEY`.
+2. Debug builds use the **debug provider**: the first run prints a debug
+   token in the log (`Enter this debug secret into the allow list…`). Add it
+   under App Check → Apps → ⋮ → Manage debug tokens.
+3. Watch App Check → APIs → Cloud Firestore metrics for a few days. When
+   nearly all requests are verified, click **Enforce**.
+
+**Crash reporting**: on Android, errors and crashes go to Firebase
+Crashlytics (Crashlytics dashboard). On every platform the last 50 errors are
+also kept on the device: Profile → Error log.
+
+---
+
+## 6. Printing receipts
+
+Profile → **Receipt printer**:
+
+| Mode | Use for | Notes |
+|---|---|---|
+| System printer / PDF | Any installed printer, USB receipt printers on Windows (install the printer's Windows driver), Save as PDF | Opens the print dialog |
+| Bluetooth thermal | ESC/POS Bluetooth printers on Android | Pair the printer in Android Bluetooth settings first; allow "Nearby devices" |
+| Network thermal | ESC/POS printers with an IP address | Port 9100; not available in the web app |
+
+Choose 58 mm or 80 mm paper, optionally **Print automatically after a sale**,
+and use **Test print** to check. The end-of-day (Z) report prints the same way
+from the Cash tab.
+
+---
+
+## 7. Where data is stored on the device
+
+| Platform | Storage |
+|---|---|
+| Android | SQLite database `shopkeeper.db` in the app's private folder |
+| Windows | SQLite `shopkeeper.db` in the app support folder under `%APPDATA%` |
+| Web | Browser storage, one entry per record (about 5 MB limit per site) |
+
+Each product, discount, sale and cash book entry is one row; a save writes
+only the rows that changed. Settings, the open cart, the printer choice and
+the sync bookkeeping stay in SharedPreferences. Data from versions that used a
+single JSON blob is moved into the database automatically on first launch.
+
+## 8. Tests
+
+```powershell
+flutter analyze
+flutter test
+```
+
+Sync tests run the real sync code against an in-memory Firestore
+(`fake_cloud_firestore`); database tests use SQLite through
+`sqflite_common_ffi`.
