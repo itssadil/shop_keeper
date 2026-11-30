@@ -61,3 +61,6 @@ android/key.properties
 android/app/google-services.json
 ios/Runner/GoogleService-Info.plist
 .firebase/
+
+# Gradle build output
+android/build/
