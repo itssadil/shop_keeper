@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:shopkeeper/printing/printer_settings.dart';
+import 'package:shopkeeper/printing/receipt_printer.dart';
 import 'package:shopkeeper/utils/amounts.dart';
 import 'package:shopkeeper/utils/barcode_actions.dart';
 import 'package:shopkeeper/utils/custom_texts.dart';
@@ -233,6 +235,22 @@ class _HomeScreenState extends State<HomeScreen> {
     });
     AppData.instance.saveSoon();
 
+    // Print straight away when the till is set up to do so.
+    if (PrinterSettingsStore.current.autoPrint) {
+      final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
+      ReceiptPrinter.instance
+          .printSale(
+            saleRecord,
+            amountTendered: amountTendered,
+            fallbackPaymentMethod: paymentMethod,
+          )
+          .then((result) {
+            if (!result.success) {
+              messenger.showSnackBar(SnackBar(content: Text(result.message)));
+            }
+          });
+    }
+
     showDialog(
       context: context,
       builder: (dialogCtx) => AlertDialog(
@@ -245,9 +263,6 @@ class _HomeScreenState extends State<HomeScreen> {
               buttonLabel: 'Print Receipt',
               amountTendered: amountTendered,
               paymentMethod: paymentMethod,
-              onPrint: (sale) async {
-                // Add web printing logic here (e.g. browser print / PDF)
-              },
             ),
           ),
         ),

@@ -1,0 +1,181 @@
+import 'package:flutter/foundation.dart';
+import 'package:print_bluetooth_thermal/print_bluetooth_thermal.dart';
+import 'package:printing/printing.dart';
+import 'package:shopkeeper/printing/escpos_receipt.dart';
+import 'package:shopkeeper/printing/network_printer.dart';
+import 'package:shopkeeper/printing/pdf_receipt.dart';
+import 'package:shopkeeper/printing/printer_settings.dart';
+import 'package:shopkeeper/printing/receipt_data.dart';
+
+/// Outcome of a print attempt, with a message for a snackbar.
+class PrintResult {
+  const PrintResult.ok(this.message) : success = true;
+  const PrintResult.failed(this.message) : success = false;
+
+  final bool success;
+  final String message;
+}
+
+/// Prints receipts with whatever printer this device is set up for.
+class ReceiptPrinter {
+  ReceiptPrinter._();
+  static final ReceiptPrinter instance = ReceiptPrinter._();
+
+  /// Bluetooth printing is only implemented by the plugin on Android/iOS.
+  bool get bluetoothSupported =>
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS);
+
+  bool get networkSupported => networkPrintingSupported;
+
+  /// Prints [sale]. Never throws; failures come back as [PrintResult].
+  Future<PrintResult> printSale(
+    Map sale, {
+    PrinterSettings? settings,
+    double? amountTendered,
+    String fallbackPaymentMethod = 'Cash',
+  }) async {
+    final PrinterSettings s = settings ?? PrinterSettingsStore.current;
+    final ReceiptData data = ReceiptData.fromSale(
+      sale,
+      amountTendered: amountTendered,
+      fallbackPaymentMethod: fallbackPaymentMethod,
+    );
+    final String name = sale['receiptNumber']?.toString() ?? 'receipt';
+    try {
+      switch (s.mode) {
+        case PrinterMode.system:
+          return await _printSystem(data, s, name);
+        case PrinterMode.bluetooth:
+          return await _printBluetooth(buildEscPosReceipt(data, s.paper), s);
+        case PrinterMode.network:
+          return await _printNetwork(buildEscPosReceipt(data, s.paper), s);
+      }
+    } catch (e) {
+      return PrintResult.failed('Printing failed: $e');
+    }
+  }
+
+  /// Prints a short test page to check the connection.
+  Future<PrintResult> printTest(PrinterSettings s) async {
+    final ReceiptData sample = ReceiptData.fromSale({
+      'receiptNumber': 'TEST',
+      'completedAt': DateTime.now(),
+      'items': [
+        {'name': 'Test item', 'price': 1.0, 'quantity': 1},
+      ],
+      'subtotal': 1.0,
+      'tax': 0.0,
+      'grandTotal': 1.0,
+      'amountTendered': 1.0,
+      'receiptBarcode': '123456789012',
+    });
+    try {
+      switch (s.mode) {
+        case PrinterMode.system:
+          return await _printSystem(sample, s, 'Printer test');
+        case PrinterMode.bluetooth:
+          return await _printBluetooth(buildEscPosReceipt(sample, s.paper), s);
+        case PrinterMode.network:
+          return await _printNetwork(buildEscPosReceipt(sample, s.paper), s);
+      }
+    } catch (e) {
+      return PrintResult.failed('Test print failed: $e');
+    }
+  }
+
+  /// Opens the system print dialog with a PDF preview.
+  Future<PrintResult> _printSystem(
+    ReceiptData data,
+    PrinterSettings s,
+    String jobName,
+  ) async {
+    final Uint8List pdf = await buildPdfReceipt(data, paper: s.paper);
+    final bool printed = await Printing.layoutPdf(
+      name: jobName,
+      onLayout: (_) async => pdf,
+    );
+    return printed
+        ? const PrintResult.ok('Receipt sent to the printer.')
+        : const PrintResult.failed('Printing was cancelled.');
+  }
+
+  /// Lets the user save or share the receipt as a PDF file.
+  Future<void> shareSalePdf(Map sale) async {
+    final PrinterSettings s = PrinterSettingsStore.current;
+    final Uint8List pdf = await buildPdfReceipt(
+      ReceiptData.fromSale(sale),
+      paper: s.paper,
+    );
+    await Printing.sharePdf(
+      bytes: pdf,
+      filename: 'receipt-${sale['receiptNumber'] ?? 'sale'}.pdf',
+    );
+  }
+
+  Future<PrintResult> _printBluetooth(
+    Uint8List bytes,
+    PrinterSettings s,
+  ) async {
+    if (!bluetoothSupported) {
+      return const PrintResult.failed(
+        'Bluetooth printers work in the Android app only.',
+      );
+    }
+    if (s.bluetoothAddress.isEmpty) {
+      return const PrintResult.failed(
+        'Choose a Bluetooth printer in Printer settings first.',
+      );
+    }
+    if (!await PrintBluetoothThermal.isPermissionBluetoothGranted) {
+      return const PrintResult.failed(
+        'Allow "Nearby devices" (Bluetooth) permission for Shopkeeper.',
+      );
+    }
+    if (!await PrintBluetoothThermal.bluetoothEnabled) {
+      return const PrintResult.failed('Turn Bluetooth on and try again.');
+    }
+    if (!await PrintBluetoothThermal.connectionStatus) {
+      final bool connected = await PrintBluetoothThermal.connect(
+        macPrinterAddress: s.bluetoothAddress,
+      );
+      if (!connected) {
+        return PrintResult.failed(
+          'Could not connect to ${s.bluetoothName.isEmpty ? 'the printer' : s.bluetoothName}. '
+          'Check it is on and paired.',
+        );
+      }
+    }
+    for (int i = 0; i < s.copies; i++) {
+      final bool ok = await PrintBluetoothThermal.writeBytes(bytes);
+      if (!ok) {
+        return const PrintResult.failed('The printer did not accept the data.');
+      }
+    }
+    return const PrintResult.ok('Receipt printed.');
+  }
+
+  Future<PrintResult> _printNetwork(Uint8List bytes, PrinterSettings s) async {
+    if (!networkSupported) {
+      return const PrintResult.failed(
+        'Network printers can\'t be reached from a web browser.',
+      );
+    }
+    if (s.host.trim().isEmpty) {
+      return const PrintResult.failed(
+        'Enter the printer\'s IP address in Printer settings first.',
+      );
+    }
+    for (int i = 0; i < s.copies; i++) {
+      await sendToNetworkPrinter(s.host.trim(), s.port, bytes);
+    }
+    return const PrintResult.ok('Receipt printed.');
+  }
+
+  /// Paired Bluetooth printers (Android).
+  Future<List<BluetoothInfo>> pairedPrinters() async {
+    if (!bluetoothSupported) return const [];
+    return PrintBluetoothThermal.pairedBluetooths;
+  }
+}

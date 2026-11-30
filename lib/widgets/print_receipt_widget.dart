@@ -1,5 +1,6 @@
 import 'package:barcode_widget/barcode_widget.dart';
 import 'package:flutter/material.dart';
+import 'package:shopkeeper/printing/receipt_printer.dart';
 import 'package:shopkeeper/theme/app_theme.dart';
 import 'package:shopkeeper/utils/amounts.dart';
 import 'package:shopkeeper/utils/currencies.dart';
@@ -98,21 +99,36 @@ class PrintReceiptWidget extends StatelessWidget {
     return helperUnit > 0 ? helperUnit : sellingPrice;
   }
 
+  /// Prints with the printer chosen in Printer settings (system dialog,
+  /// Bluetooth or network thermal printer), unless a custom [onPrint] is set.
   Future<void> _triggerPrint(BuildContext context) async {
+    final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
+    String message;
     if (onPrint != null) {
       await onPrint!(sale);
+      message = 'Receipt sent to the printer.';
     } else {
-      debugPrint('Printing receipt barcode: ${sale['receiptBarcode']}');
+      final PrintResult result = await ReceiptPrinter.instance.printSale(
+        sale,
+        amountTendered: amountTendered,
+        fallbackPaymentMethod: paymentMethod,
+      );
+      message = result.message;
     }
-
-    if (!context.mounted) return;
-    final String barcodeNumber = sale['receiptBarcode']?.toString() ?? '';
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('Receipt sent to printer ($barcodeNumber)'),
-        duration: const Duration(seconds: 2),
-      ),
+    messenger.showSnackBar(
+      SnackBar(content: Text(message), duration: const Duration(seconds: 3)),
     );
+  }
+
+  Future<void> _sharePdf(BuildContext context) async {
+    final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
+    try {
+      await ReceiptPrinter.instance.shareSalePdf(sale);
+    } catch (e) {
+      messenger.showSnackBar(
+        SnackBar(content: Text('Could not create the PDF: $e')),
+      );
+    }
   }
 
   Widget _thermalRule({double vertical = 6, bool solid = false}) {
@@ -1039,6 +1055,11 @@ class PrintReceiptWidget extends StatelessWidget {
                   onPressed: () => _triggerPrint(context),
                   icon: Icon(buttonIcon, size: 18),
                   label: Text(buttonLabel),
+                ),
+                TextButton.icon(
+                  onPressed: () => _sharePdf(context),
+                  icon: const Icon(Icons.picture_as_pdf_outlined, size: 18),
+                  label: const Text('Save / share PDF'),
                 ),
               ],
             ),

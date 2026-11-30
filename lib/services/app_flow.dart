@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
+import 'package:shopkeeper/printing/printer_settings.dart';
 import 'package:shopkeeper/services/app_data.dart';
 import 'package:shopkeeper/services/auth_service.dart';
 import 'package:shopkeeper/services/cloud_sync.dart';
@@ -17,6 +18,7 @@ class AppRoutes {
   static const String setup = '/register';
   static const String home = '/home';
   static const String firebaseSettings = '/firebase-settings';
+  static const String printerSettings = '/printer-settings';
 }
 
 /// Decides where the app should go and runs the sign-in / sign-out steps,
@@ -35,6 +37,7 @@ class AppFlow {
   Future<void> start() async {
     if (_started) return;
     await AppData.instance.init();
+    PrinterSettingsStore.load();
     CloudSync.instance.attach();
     await FirebaseService.instance.ensureInitialized();
     _started = true;

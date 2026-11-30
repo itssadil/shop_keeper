@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:shopkeeper/screens/firebase_settings_screen.dart';
 import 'package:shopkeeper/screens/login_screen.dart';
+import 'package:shopkeeper/screens/printer_settings_screen.dart';
 import 'package:shopkeeper/screens/splash_screen.dart';
 import 'package:shopkeeper/screens/store_profile_setup_screen.dart';
 import 'package:shopkeeper/services/app_flow.dart';
@@ -39,6 +40,8 @@ class App extends StatelessWidget {
             AppRoutes.setup: (context) => const StoreProfileSetupScreen(),
             AppRoutes.firebaseSettings: (context) =>
                 const FirebaseSettingsScreen(),
+            AppRoutes.printerSettings: (context) =>
+                const PrinterSettingsScreen(),
           },
         );
       },

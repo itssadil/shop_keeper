@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:shopkeeper/printing/printer_settings.dart';
 import 'package:shopkeeper/services/app_data.dart';
+import 'package:shopkeeper/services/app_flow.dart';
 import 'package:shopkeeper/services/store_profile.dart';
 import 'package:shopkeeper/utils/amounts.dart';
 import 'package:shopkeeper/widgets/account_sync_card.dart';
@@ -501,6 +503,29 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
+  Widget _buildPrinterTile() {
+    return _surfaceCard(
+      padding: EdgeInsets.zero,
+      child: ValueListenableBuilder<PrinterSettings>(
+        valueListenable: PrinterSettingsStore.notifier,
+        builder: (context, settings, _) => ListTile(
+          leading: Icon(Icons.print_rounded, color: _primary),
+          title: const Text('Receipt printer'),
+          subtitle: Text(
+            settings.autoPrint
+                ? '${settings.description} · auto-print on'
+                : settings.description,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+          trailing: const Icon(Icons.chevron_right_rounded),
+          onTap: () =>
+              Navigator.of(context).pushNamed(AppRoutes.printerSettings),
+        ),
+      ),
+    );
+  }
+
   Widget _buildStoreSettings() {
     final String activeCurrency = Currencies.selectedSymbol;
     final String taxLabel = _formatTaxRate(Amounts.defaultTax);
@@ -747,6 +772,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
               _sectionTitle('Store settings'),
               const SizedBox(height: 10),
               _buildStoreSettings(),
+              const SizedBox(height: 10),
+              _buildPrinterTile(),
             ],
           ),
         ),

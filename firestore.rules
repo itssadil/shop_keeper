@@ -1,0 +1,49 @@
+rules_version = '2';
+
+// Shopkeeper: every shop's data lives under users/{uid}, and only the
+// signed-in owner can read or write it.
+//
+// Sales history is append-only: a sale and each later change to it (refund,
+// replacement, void) are separate documents that can be created but never
+// edited or deleted, so no device can overwrite another device's sales.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isOwner(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+
+    match /users/{uid} {
+      // Store profile document.
+      allow read, write: if isOwner(uid);
+
+      // Append-only sales and sale revisions.
+      match /sales/{saleId} {
+        allow read, create: if isOwner(uid);
+        allow update, delete: if false;
+      }
+      match /saleRevisions/{revisionId} {
+        allow read, create: if isOwner(uid);
+        allow update, delete: if false;
+      }
+
+      // Append-only cash book entries (cash in/out, expenses, shift events).
+      match /cashEntries/{entryId} {
+        allow read, create: if isOwner(uid);
+        allow update, delete: if false;
+      }
+
+      // Everything else the app keeps (products with atomic stock counts,
+      // discounts, devices, shifts, legacy catalogue).
+      match /{collection}/{docId} {
+        allow read, write: if isOwner(uid)
+          && !(collection in ['sales', 'saleRevisions', 'cashEntries']);
+      }
+    }
+
+    // Deny everything else.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
