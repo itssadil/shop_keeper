@@ -369,6 +369,63 @@ class ProductPricingHelper {
     return copy;
   }
 
+  /// Cart-wide discounts that stop qualifying after a partial return.
+  ///
+  /// A cart discount with a minimum spend (e.g. "£20 off over £50") was
+  /// earned by the whole basket. When the items the customer keeps no longer
+  /// reach that minimum, the discount no longer applies to them, so its share
+  /// on the kept items (plus the tax on it) is taken back out of the refund.
+  ///
+  /// [allLines] are the sale's lines before the return (including discount
+  /// rows); [keptLines] the product lines the customer keeps. Returns one
+  /// entry per lost discount: `name`, `minSpend`, `clawback`.
+  static List<Map<String, dynamic>> lostCartDiscounts({
+    required List allLines,
+    required List keptLines,
+    required double taxRate,
+  }) {
+    double gross(List lines) => lines
+        .where((l) => l is Map && !isDiscountRow(l))
+        .fold(0.0, (s, l) => s + toDouble(l['price']) * safeQuantity(l));
+    double net(List lines) => lines
+        .where((l) => l is Map && !isDiscountRow(l))
+        .fold(0.0, (s, l) => s + unitFinalPrice(l) * safeQuantity(l));
+
+    final double originalGross = gross(allLines);
+    final double originalNet = net(allLines);
+    final double keptGross = gross(keptLines);
+    final double keptNet = net(keptLines);
+    if (originalNet <= 0 || keptNet <= 0) return const [];
+
+    final List<Map<String, dynamic>> lost = [];
+    double runningBase = originalNet;
+    for (final raw in allLines) {
+      if (raw is! Map || !isDiscountRow(raw) || raw['isSelected'] == false) {
+        continue;
+      }
+      final double minSpend = minSpendFor(raw);
+      // Discounts that didn't apply at checkout can't be lost now.
+      if (!meetsMinSpend(raw, originalGross)) continue;
+
+      final double value = toDouble(raw['discountValue'] ?? raw['discount']);
+      if (value <= 0) continue;
+      final double amount = (isPercentageType(raw['discountType']?.toString())
+              ? percentageToAmount(runningBase, value)
+              : value)
+          .clamp(0.0, runningBase);
+      runningBase -= amount;
+
+      if (minSpend <= 0 || meetsMinSpend(raw, keptGross)) continue;
+      final double share = amount * (keptNet / originalNet);
+      lost.add({
+        'name': raw['name']?.toString() ?? 'Discount',
+        'minSpend': minSpend,
+        'clawback': roundMoney(share * (1 + taxRate)),
+      });
+    }
+    return lost;
+  }
+
   /// Sale totals rebuilt from stamped lines, so they always match the paid
   /// amounts used for refunds: subtotal (list prices), discounts, tax, total.
   static Map<String, double> totalsFromPaidLines(List items) {

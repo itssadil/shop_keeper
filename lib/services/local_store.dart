@@ -77,6 +77,18 @@ class LocalStore {
   Future<void> writeShopDataEncoded(String ns, String encoded) =>
       writeRawString(_dataKey(ns), encoded);
 
+  static String _cartKey(String ns) => 'shop.$ns.cart.v1';
+
+  /// The unfinished sale on this device (never synced: a cart belongs to
+  /// one till).
+  Map<String, dynamic>? readCart(String ns) {
+    final dynamic data = readJson(_cartKey(ns));
+    return data is Map<String, dynamic> ? data : null;
+  }
+
+  Future<void> writeCart(String ns, Map<String, dynamic> cart) =>
+      writeJson(_cartKey(ns), cart);
+
   Map<String, dynamic>? readStoreProfile(String ns) {
     final dynamic data = readJson(_profileKey(ns));
     return data is Map<String, dynamic> ? data : null;

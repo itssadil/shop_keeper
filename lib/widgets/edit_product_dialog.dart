@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:shopkeeper/services/app_data.dart';
 import 'package:shopkeeper/utils/currencies.dart';
 import 'package:shopkeeper/utils/custom_texts.dart';
 import 'package:shopkeeper/utils/lists.dart';
@@ -592,12 +593,15 @@ class _EditProductDialogState extends State<EditProductDialog> {
       actions: [
         if (product['name'] != 'Additional Discount')
           TextButton(
-            onPressed: () {
+            onPressed: () async {
+              if (!await _confirmDelete()) return;
+              if (!mounted) return;
               if (widget.index >= 0 && widget.index < widget.products.length) {
                 widget.products.removeAt(widget.index);
               }
               widget.onStateChanged();
-              Navigator.pop(context);
+              AppData.instance.saveSoon();
+              if (mounted) Navigator.pop(this.context);
             },
             child: Text('Delete', style: TextStyle(color: p.danger)),
           ),
@@ -608,6 +612,42 @@ class _EditProductDialogState extends State<EditProductDialog> {
         ElevatedButton(onPressed: _saveProduct, child: const Text('Save')),
       ],
     );
+  }
+
+  /// Asks before deleting. Removing a line from the cart is easy to redo,
+  /// deleting a product or discount from the catalogue is not.
+  Future<bool> _confirmDelete() async {
+    final bool isDiscount = ProductPricingHelper.isDiscountRow(product);
+    final String name = product['name']?.toString() ?? 'this item';
+    final String title = widget.isForCart
+        ? 'Remove from cart?'
+        : (isDiscount ? 'Delete discount?' : 'Delete product?');
+    final String body = widget.isForCart
+        ? '"$name" will be removed from the current sale.'
+        : '"$name" will be deleted from your ${isDiscount ? 'discounts' : 'products'}. '
+              'Past sales keep their records. This can\'t be undone.';
+    final bool? ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(title),
+        content: Text(body),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: context.pal.danger,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(widget.isForCart ? 'Remove' : 'Delete'),
+          ),
+        ],
+      ),
+    );
+    return ok == true;
   }
 
   @override

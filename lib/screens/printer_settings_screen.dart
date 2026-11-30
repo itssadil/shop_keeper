@@ -137,7 +137,7 @@ class _PrinterSettingsScreenState extends State<PrinterSettingsScreen> {
             child: ListView(
               padding: const EdgeInsets.all(16),
               children: [
-                SurfaceCard(
+                _TileCard(
                   padding: const EdgeInsets.all(12),
                   child: RadioGroup<PrinterMode>(
                     groupValue: _settings.mode,
@@ -178,7 +178,7 @@ class _PrinterSettingsScreenState extends State<PrinterSettingsScreen> {
                 ),
                 const SizedBox(height: 12),
                 if (_settings.mode == PrinterMode.bluetooth)
-                  SurfaceCard(
+                  _TileCard(
                     padding: const EdgeInsets.all(12),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -242,7 +242,7 @@ class _PrinterSettingsScreenState extends State<PrinterSettingsScreen> {
                     ),
                   ),
                 if (_settings.mode == PrinterMode.network)
-                  SurfaceCard(
+                  _TileCard(
                     padding: const EdgeInsets.all(12),
                     child: Row(
                       children: [
@@ -275,7 +275,7 @@ class _PrinterSettingsScreenState extends State<PrinterSettingsScreen> {
                   ),
                 if (_settings.mode != PrinterMode.system)
                   const SizedBox(height: 12),
-                SurfaceCard(
+                _TileCard(
                   padding: const EdgeInsets.all(12),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -384,6 +384,23 @@ class _PrinterSettingsScreenState extends State<PrinterSettingsScreen> {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// A [SurfaceCard] whose list tiles show their tap ripples (ListTile paints
+/// on the nearest Material, which the card's background would otherwise hide).
+class _TileCard extends StatelessWidget {
+  const _TileCard({required this.child, this.padding});
+
+  final Widget child;
+  final EdgeInsetsGeometry? padding;
+
+  @override
+  Widget build(BuildContext context) {
+    return SurfaceCard(
+      padding: padding ?? const EdgeInsets.all(12),
+      child: Material(type: MaterialType.transparency, child: child),
     );
   }
 }

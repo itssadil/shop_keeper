@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:shopkeeper/printing/printer_settings.dart';
 import 'package:shopkeeper/printing/receipt_printer.dart';
+import 'package:shopkeeper/services/store_profile.dart';
 import 'package:shopkeeper/utils/amounts.dart';
 import 'package:shopkeeper/utils/barcode_actions.dart';
 import 'package:shopkeeper/utils/custom_texts.dart';
@@ -60,7 +61,52 @@ class _HomeScreenState extends State<HomeScreen> {
         .length;
   }
 
+  /// Adds the store's "Default discount %" to a new cart, once. It appears as
+  /// the cart's Additional Discount, so the cashier can change or clear it;
+  /// a cleared default stays cleared until the cart is emptied.
+  void _applyDefaultDiscountIfNeeded() {
+    final bool hasProducts = Cart.cart.any(
+      (i) => i is Map && i['isSelected'] == true && !_isDiscountRow(i),
+    );
+    if (!hasProducts) {
+      Cart.defaultDiscountApplied = false;
+      return;
+    }
+    if (Cart.defaultDiscountApplied) return;
+    Cart.defaultDiscountApplied = true;
+
+    final double percent = StoreProfileState.current.defaultDiscountPercent;
+    if (percent <= 0) return;
+    final bool hasAdditional = Cart.cart.any(
+      (i) =>
+          i is Map &&
+          (i['barcode']?.toString() ?? '') ==
+              Discounts.additionalDiscountBarcode,
+    );
+    if (hasAdditional) return;
+
+    final dynamic template = Discounts.discounts.cast<dynamic>().firstWhere(
+      (d) => d is Map && d['barcode'] == Discounts.additionalDiscountBarcode,
+      orElse: () => null,
+    );
+    Cart.cart.add({
+      if (template is Map) ...Map<String, dynamic>.from(template),
+      'type': 'discount',
+      'name': 'Additional Discount',
+      'barcode': Discounts.additionalDiscountBarcode,
+      'discountType': 'percentages',
+      'discountValue': percent.clamp(0.0, 100.0),
+      'minSpend': 0.0,
+      'quantity': 1,
+      'isSelected': true,
+      'isDefaultDiscount': true,
+    });
+  }
+
   void _recomputeCartTotals() {
+    _applyDefaultDiscountIfNeeded();
+    // Keep an unfinished sale if the app is closed or restarts.
+    AppData.instance.saveCartSoon();
     final totals = ProductPricingHelper.computeCartTotals(Cart.cart);
     _subtotal = totals['subtotal'] ?? 0.0;
     _discounts = totals['discounts'] ?? 0.0;
@@ -227,6 +273,7 @@ class _HomeScreenState extends State<HomeScreen> {
       _resetItems(Products.products);
       _resetItems(Discounts.discounts);
       Cart.cart.clear();
+      Cart.defaultDiscountApplied = false;
       _subtotal = 0.0;
       _discounts = 0.0;
       _tax = 0.0;
@@ -234,6 +281,7 @@ class _HomeScreenState extends State<HomeScreen> {
       _activeCart = 0;
     });
     AppData.instance.saveSoon();
+    AppData.instance.saveCartSoon();
 
     // Print straight away when the till is set up to do so.
     if (PrinterSettingsStore.current.autoPrint) {

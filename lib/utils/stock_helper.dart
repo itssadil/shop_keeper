@@ -107,17 +107,60 @@ class StockHelper {
     });
   }
 
-  /// Moves that put every product line in [items] back on the shelf.
-  static List<StockMove> restoreMoves(List items) => [
+  /// Moves that put every product line in [items] back on the shelf,
+  /// including the free items each line earned ("buy X get Y free").
+  static List<StockMove> restoreMoves(List items, {bool includeFree = true}) => [
     for (final raw in items)
-      if (raw is Map && !ProductPricingHelper.isDiscountRow(raw))
+      if (raw is Map && !ProductPricingHelper.isDiscountRow(raw)) ...[
         StockMove(raw, ProductPricingHelper.safeQuantity(raw)),
+        if (includeFree) ...freeItemMoves(raw, ProductPricingHelper.safeQuantity(raw), 1),
+      ],
   ];
 
-  /// Moves that take every product line in [items] off the shelf.
-  static List<StockMove> deductMoves(List items) => [
+  /// Moves that take every product line in [items] off the shelf,
+  /// including the free items each line gives away.
+  static List<StockMove> deductMoves(List items, {bool includeFree = true}) => [
     for (final raw in items)
-      if (raw is Map && !ProductPricingHelper.isDiscountRow(raw))
+      if (raw is Map && !ProductPricingHelper.isDiscountRow(raw)) ...[
         StockMove(raw, -ProductPricingHelper.safeQuantity(raw)),
+        if (includeFree)
+          ...freeItemMoves(raw, ProductPricingHelper.safeQuantity(raw), -1),
+      ],
   ];
+
+  static bool _isFreeType(Map item) {
+    final String t = (item['discountType']?.toString() ?? '')
+        .toLowerCase()
+        .trim();
+    return t == 'free item' || t == 'free';
+  }
+
+  /// How many free units [line] gives when [quantity] units are bought:
+  /// one free set per `freeCount` bought, `freeProductQty` units per set.
+  static int freeUnits(Map line, int quantity) {
+    if (!_isFreeType(line)) return 0;
+    final int every = ProductPricingHelper.toInt(line['freeCount']);
+    final String freeName = line['freeProductName']?.toString().trim() ?? '';
+    if (every <= 0 || freeName.isEmpty || quantity <= 0) return 0;
+    final int perSet = ProductPricingHelper.toInt(line['freeProductQty'], 1);
+    return (quantity ~/ every) * (perSet < 1 ? 1 : perSet);
+  }
+
+  /// Stock move for the free product of [line]: [sign] −1 when it leaves the
+  /// shelf, +1 when it comes back. Empty when the line has no free offer.
+  static List<StockMove> freeItemMoves(Map line, int quantity, int sign) {
+    final int units = freeUnits(line, quantity);
+    if (units <= 0) return const [];
+    final String freeName = line['freeProductName'].toString().trim();
+    return [StockMove({'name': freeName}, sign * units)];
+  }
+
+  /// Free units to put back when a line goes from [before] to [after] units
+  /// (partial refund or replacement): the difference in free items earned.
+  static List<StockMove> freeItemDelta(Map line, int before, int after) {
+    final int diff = freeUnits(line, before) - freeUnits(line, after);
+    if (diff == 0) return const [];
+    final String freeName = line['freeProductName'].toString().trim();
+    return [StockMove({'name': freeName}, diff)];
+  }
 }

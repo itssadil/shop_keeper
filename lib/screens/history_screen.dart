@@ -385,8 +385,61 @@ class _HistoryScreenState extends State<HistoryScreen> {
     Map<String, dynamic> updatedSale,
     List<StockMove> stockMoves,
   ) {
+    _recordPolicyOverride(originalSale, updatedSale);
     StockHelper.apply(stockMoves);
     _replaceHistoryEntry(originalSale, updatedSale);
+  }
+
+  /// Raises the paid amounts of the kept product lines so they include
+  /// [extra] (a cart discount they no longer qualify for), keeping the
+  /// sale's totals equal to what the customer has now paid for them.
+  void _repriceKeptLines(List keptLines, double extra) {
+    double keptPaid = 0.0;
+    for (final line in keptLines) {
+      if (line is! Map || ProductPricingHelper.isDiscountRow(line)) continue;
+      keptPaid += _paidUnit(line) * ProductPricingHelper.safeQuantity(line);
+    }
+    if (keptPaid <= 0) return;
+    final double factor = (keptPaid + extra) / keptPaid;
+    for (final line in keptLines) {
+      if (line is! Map || ProductPricingHelper.isDiscountRow(line)) continue;
+      line[ProductPricingHelper.paidUnitPriceKey] = _paidUnit(line) * factor;
+      line[ProductPricingHelper.paidUnitTaxKey] =
+          ProductPricingHelper.paidUnitTax(line) * factor;
+    }
+  }
+
+  /// Set when the cashier chose "Continue anyway" for a sale outside the
+  /// return period; written onto that sale when the refund/replacement is
+  /// saved, so there's a record of every exception.
+  Map<String, dynamic>? _pendingPolicyOverride;
+
+  static String _saleKey(Map sale) =>
+      (sale['receiptBarcode'] ?? sale['id'] ?? sale['receiptNumber'] ?? '')
+          .toString();
+
+  void _recordPolicyOverride(Map originalSale, Map<String, dynamic> updated) {
+    final Map<String, dynamic>? pending = _pendingPolicyOverride;
+    if (pending == null || pending['saleKey'] != _saleKey(originalSale)) {
+      return;
+    }
+    _pendingPolicyOverride = null;
+    final List overrides = List.from(
+      (originalSale['returnPolicyOverrides'] as List?) ?? const [],
+    );
+    overrides.add({
+      'at': DateTime.now().toIso8601String(),
+      'lastReturnDay': pending['lastReturnDay'],
+      'returnDays': pending['returnDays'],
+      'action': updated['status'],
+    });
+    updated['returnPolicyOverrides'] = overrides;
+    final String note =
+        ' — outside the ${pending['returnDays']}-day return period (exception)';
+    final String proof = updated['replacementProof']?.toString() ?? '';
+    if (proof.isNotEmpty && !proof.endsWith('(exception)')) {
+      updated['replacementProof'] = '$proof$note';
+    }
   }
 
   String _generateReplacementReceiptNumber(
@@ -451,6 +504,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
     final List returnedItemsList = [];
     final List remainingItemsList = [];
     final List<String> returnedSummaryParts = [];
+    final List<StockMove> freeItemReturns = [];
     double refundedSubtotal = 0.0;
     int totalReturnedUnits = 0;
     int totalBoughtUnits = 0;
@@ -471,6 +525,10 @@ class _HistoryScreenState extends State<HistoryScreen> {
       final int retQty = (returnQtyByIndex[i] ?? 0).clamp(0, boughtQty);
       final double unitPrice = _paidUnit(itemMap);
       final String itemName = itemMap['name']?.toString() ?? 'Item';
+      // Returning qualifying units also returns the free items they earned.
+      freeItemReturns.addAll(
+        StockHelper.freeItemDelta(itemMap, boughtQty, boughtQty - retQty),
+      );
 
       if (retQty > 0) {
         totalReturnedUnits += retQty;
@@ -500,11 +558,42 @@ class _HistoryScreenState extends State<HistoryScreen> {
 
     final bool isFullReturn =
         totalBoughtUnits > 0 && totalReturnedUnits >= totalBoughtUnits;
+    // A cart discount with a minimum spend that the kept items no longer
+    // reach stops applying: its share on the kept items is taken back out of
+    // the refund, and the kept items are re-priced without it.
+    final List<Map<String, dynamic>> lostDiscounts = isFullReturn
+        ? const []
+        : ProductPricingHelper.lostCartDiscounts(
+            allLines: allItems,
+            keptLines: remainingItemsList,
+            taxRate: _taxRate(sale),
+          );
+    final double clawback = lostDiscounts
+        .fold<double>(0.0, (s, d) => s + (d['clawback'] as double))
+        .clamp(0.0, refundedSubtotal);
+    if (clawback > 0) {
+      _repriceKeptLines(remainingItemsList, clawback);
+      final Set<String> lostNames = {
+        for (final d in lostDiscounts) d['name'] as String,
+      };
+      for (final line in remainingItemsList) {
+        if (line is Map &&
+            ProductPricingHelper.isDiscountRow(line) &&
+            lostNames.contains(line['name']?.toString())) {
+          line['isSelected'] = false;
+          line['lostOnReturn'] = true;
+        }
+      }
+    }
+    final String lostNote = lostDiscounts.isEmpty
+        ? ''
+        : ' — ${lostDiscounts.map((d) => '"${d['name']}" no longer applies (min spend ${_formatMoney(d['minSpend'] as double)})').join('; ')}, ${_formatMoney(clawback)} kept back';
+
     // A full return gives back exactly what is still owed on the sale, so
     // rounding of per-unit shares can never refund a penny too much or little.
     final double refundedTotal = isFullReturn
         ? ProductPricingHelper.roundMoney(_saleTotal(sale))
-        : ProductPricingHelper.roundMoney(refundedSubtotal);
+        : ProductPricingHelper.roundMoney(refundedSubtotal - clawback);
 
     final int nextRefundNumber = existingRefunds.length + 1;
     final String returnLabel = returnedSummaryParts.isNotEmpty
@@ -512,7 +601,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
         : 'All items';
     final String proof = isFullReturn
         ? 'Refunded on ${_formatDateTime(now)} (${sale['receiptNumber'] ?? 'Receipt'}) — $returnLabel (${_formatMoney(refundedTotal)})'
-        : 'Partial Refund #$nextRefundNumber on ${_formatDateTime(now)} — $returnLabel (${_formatMoney(refundedTotal)})';
+        : 'Partial Refund #$nextRefundNumber on ${_formatDateTime(now)} — $returnLabel (${_formatMoney(refundedTotal)})$lostNote';
 
     final Map<String, dynamic> refundRecord = {
       'stage': isFullReturn ? 'REFUNDED' : 'PARTIAL REFUND #$nextRefundNumber',
@@ -547,7 +636,12 @@ class _HistoryScreenState extends State<HistoryScreen> {
 
     // Only the returned units go back on the shelf. Units the customer keeps
     // stay in `items`, so a later refund or void can still return them.
-    stockMoves?.addAll(StockHelper.restoreMoves(returnedItemsList));
+    // Free items ("buy X get Y free") are handled per line below as the
+    // difference in free units earned, so they're excluded here.
+    stockMoves?.addAll(
+      StockHelper.restoreMoves(returnedItemsList, includeFree: false),
+    );
+    stockMoves?.addAll(freeItemReturns);
     updatedSale.remove('stockRestored');
 
     updatedSale['returnedItems'] = returnedItemsList;
@@ -765,6 +859,10 @@ class _HistoryScreenState extends State<HistoryScreen> {
           0,
           totalItemQty,
         );
+        // Free items earned by the swapped-out units come back too.
+        stockMoves?.addAll(
+          StockHelper.freeItemDelta(baseItem, totalItemQty, remainingQty),
+        );
         if (remainingQty > 0) {
           final Map<String, dynamic> keptItem = Map<String, dynamic>.from(
             baseItem,
@@ -864,6 +962,10 @@ class _HistoryScreenState extends State<HistoryScreen> {
           stockMoves?.add(StockMove(baseItem, prevQty));
           if (matchedProduct != null) {
             stockMoves?.add(StockMove(replacedItem, -newQty));
+            // The new product's own free-item offer, if it has one.
+            stockMoves?.addAll(
+              StockHelper.freeItemMoves(replacedItem, newQty, -1),
+            );
           }
 
           final double newUnitEffective = _paidUnit(replacedItem);
@@ -1894,6 +1996,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
   /// True when the refund/replace may go ahead: either the sale is inside
   /// the return window, or the user confirmed an exception.
   Future<bool> _confirmOutsideReturnWindow(Map sale) async {
+    _pendingPolicyOverride = null;
     final DateTime? deadline = _returnDeadline(sale);
     if (deadline == null || !DateTime.now().isAfter(deadline)) return true;
     if (!mounted) return false;
@@ -1923,7 +2026,15 @@ class _HistoryScreenState extends State<HistoryScreen> {
         ],
       ),
     );
-    return proceed == true;
+    if (proceed == true) {
+      _pendingPolicyOverride = {
+        'saleKey': _saleKey(sale),
+        'lastReturnDay': deadline.toIso8601String(),
+        'returnDays': days,
+      };
+      return true;
+    }
+    return false;
   }
 
   void _showSaleDetailsDialog(Map sale) {

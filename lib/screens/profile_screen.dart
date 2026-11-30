@@ -322,12 +322,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                   color: Colors.white,
                                 ),
                                 SizedBox(width: 5),
-                                Text(
-                                  'Point of Sale Register',
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w600,
-                                    color: Colors.white,
+                                // Shrinks with an ellipsis on narrow phones.
+                                Flexible(
+                                  child: Text(
+                                    'Point of Sale Register',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w600,
+                                      color: Colors.white,
+                                    ),
                                   ),
                                 ),
                               ],
@@ -462,7 +467,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
           _detailRow(
             icon: Icons.assignment_return_outlined,
             label: 'Returns',
-            value: '${CustomTexts.returnedDateBeforeDays} days with receipt',
+            value: StoreProfileState.current.returnDays > 0
+                ? '${StoreProfileState.current.returnDays} days with receipt'
+                : 'No limit (with receipt)',
           ),
         ],
       ),

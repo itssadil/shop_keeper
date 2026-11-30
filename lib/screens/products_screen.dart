@@ -259,9 +259,13 @@ class _ProductsScreenState extends State<ProductsScreen> {
                       color: alert,
                     ),
                     const SizedBox(width: 4),
-                    Text(
-                      'Low Stock Alert',
-                      style: TextStyle(color: p.textMuted, fontSize: 12),
+                    Flexible(
+                      child: Text(
+                        'Low Stock Alert',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(color: p.textMuted, fontSize: 12),
+                      ),
                     ),
                   ],
                 ),

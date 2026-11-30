@@ -133,13 +133,17 @@ class AppData with WidgetsBindingObserver {
       );
     }
 
+    _restoreCart(namespace);
     _accountLoaded = true;
     await saveNow(force: stored == null);
   }
 
   /// Leaves the current account: saves its data, then clears it from memory.
   Future<void> closeAccount() async {
-    if (_accountLoaded) await saveNow();
+    if (_accountLoaded) {
+      await saveNow();
+      await saveCartNow();
+    }
     _accountLoaded = false;
     _namespace = LocalStore.localNamespace;
     _lastSavedFingerprint = null;
@@ -243,7 +247,44 @@ class AppData with WidgetsBindingObserver {
     if (currency != null) Currencies.selectByCode(currency);
 
     _updatedAt = DateTime.tryParse(data['updatedAt']?.toString() ?? '');
+  }
+
+  // ---------------------------------------------------------------------------
+  // Unfinished cart
+  // ---------------------------------------------------------------------------
+
+  Timer? _cartDebounce;
+
+  /// Saves the current cart shortly (merged with other quick changes).
+  void saveCartSoon() {
+    if (!_accountLoaded) return;
+    _cartDebounce?.cancel();
+    _cartDebounce = Timer(const Duration(milliseconds: 300), saveCartNow);
+  }
+
+  Future<void> saveCartNow() async {
+    if (!_accountLoaded || !LocalStore.instance.isReady) return;
+    _cartDebounce?.cancel();
+    try {
+      await LocalStore.instance.writeCart(_namespace, {
+        'items': _deepCopyList(Cart.cart),
+        'defaultDiscountApplied': Cart.defaultDiscountApplied,
+      });
+    } catch (e) {
+      debugPrint('AppData: could not save the cart: $e');
+    }
+  }
+
+  void _restoreCart(String namespace) {
     Cart.cart.clear();
+    Cart.defaultDiscountApplied = false;
+    final Map<String, dynamic>? saved = LocalStore.instance.readCart(namespace);
+    if (saved == null) return;
+    final dynamic items = saved['items'];
+    if (items is List) {
+      Cart.cart.addAll(items.whereType<Map>().map(Map<String, dynamic>.from));
+    }
+    Cart.defaultDiscountApplied = saved['defaultDiscountApplied'] == true;
   }
 
   /// Saves the store profile locally (and to the cloud when signed in).
@@ -330,6 +371,7 @@ class AppData with WidgetsBindingObserver {
         state == AppLifecycleState.detached ||
         state == AppLifecycleState.hidden) {
       saveNow();
+      saveCartNow();
     }
   }
 

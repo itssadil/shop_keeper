@@ -1,6 +1,8 @@
 import 'package:barcode_widget/barcode_widget.dart';
 import 'package:flutter/material.dart';
+import 'package:shopkeeper/printing/receipt_data.dart';
 import 'package:shopkeeper/printing/receipt_printer.dart';
+import 'package:shopkeeper/services/store_profile.dart';
 import 'package:shopkeeper/theme/app_theme.dart';
 import 'package:shopkeeper/utils/amounts.dart';
 import 'package:shopkeeper/utils/currencies.dart';
@@ -1007,7 +1009,7 @@ class PrintReceiptWidget extends StatelessWidget {
 
                 /// Footer & Barcode
                 Text(
-                  'Returns within ${CustomTexts.returnedDateBeforeDays} days with receipt.',
+                  ReceiptData.returnPolicyText(StoreProfileState.current),
                   textAlign: TextAlign.center,
                   style: TextStyle(fontSize: 10, color: Colors.grey.shade600),
                 ),

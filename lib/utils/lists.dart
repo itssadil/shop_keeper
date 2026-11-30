@@ -2,6 +2,10 @@ import 'package:flutter/foundation.dart';
 
 class Cart {
   static final List cart = [];
+
+  /// The store's default discount was already offered for this cart (so a
+  /// cashier who clears it doesn't get it back on the next item).
+  static bool defaultDiscountApplied = false;
 }
 
 class PaymentMethods {
