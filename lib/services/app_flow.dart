@@ -87,7 +87,9 @@ class AppFlow {
 
   /// Saves everything, signs out of Google/Firebase and closes the account.
   Future<void> signOut() async {
+    // Saving uploads any last changes; then stop listening for this account.
     await AppData.instance.closeAccount();
+    await CloudSync.instance.stop();
     await AuthService.instance.signOut();
     await LocalStore.instance.setOfflineMode(false);
   }

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:shopkeeper/screens/cashbook_screen.dart';
+import 'package:shopkeeper/services/app_data.dart';
 import 'package:shopkeeper/screens/history_screen.dart';
 import 'package:shopkeeper/screens/home_screen.dart';
 import 'package:shopkeeper/screens/products_screen.dart';
@@ -23,19 +24,39 @@ class _BottomNavBarState extends State<BottomNavBar> {
     });
   }
 
+  @override
+  void initState() {
+    super.initState();
+    // Another till changed products, sales or the cash book: refresh.
+    AppData.instance.remoteChanges.addListener(_onRemoteChange);
+  }
+
+  @override
+  void dispose() {
+    AppData.instance.remoteChanges.removeListener(_onRemoteChange);
+    super.dispose();
+  }
+
+  void _onRemoteChange() {
+    if (mounted) setState(() {});
+  }
+
+  // Not const: rebuilding this screen after a remote change must rebuild
+  // the visible tab too.
+  // ignore_for_file: prefer_const_constructors
   Widget _buildCurrentScreen() {
     switch (_selectedIndex) {
       case 0:
-        return const HomeScreen();
+        return HomeScreen();
       case 1:
-        return const HistoryScreen();
+        return HistoryScreen();
       case 2:
-        return const CashbookScreen();
+        return CashbookScreen();
       case 3:
-        return const ProductsScreen();
+        return ProductsScreen();
       case 4:
       default:
-        return const ProfileScreen();
+        return ProfileScreen();
     }
   }
 

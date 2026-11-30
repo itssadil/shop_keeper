@@ -64,6 +64,15 @@ class AppData with WidgetsBindingObserver {
 
   void markSynced() => _newOnThisDevice = false;
 
+  /// Bumped whenever data arrives from another device, so screens that show
+  /// products, discounts or sales can refresh.
+  final ValueNotifier<int> remoteChanges = ValueNotifier<int>(0);
+
+  void notifyRemoteChange() {
+    remoteChanges.value++;
+    saveSoon();
+  }
+
   /// Opens local storage, restores the saved theme and starts autosave.
   Future<void> init() async {
     if (_initialised) return;

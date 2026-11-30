@@ -3,84 +3,212 @@ import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
+import 'package:shopkeeper/cashbook/cash_book.dart';
+import 'package:shopkeeper/cashbook/cash_entry.dart';
 import 'package:shopkeeper/services/app_data.dart';
 import 'package:shopkeeper/services/firebase_service.dart';
 import 'package:shopkeeper/services/json_codec.dart';
+import 'package:shopkeeper/services/local_store.dart';
 import 'package:shopkeeper/services/store_profile.dart';
+import 'package:shopkeeper/sync/sync_logic.dart';
 import 'package:shopkeeper/utils/lists.dart';
+import 'package:shopkeeper/utils/product_pricing_helper.dart';
 
-/// Mirrors the signed-in shop's data to Cloud Firestore.
+/// What this device knows about the cloud, saved per account so sync can
+/// resume incrementally and never upload the same change twice.
+class SyncState {
+  /// Cloud stock / remaining uses this device was last in sync with.
+  final Map<String, int> stockBase = {};
+  final Map<String, int> usesBase = {};
+
+  /// Catalogue fingerprints last uploaded or downloaded.
+  final Map<String, String> productFp = {};
+  final Map<String, String> discountFp = {};
+
+  /// Highest sale revision uploaded or downloaded, per sale id.
+  final Map<String, int> saleRev = {};
+
+  /// Cash book entries already in the cloud.
+  final Set<String> cashIds = {};
+
+  /// Per collection: the newest server timestamp already downloaded.
+  final Map<String, DateTime> marks = {};
+
+  /// The cloud catalogue has been downloaded at least once (until then this
+  /// device must not upload stock levels, which could overwrite others').
+  bool initialPullDone = false;
+  bool legacyChecked = false;
+
+  Map<String, dynamic> toJson() => {
+    'stockBase': stockBase,
+    'usesBase': usesBase,
+    'productFp': productFp,
+    'discountFp': discountFp,
+    'saleRev': saleRev,
+    'cashIds': cashIds.toList(),
+    'marks': {for (final e in marks.entries) e.key: e.value.toIso8601String()},
+    'initialPullDone': initialPullDone,
+    'legacyChecked': legacyChecked,
+  };
+
+  static SyncState fromJson(Map<String, dynamic>? json) {
+    final SyncState s = SyncState();
+    if (json == null) return s;
+    void ints(String key, Map<String, int> into) {
+      final dynamic m = json[key];
+      if (m is Map) {
+        for (final e in m.entries) {
+          into[e.key.toString()] = ProductPricingHelper.toInt(e.value);
+        }
+      }
+    }
+
+    void strings(String key, Map<String, String> into) {
+      final dynamic m = json[key];
+      if (m is Map) {
+        for (final e in m.entries) {
+          into[e.key.toString()] = e.value.toString();
+        }
+      }
+    }
+
+    ints('stockBase', s.stockBase);
+    ints('usesBase', s.usesBase);
+    strings('productFp', s.productFp);
+    strings('discountFp', s.discountFp);
+    ints('saleRev', s.saleRev);
+    final dynamic ids = json['cashIds'];
+    if (ids is List) s.cashIds.addAll(ids.map((e) => e.toString()));
+    final dynamic marks = json['marks'];
+    if (marks is Map) {
+      for (final e in marks.entries) {
+        final DateTime? t = DateTime.tryParse(e.value.toString());
+        if (t != null) s.marks[e.key.toString()] = t;
+      }
+    }
+    s.initialPullDone = json['initialPullDone'] == true;
+    s.legacyChecked = json['legacyChecked'] == true;
+    return s;
+  }
+}
+
+/// Keeps the signed-in shop in sync with Cloud Firestore, safely across
+/// several devices.
 ///
-/// Layout (everything lives under the owner's user id, so Firestore rules
-/// can simply allow `request.auth.uid == uid`):
+/// Layout under `users/{uid}`:
 ///
-///     users/{uid}                 store profile + setup flag
-///     users/{uid}/data/catalog    products, discounts, currency
-///     users/{uid}/sales/{saleId}  one document per sale
+///     products/{productId}       one per product; `stock` is an atomic counter
+///     discounts/{discountId}     one per discount; `remainingUses` counter
+///     sales/{saleId}             append-only: the sale as first synced
+///     saleRevisions/{id}         append-only: each later version of a sale
+///     cashEntries/{entryId}      append-only cash book entries
 ///
-/// Each sale is its own document so history can grow past Firestore's 1 MB
-/// document limit, and only changed sales are uploaded. Values are stored as
-/// JSON text (see [AppJson]) so nested lists and dates round-trip exactly.
+/// Stock is never uploaded as a value once a product exists in the cloud:
+/// each device uploads only its own changes as `FieldValue.increment`, so
+/// sales made on two tills at the same time both count. Every write carries
+/// `serverUpdatedAt`, which lets each device download only what changed
+/// since it last synced, and then listen for live changes.
 class CloudSync {
   CloudSync._();
   static final CloudSync instance = CloudSync._();
 
-  static const Duration _timeout = Duration(seconds: 15);
-  static const int _batchLimit = 400;
-
-  /// Last uploaded JSON per sale id / for the catalogue, per user.
-  final Map<String, String> _pushedSales = {};
-  String? _pushedCatalog;
-  String? _pushedForUid;
+  static const Duration _timeout = Duration(seconds: 25);
+  static const List<String> _collections = [
+    'products',
+    'discounts',
+    'sales',
+    'saleRevisions',
+    'cashEntries',
+  ];
 
   final ValueNotifier<String?> lastError = ValueNotifier<String?>(null);
   final ValueNotifier<DateTime?> lastSyncedAt = ValueNotifier<DateTime?>(null);
 
+  String? _uid;
+  SyncState _state = SyncState();
+  final List<StreamSubscription> _subs = [];
+  bool _pushing = false;
+  bool _pushAgain = false;
+  final Set<FirebaseFirestore> _configured = {};
+
   /// Hooks into [AppData] so every local save is also uploaded.
   void attach() {
-    AppData.instance.onSnapshotSaved = _onSnapshotSaved;
+    AppData.instance.onSnapshotSaved = (namespace, _) async {
+      if (namespace == _uid) await push();
+    };
     AppData.instance.onProfileSaved = _onProfileSaved;
   }
 
-  FirebaseFirestore? get _db => FirebaseService.instance.firestore;
+  /// Test hooks: an in-memory Firestore and a signed-in user.
+  @visibleForTesting
+  FirebaseFirestore? debugFirestore;
+  @visibleForTesting
+  User? debugUser;
 
-  User? get _user => FirebaseService.instance.auth?.currentUser;
+  @visibleForTesting
+  SyncState get debugState => _state;
 
-  DocumentReference<Map<String, dynamic>> _userDoc(
+  FirebaseFirestore? get _db {
+    final FirebaseFirestore? db =
+        debugFirestore ?? FirebaseService.instance.firestore;
+    if (debugFirestore != null) return db;
+    if (db != null && _configured.add(db)) {
+      try {
+        // Keep data and queued writes on the device, so the app works
+        // offline and uploads when the connection comes back.
+        db.settings = const Settings(
+          persistenceEnabled: true,
+          cacheSizeBytes: Settings.CACHE_SIZE_UNLIMITED,
+        );
+      } catch (_) {
+        // Settings can only be set before first use; ignore if too late.
+      }
+    }
+    return db;
+  }
+
+  User? get _user => debugUser ?? FirebaseService.instance.auth?.currentUser;
+
+  CollectionReference<Map<String, dynamic>> _col(
     FirebaseFirestore db,
     String uid,
-  ) => db.collection('users').doc(uid);
+    String name,
+  ) => db.collection('users').doc(uid).collection(name);
 
-  /// Loads the cloud copy of [user]'s shop and merges it with what is on
-  /// this device, then uploads the merged result. Never throws: when the
-  /// cloud can't be reached the app keeps working with local data.
+  static String _stateKey(String uid) => 'sync.$uid.state.v2';
+
+  Future<void> _saveState() async {
+    final String? uid = _uid;
+    if (uid == null) return;
+    await LocalStore.instance.writeJson(_stateKey(uid), _state.toJson());
+  }
+
+  /// Downloads changes for [user], merges them, uploads local changes and
+  /// starts live listeners. Never throws: offline, the app keeps working
+  /// and catches up later.
   Future<void> syncAfterSignIn(User user) async {
+    await stop();
     final FirebaseFirestore? db = _db;
     if (db == null) return;
-    _resetPushState(user.uid);
+    _uid = user.uid;
+    final dynamic saved = LocalStore.instance.readJson(_stateKey(user.uid));
+    _state = SyncState.fromJson(saved is Map<String, dynamic> ? saved : null);
 
     try {
-      final DocumentReference<Map<String, dynamic>> userDoc = _userDoc(
-        db,
-        user.uid,
-      );
-      final List<dynamic> results = await Future.wait<dynamic>([
-        userDoc.get(),
-        userDoc.collection('data').doc('catalog').get(),
-        userDoc.collection('sales').get(),
-      ]).timeout(_timeout);
+      final DocumentSnapshot<Map<String, dynamic>> profileDoc = await db
+          .collection('users')
+          .doc(user.uid)
+          .get()
+          .timeout(_timeout);
+      await _mergeProfile(profileDoc, user);
 
-      await _mergeProfile(
-        results[0] as DocumentSnapshot<Map<String, dynamic>>,
-        user,
-      );
-      _mergeCatalogAndSales(
-        results[1] as DocumentSnapshot<Map<String, dynamic>>,
-        results[2] as QuerySnapshot<Map<String, dynamic>>,
-      );
-      // Only after a successful download may this device's catalogue
-      // overwrite the cloud copy.
+      for (final String name in _collections) {
+        await _pull(db, user.uid, name);
+      }
+      await _migrateLegacyCatalog(db, user.uid);
+      _state.initialPullDone = true;
       AppData.instance.markSynced();
+      await _saveState();
       lastError.value = null;
       lastSyncedAt.value = DateTime.now();
     } catch (e) {
@@ -88,9 +216,479 @@ class CloudSync {
       debugPrint('CloudSync: $e');
     }
 
-    // Upload the merged data (and anything that only existed locally).
-    await AppData.instance.saveNow(force: true);
+    await push();
+    _listen(db, user.uid);
   }
+
+  /// Stops live listeners (sign-out / account switch).
+  Future<void> stop() async {
+    for (final StreamSubscription s in _subs) {
+      await s.cancel();
+    }
+    _subs.clear();
+    _uid = null;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Download
+  // ---------------------------------------------------------------------------
+
+  Query<Map<String, dynamic>> _changedSince(
+    FirebaseFirestore db,
+    String uid,
+    String name,
+  ) {
+    final DateTime? mark = _state.marks[name];
+    final CollectionReference<Map<String, dynamic>> col = _col(db, uid, name);
+    // First sync: everything (older documents may lack serverUpdatedAt).
+    if (mark == null) return col;
+    return col.where(
+      'serverUpdatedAt',
+      isGreaterThan: Timestamp.fromDate(mark),
+    );
+  }
+
+  Future<void> _pull(FirebaseFirestore db, String uid, String name) async {
+    final QuerySnapshot<Map<String, dynamic>> snap = await _changedSince(
+      db,
+      uid,
+      name,
+    ).get().timeout(_timeout);
+    _applyDocs(name, snap.docs);
+  }
+
+  void _listen(FirebaseFirestore db, String uid) {
+    for (final String name in _collections) {
+      final Query<Map<String, dynamic>> query = _state.marks[name] == null
+          ? _col(db, uid, name)
+          : _changedSince(db, uid, name);
+      _subs.add(
+        query.snapshots().listen(
+          (snap) {
+            if (_uid != uid) return;
+            final docs = [
+              for (final change in snap.docChanges)
+                if (change.type != DocumentChangeType.removed &&
+                    !change.doc.metadata.hasPendingWrites)
+                  change.doc,
+            ];
+            if (docs.isEmpty) return;
+            if (_applyDocs(name, docs)) {
+              AppData.instance.notifyRemoteChange();
+            }
+            _saveState();
+            lastSyncedAt.value = DateTime.now();
+          },
+          onError: (Object e) {
+            lastError.value = 'Live sync stopped: ${_describe(e)}';
+          },
+        ),
+      );
+    }
+  }
+
+  /// Applies downloaded documents. Returns true when local data changed.
+  bool _applyDocs(
+    String name,
+    List<DocumentSnapshot<Map<String, dynamic>>> docs,
+  ) {
+    bool changed = false;
+    final List<Map<String, dynamic>> sales = [];
+    final List<CashEntry> cash = [];
+    for (final doc in docs) {
+      final Map<String, dynamic>? data = doc.data();
+      if (data == null) continue;
+      final dynamic ts = data['serverUpdatedAt'];
+      if (ts is Timestamp) {
+        final DateTime t = ts.toDate();
+        final DateTime? mark = _state.marks[name];
+        if (mark == null || t.isAfter(mark)) _state.marks[name] = t;
+      } else {
+        _state.marks.putIfAbsent(name, () => DateTime(2000));
+      }
+
+      switch (name) {
+        case 'products':
+          changed |= _applyCatalogRow(
+            list: Products.products,
+            idKey: SyncLogic.productIdKey,
+            counterKey: 'stock',
+            base: _state.stockBase,
+            fps: _state.productFp,
+            id: doc.id,
+            data: data,
+          );
+        case 'discounts':
+          changed |= _applyCatalogRow(
+            list: Discounts.discounts,
+            idKey: SyncLogic.discountIdKey,
+            counterKey: 'remainingUses',
+            base: _state.usesBase,
+            fps: _state.discountFp,
+            id: doc.id,
+            data: data,
+          );
+        case 'sales':
+        case 'saleRevisions':
+          final dynamic sale = _decode(data['json']);
+          if (sale is Map<String, dynamic>) sales.add(sale);
+        case 'cashEntries':
+          final dynamic json = _decode(data['json']);
+          final CashEntry? e = json is Map ? CashEntry.fromJson(json) : null;
+          if (e != null) {
+            cash.add(e);
+            _state.cashIds.add(e.id);
+          }
+      }
+    }
+    if (sales.isNotEmpty) changed |= _applySales(sales);
+    if (cash.isNotEmpty) {
+      final int before = CashBook.instance.entries.value.length;
+      CashBook.instance.mergeRemote(cash);
+      changed |= CashBook.instance.entries.value.length != before;
+    }
+    return changed;
+  }
+
+  bool _applyCatalogRow({
+    required List list,
+    required String idKey,
+    required String counterKey,
+    required Map<String, int> base,
+    required Map<String, String> fps,
+    required String id,
+    required Map<String, dynamic> data,
+  }) {
+    int idx = list.indexWhere((r) => r is Map && r[idKey] == id);
+
+    if (data['deleted'] == true) {
+      fps.remove(id);
+      base.remove(id);
+      if (idx == -1) return false;
+      list.removeAt(idx);
+      return true;
+    }
+
+    final dynamic decoded = _decode(data['json']);
+    if (decoded is! Map) return false;
+    final Map<String, dynamic> remote = Map<String, dynamic>.from(decoded)
+      ..[idKey] = id;
+    final bool hasCounter = data.containsKey(counterKey);
+    final int cloudCount = ProductPricingHelper.toInt(data[counterKey]);
+
+    // A row created on this device before it ever synced may already exist
+    // with another id: match it by barcode and take the cloud id.
+    if (idx == -1) {
+      final String barcode = remote['barcode']?.toString().trim() ?? '';
+      if (barcode.isNotEmpty) {
+        idx = list.indexWhere(
+          (r) =>
+              r is Map &&
+              (r['barcode']?.toString().trim() ?? '') == barcode &&
+              !fps.containsKey(r[idKey]?.toString() ?? ''),
+        );
+        if (idx != -1) (list[idx] as Map)[idKey] = id;
+      }
+    }
+
+    if (idx == -1) {
+      list.add({
+        ...remote,
+        if (hasCounter) counterKey: cloudCount,
+        'isSelected': false,
+      });
+      fps[id] = SyncLogic.fingerprint(remote);
+      if (hasCounter) base[id] = cloudCount;
+      return true;
+    }
+
+    final Map local = list[idx] as Map;
+    final int localCount = ProductPricingHelper.toInt(local[counterKey]);
+    final int merged = hasCounter
+        ? SyncLogic.mergeCounter(
+            local: localCount,
+            baseline: base[id],
+            cloud: cloudCount,
+          )
+        : localCount;
+
+    bool changed = merged != localCount;
+    if (SyncLogic.remoteFieldsWin(
+      local: local,
+      remote: remote,
+      lastSyncedFingerprint: fps[id],
+    )) {
+      final Map<String, dynamic> replaced = {
+        ...remote,
+        counterKey: merged,
+        'isSelected': local['isSelected'] ?? false,
+        if (local.containsKey('quantity')) 'quantity': local['quantity'],
+      };
+      changed |= SyncLogic.fingerprint(local) != SyncLogic.fingerprint(replaced);
+      list[idx] = replaced;
+      fps[id] = SyncLogic.fingerprint(replaced);
+    } else {
+      local[counterKey] = merged;
+    }
+    if (hasCounter) base[id] = cloudCount;
+    return changed;
+  }
+
+  bool _applySales(List<Map<String, dynamic>> incoming) {
+    final List<dynamic> history = List<dynamic>.from(
+      History.historyNotifier.value,
+    );
+    final Map<String, int> indexById = {
+      for (int i = 0; i < history.length; i++)
+        if (history[i] is Map) saleId(history[i] as Map): i,
+    };
+    bool changed = false;
+    for (final Map<String, dynamic> sale in incoming) {
+      final String id = saleId(sale);
+      final int rev = SyncLogic.revisionOf(sale);
+      final int known = _state.saleRev[id] ?? -1;
+      if (rev > known) _state.saleRev[id] = rev;
+      final int? idx = indexById[id];
+      if (idx == null) {
+        history.add(sale);
+        indexById[id] = history.length - 1;
+        changed = true;
+      } else if (SyncLogic.incomingSaleWins(history[idx] as Map, sale)) {
+        history[idx] = sale;
+        changed = true;
+      }
+    }
+    if (changed) {
+      history.sort((a, b) => _soldAt(b).compareTo(_soldAt(a)));
+      History.historyNotifier.value = history;
+    }
+    return changed;
+  }
+
+  /// Older shops kept the whole catalogue in `data/catalog`. A device that
+  /// finds no products in the new layout imports it once; the next upload
+  /// then stores it as one document per product.
+  Future<void> _migrateLegacyCatalog(FirebaseFirestore db, String uid) async {
+    if (_state.legacyChecked) return;
+    final DocumentSnapshot<Map<String, dynamic>> doc = await _col(
+      db,
+      uid,
+      'data',
+    ).doc('catalog').get().timeout(_timeout);
+    _state.legacyChecked = true;
+    final dynamic catalog = _decode(doc.data()?['json']);
+    if (catalog is! Map<String, dynamic>) return;
+    final bool cloudHasProducts = _state.productFp.isNotEmpty;
+    if (cloudHasProducts) return;
+    final bool localEmpty = Products.products.isEmpty;
+    if (!localEmpty) return; // this device's catalogue will be uploaded
+    AppData.instance.applySnapshot({
+      'products': catalog['products'],
+      'discounts': catalog['discounts'],
+      if (catalog['currencyCode'] != null)
+        'currencyCode': catalog['currencyCode'],
+    });
+    AppData.instance.notifyRemoteChange();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Upload
+  // ---------------------------------------------------------------------------
+
+  /// Uploads everything changed on this device since the last sync.
+  Future<void> push() async {
+    final String? uid = _uid;
+    final FirebaseFirestore? db = _db;
+    final User? user = _user;
+    if (uid == null || db == null || user == null || user.uid != uid) return;
+    if (_pushing) {
+      _pushAgain = true;
+      return;
+    }
+    _pushing = true;
+    try {
+      final List<Future<void> Function()> writes = [];
+      final String now = DateTime.now().toIso8601String();
+
+      if (_state.initialPullDone) {
+        SyncLogic.ensureIds(Products.products, SyncLogic.productIdKey, 'p');
+        SyncLogic.ensureIds(Discounts.discounts, SyncLogic.discountIdKey, 'd');
+        _queueCatalog(
+          writes: writes,
+          col: _col(db, uid, 'products'),
+          list: Products.products,
+          idKey: SyncLogic.productIdKey,
+          counterKey: 'stock',
+          base: _state.stockBase,
+          fps: _state.productFp,
+          now: now,
+        );
+        _queueCatalog(
+          writes: writes,
+          col: _col(db, uid, 'discounts'),
+          list: Discounts.discounts,
+          idKey: SyncLogic.discountIdKey,
+          counterKey: 'remainingUses',
+          base: _state.usesBase,
+          fps: _state.discountFp,
+          now: now,
+        );
+      }
+      _queueSales(writes, db, uid);
+      _queueCash(writes, db, uid);
+      if (writes.isEmpty) return;
+
+      // Remember what is being uploaded before the writes are queued, so a
+      // crash can never upload the same stock change twice.
+      await _saveState();
+      final List<Future<void>> pending = [for (final w in writes) w()];
+      unawaited(
+        Future.wait(pending)
+            .then((_) {
+              lastSyncedAt.value = DateTime.now();
+              lastError.value = null;
+            })
+            .catchError((Object e) {
+              lastError.value = 'Cloud backup pending: ${_describe(e)}';
+            }),
+      );
+    } catch (e) {
+      lastError.value = 'Cloud backup pending: ${_describe(e)}';
+    } finally {
+      _pushing = false;
+      if (_pushAgain) {
+        _pushAgain = false;
+        unawaited(push());
+      }
+    }
+  }
+
+  void _queueCatalog({
+    required List<Future<void> Function()> writes,
+    required CollectionReference<Map<String, dynamic>> col,
+    required List list,
+    required String idKey,
+    required String counterKey,
+    required Map<String, int> base,
+    required Map<String, String> fps,
+    required String now,
+  }) {
+    final Set<String> seen = {};
+    for (final dynamic raw in list) {
+      if (raw is! Map) continue;
+      final String id = raw[idKey]?.toString() ?? '';
+      if (id.isEmpty) continue;
+      seen.add(id);
+      final Map<String, dynamic> update = {};
+
+      final String fp = SyncLogic.fingerprint(raw);
+      if (fp != fps[id]) {
+        raw['updatedAt'] = now;
+        update['json'] = AppJson.encode(SyncLogic.catalogueFields(raw));
+        update['updatedAt'] = now;
+        update['deleted'] = false;
+        fps[id] = fp;
+      }
+
+      if (raw.containsKey(counterKey)) {
+        final int local = ProductPricingHelper.toInt(raw[counterKey]);
+        final int? known = base[id];
+        if (known == null) {
+          update[counterKey] = local; // new in the cloud
+          base[id] = local;
+        } else {
+          final int delta = SyncLogic.counterDelta(
+            local: local,
+            baseline: known,
+          );
+          if (delta != 0) {
+            update[counterKey] = FieldValue.increment(delta);
+            base[id] = local;
+          }
+        }
+      }
+
+      if (update.isNotEmpty) {
+        update['serverUpdatedAt'] = FieldValue.serverTimestamp();
+        writes.add(() => col.doc(id).set(update, SetOptions(merge: true)));
+      }
+    }
+
+    // Deleted on this device: leave a marker so other devices remove it too.
+    for (final String id in fps.keys.toList()) {
+      if (seen.contains(id)) continue;
+      fps.remove(id);
+      base.remove(id);
+      writes.add(
+        () => col.doc(id).set({
+          'deleted': true,
+          'updatedAt': now,
+          'serverUpdatedAt': FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true)),
+      );
+    }
+  }
+
+  void _queueSales(
+    List<Future<void> Function()> writes,
+    FirebaseFirestore db,
+    String uid,
+  ) {
+    final String device = SyncLogic.deviceCode(LocalStore.instance.deviceId);
+    for (final dynamic raw in History.historyNotifier.value) {
+      if (raw is! Map) continue;
+      final String id = saleId(raw);
+      final int rev = SyncLogic.revisionOf(raw);
+      final int? known = _state.saleRev[id];
+      if (known != null && rev <= known) continue;
+      _state.saleRev[id] = rev;
+      final Map<String, dynamic> doc = {
+        'saleId': id,
+        'revision': rev,
+        'json': AppJson.encode(raw),
+        'completedAt': Timestamp.fromDate(_soldAt(raw)),
+        'updatedAt': raw['updatedAt']?.toString(),
+        'serverUpdatedAt': FieldValue.serverTimestamp(),
+      };
+      if (known == null) {
+        // First upload of this sale: create its document (never updated).
+        writes.add(() => _col(db, uid, 'sales').doc(id).set(doc));
+      } else {
+        // A later change: a new revision document beside the sale.
+        writes.add(
+          () => _col(
+            db,
+            uid,
+            'saleRevisions',
+          ).doc('${id}_r${rev}_$device').set(doc),
+        );
+      }
+    }
+  }
+
+  void _queueCash(
+    List<Future<void> Function()> writes,
+    FirebaseFirestore db,
+    String uid,
+  ) {
+    for (final CashEntry e in CashBook.instance.entries.value) {
+      if (_state.cashIds.contains(e.id)) continue;
+      _state.cashIds.add(e.id);
+      writes.add(
+        () => _col(db, uid, 'cashEntries').doc(e.id).set({
+          'json': AppJson.encode(e.toJson()),
+          'type': e.type.name,
+          'deviceId': e.deviceId,
+          'at': Timestamp.fromDate(e.at),
+          'serverUpdatedAt': FieldValue.serverTimestamp(),
+        }),
+      );
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Store profile
+  // ---------------------------------------------------------------------------
 
   Future<void> _mergeProfile(
     DocumentSnapshot<Map<String, dynamic>> doc,
@@ -117,139 +715,14 @@ class CloudSync {
     }
   }
 
-  void _mergeCatalogAndSales(
-    DocumentSnapshot<Map<String, dynamic>> catalogDoc,
-    QuerySnapshot<Map<String, dynamic>> salesQuery,
-  ) {
-    final Map<String, dynamic> merged = {};
-
-    // Catalogue: newest side wins as a whole.
-    final Map<String, dynamic>? catalogData = catalogDoc.data();
-    final dynamic remoteCatalog = _decodeJsonField(catalogData);
-    final DateTime? remoteUpdated = DateTime.tryParse(
-      catalogData?['updatedAt']?.toString() ?? '',
-    );
-    final DateTime? localUpdated = AppData.instance.isNewOnThisDevice
-        ? null
-        : AppData.instance.updatedAt;
-    if (remoteCatalog is Map<String, dynamic> &&
-        (localUpdated == null ||
-            (remoteUpdated != null && remoteUpdated.isAfter(localUpdated)))) {
-      merged['products'] = remoteCatalog['products'];
-      merged['discounts'] = remoteCatalog['discounts'];
-      merged['currencyCode'] = remoteCatalog['currencyCode'];
-      merged['updatedAt'] = remoteUpdated?.toIso8601String();
-    }
-
-    // Sales: union by id; for the same sale keep the most recently changed
-    // copy, so refunds made on another device are not lost.
-    final Map<String, Map<String, dynamic>> byId = {};
-    for (final dynamic raw in History.historyNotifier.value) {
-      if (raw is Map) {
-        final Map<String, dynamic> sale = Map<String, dynamic>.from(raw);
-        byId[saleId(sale)] = sale;
-      }
-    }
-    bool salesChanged = false;
-    for (final QueryDocumentSnapshot<Map<String, dynamic>> doc
-        in salesQuery.docs) {
-      final dynamic remote = _decodeJsonField(doc.data());
-      if (remote is! Map<String, dynamic>) continue;
-      final String id = saleId(remote);
-      final Map<String, dynamic>? local = byId[id];
-      if (local == null || _changedAt(remote).isAfter(_changedAt(local))) {
-        byId[id] = remote;
-        salesChanged = true;
-      }
-    }
-    if (salesChanged) {
-      final List<Map<String, dynamic>> sales = byId.values.toList()
-        ..sort((a, b) => _soldAt(b).compareTo(_soldAt(a)));
-      merged['history'] = sales;
-    }
-
-    if (merged.isNotEmpty) AppData.instance.applySnapshot(merged);
-  }
-
-  Future<void> _onSnapshotSaved(
-    String namespace,
-    Map<String, dynamic> snapshot,
-  ) async {
-    final FirebaseFirestore? db = _db;
-    final User? user = _user;
-    if (db == null || user == null || user.uid != namespace) return;
-    if (_pushedForUid != user.uid) _resetPushState(user.uid);
-
-    final DocumentReference<Map<String, dynamic>> userDoc = _userDoc(
-      db,
-      user.uid,
-    );
-    final List<void Function(WriteBatch)> writes = [];
-
-    final String catalogJson = AppJson.encode({
-      'products': snapshot['products'],
-      'discounts': snapshot['discounts'],
-      'currencyCode': snapshot['currencyCode'],
-    });
-    // Until the cloud copy has been downloaded once on this device, don't
-    // let an empty local catalogue overwrite it. Sales are safe to upload:
-    // each one is its own document and they are merged, never replaced.
-    final bool catalogUploadAllowed = !AppData.instance.isNewOnThisDevice;
-    if (catalogUploadAllowed && catalogJson != _pushedCatalog) {
-      writes.add(
-        (batch) => batch.set(userDoc.collection('data').doc('catalog'), {
-          'json': catalogJson,
-          'updatedAt': snapshot['updatedAt'],
-          'schemaVersion': snapshot['schemaVersion'],
-        }),
-      );
-    }
-
-    final Map<String, String> pendingSales = {};
-    final dynamic history = snapshot['history'];
-    if (history is List) {
-      for (final dynamic raw in history) {
-        if (raw is! Map) continue;
-        final String id = saleId(raw);
-        final String json = AppJson.encode(raw);
-        if (_pushedSales[id] == json) continue;
-        pendingSales[id] = json;
-        final DateTime soldAt = _soldAt(raw);
-        writes.add(
-          (batch) => batch.set(userDoc.collection('sales').doc(id), {
-            'json': json,
-            'completedAt': Timestamp.fromDate(soldAt),
-            'updatedAt': _changedAt(raw).toIso8601String(),
-          }),
-        );
-      }
-    }
-    if (writes.isEmpty) return;
-
-    try {
-      for (int start = 0; start < writes.length; start += _batchLimit) {
-        final WriteBatch batch = db.batch();
-        for (final write in writes.skip(start).take(_batchLimit)) {
-          write(batch);
-        }
-        await batch.commit().timeout(_timeout);
-      }
-      if (catalogUploadAllowed) _pushedCatalog = catalogJson;
-      _pushedSales.addAll(pendingSales);
-      lastSyncedAt.value = DateTime.now();
-      lastError.value = null;
-    } catch (e) {
-      // Firestore keeps queued writes offline; the next save retries the rest.
-      lastError.value = 'Cloud backup pending: ${_describe(e)}';
-    }
-  }
-
   Future<void> _onProfileSaved(String namespace, StoreProfile profile) async {
     final FirebaseFirestore? db = _db;
     final User? user = _user;
     if (db == null || user == null || user.uid != namespace) return;
     try {
-      await _userDoc(db, user.uid)
+      await db
+          .collection('users')
+          .doc(user.uid)
           .set({
             'storeProfile': profile.toJson(),
             'storeSetupComplete': profile.setupComplete,
@@ -262,11 +735,9 @@ class CloudSync {
     }
   }
 
-  void _resetPushState(String uid) {
-    _pushedForUid = uid;
-    _pushedCatalog = null;
-    _pushedSales.clear();
-  }
+  // ---------------------------------------------------------------------------
+  // Helpers
+  // ---------------------------------------------------------------------------
 
   /// Stable id for a sale: checkout ids, else the receipt barcode/number.
   static String saleId(Map sale) {
@@ -285,15 +756,7 @@ class CloudSync {
     return DateTime.tryParse(v?.toString() ?? '') ?? DateTime(2000);
   }
 
-  static DateTime _changedAt(Map sale) {
-    final DateTime? updated = DateTime.tryParse(
-      sale['updatedAt']?.toString() ?? '',
-    );
-    return updated ?? _soldAt(sale);
-  }
-
-  static dynamic _decodeJsonField(Map<String, dynamic>? data) {
-    final dynamic json = data?['json'];
+  static dynamic _decode(dynamic json) {
     if (json is! String || json.isEmpty) return null;
     try {
       return AppJson.decode(json);
