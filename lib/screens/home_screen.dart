@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:shopkeeper/utils/barcode_actions.dart';
 import 'package:shopkeeper/utils/custom_texts.dart';
@@ -66,11 +67,83 @@ class _HomeScreenState extends State<HomeScreen> {
   void _resetItems(List items) {
     for (final item in items) {
       if (item is! Map) continue;
+      // Only reset cart-selection state. Never touch discountValue here:
+      // Discounts.discounts holds the saved discount definitions, and zeroing
+      // their value would make every preset discount worthless after one sale.
       item['isSelected'] = false;
       item['quantity'] = 1;
-      if (_isDiscountRow(item)) {
-        item['discountValue'] = 0.0;
+    }
+  }
+
+  int _findProductIndex(Map item) {
+    final String barcode =
+    (item['barcode']?.toString() ?? '').trim().toLowerCase();
+    final String name = (item['name']?.toString() ?? '').trim().toLowerCase();
+
+    int index = -1;
+    if (barcode.isNotEmpty) {
+      index = Products.products.indexWhere(
+            (product) =>
+        product is Map &&
+            (product['barcode']?.toString() ?? '').trim().toLowerCase() ==
+                barcode,
+      );
+    }
+    if (index == -1 && name.isNotEmpty) {
+      index = Products.products.indexWhere(
+            (product) =>
+        product is Map &&
+            (product['name']?.toString() ?? '').trim().toLowerCase() == name,
+      );
+    }
+    return index;
+  }
+
+  /// Returns a message for every cart line that asks for more than is in stock.
+  List<String> _stockProblems() {
+    final List<String> problems = [];
+    for (final item in Cart.cart) {
+      if (item is! Map || item['isSelected'] != true) continue;
+      if (_isDiscountRow(item)) continue;
+
+      final int index = _findProductIndex(item);
+      if (index == -1 || Products.products[index] is! Map) continue;
+
+      final int stock = ProductPricingHelper.toInt(
+        (Products.products[index] as Map)['stock'],
+        0,
+      );
+      final int qty = ProductPricingHelper.safeQuantity(item);
+      if (qty > stock) {
+        problems.add('${item['name'] ?? 'Item'} ($stock in stock, $qty in cart)');
       }
+    }
+    return problems;
+  }
+
+  /// Uses up one "limited uses" discount per completed sale, but only when the
+  /// discount was actually applicable to that sale.
+  void _consumeDiscountUses(List appliedDiscounts, double saleSubtotal) {
+    for (final applied in appliedDiscounts) {
+      if (applied is! Map) continue;
+      if (ProductPricingHelper.expiryTypeFor(applied) != 'limited') continue;
+      if (ProductPricingHelper.isDiscountExpired(applied)) continue;
+      if (!ProductPricingHelper.meetsMinSpend(applied, saleSubtotal)) continue;
+
+      final String barcode =
+      (applied['barcode']?.toString() ?? '').trim().toLowerCase();
+      if (barcode.isEmpty) continue;
+
+      final int index = Discounts.discounts.indexWhere(
+            (d) =>
+        d is Map &&
+            (d['barcode']?.toString() ?? '').trim().toLowerCase() == barcode,
+      );
+      if (index == -1 || Discounts.discounts[index] is! Map) continue;
+
+      final Map target = Discounts.discounts[index] as Map;
+      final int uses = ProductPricingHelper.remainingUsesFor(target);
+      target['remainingUses'] = uses > 0 ? uses - 1 : 0;
     }
   }
 
@@ -80,27 +153,7 @@ class _HomeScreenState extends State<HomeScreen> {
       if (_isDiscountRow(soldItem)) continue;
 
       final int soldQty = ProductPricingHelper.safeQuantity(soldItem);
-      final String barcode =
-      (soldItem['barcode']?.toString() ?? '').trim().toLowerCase();
-      final String name =
-      (soldItem['name']?.toString() ?? '').trim().toLowerCase();
-
-      int targetIndex = -1;
-      if (barcode.isNotEmpty) {
-        targetIndex = Products.products.indexWhere(
-              (product) =>
-          product is Map &&
-              (product['barcode']?.toString() ?? '').trim().toLowerCase() ==
-                  barcode,
-        );
-      }
-      if (targetIndex == -1 && name.isNotEmpty) {
-        targetIndex = Products.products.indexWhere(
-              (product) =>
-          product is Map &&
-              (product['name']?.toString() ?? '').trim().toLowerCase() == name,
-        );
-      }
+      final int targetIndex = _findProductIndex(soldItem);
 
       if (targetIndex != -1 && Products.products[targetIndex] is Map) {
         final Map<String, dynamic> targetProduct =
@@ -182,6 +235,17 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _completeSale(double amountTendered, String paymentMethod) {
+    final List<String> stockProblems = _stockProblems();
+    if (stockProblems.isNotEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Not enough stock: ${stockProblems.join('; ')}'),
+          duration: const Duration(seconds: 4),
+        ),
+      );
+      return;
+    }
+
     final DateTime now = DateTime.now();
     final Map<String, dynamic> saleRecord = _buildSaleRecord(
       now,
@@ -189,12 +253,17 @@ class _HomeScreenState extends State<HomeScreen> {
       paymentMethod: paymentMethod,
     );
     final List soldItems = (saleRecord['items'] as List?) ?? const [];
+    final List appliedDiscounts =
+        (saleRecord['discountsList'] as List?) ?? const [];
+    final double saleSubtotal =
+        (saleRecord['subtotal'] as num?)?.toDouble() ?? 0.0;
 
     setState(() {
       History.historyNotifier.value = [
         saleRecord,
         ...History.historyNotifier.value,
       ];
+      _consumeDiscountUses(appliedDiscounts, saleSubtotal);
       _deductStockFromProducts(soldItems);
       _resetItems(Products.products);
       _resetItems(Discounts.discounts);
@@ -210,15 +279,18 @@ class _HomeScreenState extends State<HomeScreen> {
       context: context,
       builder: (dialogCtx) => AlertDialog(
         contentPadding: const EdgeInsets.all(8),
-        content: SingleChildScrollView(
-          child: PrintReceiptWidget(
-            sale: saleRecord,
-            buttonLabel: 'Print Receipt',
-            amountTendered: amountTendered,
-            paymentMethod: paymentMethod,
-            onPrint: (sale) async {
-              // Call your shared receipt print service here.
-            },
+        content: SizedBox(
+          width: kIsWeb ? 380 : double.maxFinite,
+          child: SingleChildScrollView(
+            child: PrintReceiptWidget(
+              sale: saleRecord,
+              buttonLabel: 'Print Receipt',
+              amountTendered: amountTendered,
+              paymentMethod: paymentMethod,
+              onPrint: (sale) async {
+                // Add web printing logic here (e.g. browser print / PDF)
+              },
+            ),
           ),
         ),
         actions: [
@@ -249,7 +321,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.all(15),
+      padding: const EdgeInsets.symmetric(horizontal: 16),
       child: ListView(
         children: [
           CartSearchBar(

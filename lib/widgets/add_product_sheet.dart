@@ -7,6 +7,7 @@ import 'package:shopkeeper/utils/product_pricing_helper.dart';
 import 'package:shopkeeper/utils/product_promo_helper.dart';
 import 'package:shopkeeper/widgets/free_item_discount_section.dart';
 import 'package:shopkeeper/widgets/inline_barcode_scanner_box.dart';
+import 'package:shopkeeper/theme/app_theme.dart';
 
 class AddProductSheet extends StatefulWidget {
   final void Function(Map<String, dynamic> newProduct) onAddProduct;
@@ -227,6 +228,7 @@ class _AddProductSheetState extends State<AddProductSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.pal;
     final String currency = Currencies.selectedSymbol;
     final double bottomInset = MediaQuery.of(context).viewInsets.bottom;
 
@@ -378,9 +380,9 @@ class _AddProductSheetState extends State<AddProductSheet> {
                       style: ElevatedButton.styleFrom(
                         backgroundColor: isSelected
                             ? Theme.of(context).colorScheme.primary
-                            : Colors.grey.shade200,
+                            : p.surfaceAlt,
                         foregroundColor:
-                        isSelected ? Colors.white : Colors.black87,
+                        isSelected ? p.onPrimary : p.textPrimary,
                         elevation: isSelected ? 2 : 0,
                         padding: EdgeInsets.zero,
                       ),
@@ -421,8 +423,8 @@ class _AddProductSheetState extends State<AddProductSheet> {
               const SizedBox(height: 10),
               Text(
                 _errorMessage!,
-                style: const TextStyle(
-                  color: Colors.red,
+                style: TextStyle(
+                  color: p.danger,
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
                 ),

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:shopkeeper/utils/custom_colors.dart';
+import 'package:shopkeeper/theme/app_theme.dart';
+import 'package:shopkeeper/theme/app_widgets.dart';
 import 'package:shopkeeper/utils/custom_texts.dart';
 import 'package:shopkeeper/utils/lists.dart';
 import 'package:shopkeeper/widgets/add_discount_sheet.dart';
@@ -48,7 +49,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      showDragHandle: true,
       builder: (_) => AddDiscountSheet(
         onAddDiscount: ({
           required String name,
@@ -111,15 +112,14 @@ class _ProductsScreenState extends State<ProductsScreen> {
       );
 
     return Padding(
-      padding: const EdgeInsets.all(15),
+      padding: const EdgeInsets.symmetric(horizontal: 16),
       child: ListView(
         children: [
-          rowItems(),
-          const SizedBox(height: 10),
-          CustomTexts.titleText(title: 'Inventory & Admin'),
-          const SizedBox(height: 5),
+          const SizedBox(height: 4),
           inventory(lowStockCount),
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
+          rowItems(),
+          const SizedBox(height: 16),
           ShowProducts(
             title: 'Products',
             isForCart: false,
@@ -135,28 +135,25 @@ class _ProductsScreenState extends State<ProductsScreen> {
   }
 
   Widget rowItems() {
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: Row(
-        children: [
-          rowSingleItemCard(title: 'Add Product', icon: Icons.add, index: 0),
-          rowSingleItemCard(
-            title: 'Discounts',
-            icon: Icons.local_offer_outlined,
-            index: 1,
-          ),
-          rowSingleItemCard(
-            title: 'Out of Stock',
-            icon: Icons.remove_shopping_cart_outlined,
-            index: 2,
-          ),
-          rowSingleItemCard(
-            title: 'Search Product',
-            icon: Icons.search,
-            index: 3,
+    final actions = <List<dynamic>>[
+      [Icons.add_rounded, 'Add Product', 0],
+      [Icons.local_offer_outlined, 'Discounts', 1],
+      [Icons.remove_shopping_cart_outlined, 'Out of Stock', 2],
+      [Icons.search_rounded, 'Search', 3],
+    ];
+    return Row(
+      children: [
+        for (int i = 0; i < actions.length; i++) ...[
+          if (i > 0) const SizedBox(width: 8),
+          Expanded(
+            child: rowSingleItemCard(
+              icon: actions[i][0] as IconData,
+              title: actions[i][1] as String,
+              index: actions[i][2] as int,
+            ),
           ),
         ],
-      ),
+      ],
     );
   }
 
@@ -165,104 +162,117 @@ class _ProductsScreenState extends State<ProductsScreen> {
     required String title,
     required int index,
   }) {
-    return Card(
-      child: InkWell(
-        onTap: () {
-          switch (index) {
-            case 0:
-              addProductModalBottomSheet();
-              break;
-            case 1:
-              discountsModalBottomSheet();
-              break;
-            case 2:
-              stockOutModalBottomSheet();
-              break;
-            case 3:
-              searchProductModalBottomSheet();
-              break;
-          }
-        },
-        child: Padding(
-          padding: const EdgeInsets.all(10),
-          child: Column(
-            children: [
-              Icon(icon, size: 20, color: CustomColors.primaryColor),
-              const SizedBox(height: 5),
-              Text(
-                title,
-                style: const TextStyle(
-                  fontSize: 10,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ],
+    final p = context.pal;
+    return SurfaceCard(
+      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 4),
+      radius: 14,
+      onTap: () {
+        switch (index) {
+          case 0:
+            addProductModalBottomSheet();
+            break;
+          case 1:
+            discountsModalBottomSheet();
+            break;
+          case 2:
+            stockOutModalBottomSheet();
+            break;
+          case 3:
+            searchProductModalBottomSheet();
+            break;
+        }
+      },
+      child: Column(
+        children: [
+          IconBadge(icon, size: 36),
+          const SizedBox(height: 8),
+          Text(
+            title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              color: p.textPrimary,
+            ),
           ),
-        ),
+        ],
       ),
     );
   }
 
   Widget inventory(int lowStockCount) {
+    final p = context.pal;
+    final bool hasLow = lowStockCount > 0;
+    final Color alert = hasLow ? p.warning : p.success;
     return Row(
       children: [
         Expanded(
-          child: Card(
-            color: CustomColors.primaryColor,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: const Padding(
-              padding: EdgeInsets.all(20),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    "Today's Sales",
-                    style: TextStyle(color: Colors.white, fontSize: 10),
-                  ),
-                  TodaysSalesValueText(
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ],
+          child: Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [p.heroTop, p.heroBottom],
               ),
+              borderRadius: BorderRadius.circular(16),
+            ),
+            child: const Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  "Today's Sales",
+                  style: TextStyle(color: Colors.white70, fontSize: 12),
+                ),
+                SizedBox(height: 4),
+                TodaysSalesValueText(
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 18,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ],
             ),
           ),
         ),
+        const SizedBox(width: 10),
         Expanded(
-          child: Card(
-            color: Colors.orange.shade50,
-            shape: RoundedRectangleBorder(
-              side: BorderSide(color: Colors.orange.shade200),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: InkWell(
-              onTap: () => lowStockModalBottomSheet(),
-              child: Padding(
-                padding: const EdgeInsets.all(20),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+          child: SurfaceCard(
+            padding: const EdgeInsets.all(16),
+            borderColor: alert.withValues(alpha: 0.5),
+            onTap: () => lowStockModalBottomSheet(),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
                   children: [
+                    Icon(
+                      hasLow
+                          ? Icons.warning_amber_rounded
+                          : Icons.check_circle_outline_rounded,
+                      size: 14,
+                      color: alert,
+                    ),
+                    const SizedBox(width: 4),
                     Text(
                       'Low Stock Alert',
-                      style: TextStyle(
-                        color: Colors.orange.shade900,
-                        fontSize: 10,
-                      ),
-                    ),
-                    Text(
-                      '$lowStockCount Items',
-                      style: TextStyle(
-                        color: Colors.red.shade700,
-                        fontWeight: FontWeight.bold,
-                      ),
+                      style: TextStyle(color: p.textMuted, fontSize: 12),
                     ),
                   ],
                 ),
-              ),
+                const SizedBox(height: 4),
+                Text(
+                  '$lowStockCount Items',
+                  style: TextStyle(
+                    color: alert,
+                    fontSize: 18,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ],
             ),
           ),
         ),
@@ -274,7 +284,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      showDragHandle: true,
       builder: (_) => AddProductSheet(
         products: Products.products,
         onProductUpdated: _refreshScreen,
@@ -291,7 +301,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      showDragHandle: true,
       builder: (sheetContext) {
         return StatefulBuilder(
           builder: (context, setSheetState) {
@@ -348,7 +358,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
   void stockOutModalBottomSheet() {
     showModalBottomSheet(
       context: context,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      showDragHandle: true,
       builder: (context) {
         return SingleChildScrollView(
           padding: const EdgeInsets.all(10),
@@ -368,7 +378,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      showDragHandle: true,
       builder: (_) => SearchProductSheet(
         products: Products.products,
         onProductUpdated: _refreshScreen,
@@ -379,7 +389,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
   void lowStockModalBottomSheet() {
     showModalBottomSheet(
       context: context,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      showDragHandle: true,
       builder: (context) {
         return SingleChildScrollView(
           padding: const EdgeInsets.all(10),

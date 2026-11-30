@@ -1,7 +1,9 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:shopkeeper/theme/app_theme.dart';
+import 'package:shopkeeper/theme/app_widgets.dart';
 import 'package:shopkeeper/utils/barcode_actions.dart';
 import 'package:shopkeeper/utils/currencies.dart';
-import 'package:shopkeeper/utils/custom_colors.dart';
 import 'package:shopkeeper/utils/custom_texts.dart';
 import 'package:shopkeeper/utils/lists.dart';
 import 'package:shopkeeper/utils/product_pricing_helper.dart';
@@ -41,6 +43,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
     if (raw == null) return null;
     if (raw is DateTime) return raw;
     if (raw is int) return DateTime.fromMillisecondsSinceEpoch(raw);
+    if (raw is num) return DateTime.fromMillisecondsSinceEpoch(raw.toInt());
     return DateTime.tryParse(raw.toString());
   }
 
@@ -82,8 +85,9 @@ class _HistoryScreenState extends State<HistoryScreen> {
     }
 
     final double helperUnit = ProductPricingHelper.unitFinalPrice(item);
-    final double candidate =
-    helperUnit > 0 ? helperUnit : (sellingPrice - itemDiscount);
+    final double candidate = helperUnit > 0
+        ? helperUnit
+        : (sellingPrice - itemDiscount);
     final double fallback = (sellingPrice - itemDiscount).clamp(
       0.0,
       sellingPrice,
@@ -92,8 +96,9 @@ class _HistoryScreenState extends State<HistoryScreen> {
   }
 
   String _saleStatus(Map sale) {
-    final String raw =
-    (sale['status'] ?? sale['paymentStatus'] ?? 'paid').toString().trim();
+    final String raw = (sale['status'] ?? sale['paymentStatus'] ?? 'paid')
+        .toString()
+        .trim();
     if (raw.isEmpty) return 'Paid';
     return '${raw[0].toUpperCase()}${raw.substring(1).toLowerCase()}';
   }
@@ -108,7 +113,8 @@ class _HistoryScreenState extends State<HistoryScreen> {
   }
 
   double _saleTotal(Map sale) {
-    final dynamic rawTotal = sale['grandTotal'] ??
+    final dynamic rawTotal =
+        sale['grandTotal'] ??
         sale['total'] ??
         sale['amount'] ??
         sale['totalAmount'] ??
@@ -150,7 +156,8 @@ class _HistoryScreenState extends State<HistoryScreen> {
       );
       final double unitFinal = _effectiveUnitPrice(raw);
       itemsSubtotal += sellingPrice * qty;
-      itemDiscounts += ((sellingPrice - unitFinal).clamp(0.0, sellingPrice)) * qty;
+      itemDiscounts +=
+          ((sellingPrice - unitFinal).clamp(0.0, sellingPrice)) * qty;
     }
 
     double extraDiscount = 0.0;
@@ -158,8 +165,10 @@ class _HistoryScreenState extends State<HistoryScreen> {
       if (raw is! Map || !ProductPricingHelper.isDiscountRow(raw)) continue;
       if (raw['isSelected'] == false) continue;
       final double minSpend = ProductPricingHelper.minSpendFor(raw);
-      final double eligibleSubtotal =
-      (itemsSubtotal - itemDiscounts).clamp(0.0, double.infinity);
+      final double eligibleSubtotal = (itemsSubtotal - itemDiscounts).clamp(
+        0.0,
+        double.infinity,
+      );
       if (minSpend > 0 && eligibleSubtotal + 0.0001 < minSpend) continue;
 
       final double val = ProductPricingHelper.toDouble(
@@ -168,8 +177,10 @@ class _HistoryScreenState extends State<HistoryScreen> {
       );
       final String dType = raw['discountType']?.toString() ?? 'amount';
       if (ProductPricingHelper.isPercentageType(dType)) {
-        extraDiscount +=
-            ProductPricingHelper.percentageToAmount(eligibleSubtotal, val);
+        extraDiscount += ProductPricingHelper.percentageToAmount(
+          eligibleSubtotal,
+          val,
+        );
       } else {
         extraDiscount += val;
       }
@@ -182,10 +193,14 @@ class _HistoryScreenState extends State<HistoryScreen> {
       );
     }
 
-    final double totalDiscount =
-    (itemDiscounts + extraDiscount).clamp(0.0, itemsSubtotal);
-    final double netSubtotal =
-    (itemsSubtotal - totalDiscount).clamp(0.0, double.infinity);
+    final double totalDiscount = (itemDiscounts + extraDiscount).clamp(
+      0.0,
+      itemsSubtotal,
+    );
+    final double netSubtotal = (itemsSubtotal - totalDiscount).clamp(
+      0.0,
+      double.infinity,
+    );
 
     return {
       'subtotal': itemsSubtotal,
@@ -199,51 +214,54 @@ class _HistoryScreenState extends State<HistoryScreen> {
     final List chain = [];
     final List existingChain = (sale['receiptChain'] as List?) ?? const [];
     if (existingChain.isNotEmpty) {
-    for (final raw in existingChain) {
-    if (raw is Map) {
-    chain.add(Map<String, dynamic>.from(raw));
-    }
-    }
-    return chain;
+      for (final raw in existingChain) {
+        if (raw is Map) {
+          chain.add(Map<String, dynamic>.from(raw));
+        }
+      }
+      return chain;
     }
 
     final String originalReceiptNo =
-    (sale['originalReceiptNumber'] ?? sale['receiptNumber'] ?? '')
-        .toString();
-    final dynamic originalDate = sale['originalDate'] ??
-    sale['date'] ??
-    sale['createdAt'] ??
-    sale['timestamp'];
+        (sale['originalReceiptNumber'] ?? sale['receiptNumber'] ?? '')
+            .toString();
+    final dynamic originalDate =
+        sale['originalDate'] ??
+        sale['date'] ??
+        sale['createdAt'] ??
+        sale['timestamp'];
     final List originalItems =
-    (sale['originalItems'] as List?) ?? _saleItems(sale);
+        (sale['originalItems'] as List?) ?? _saleItems(sale);
 
     chain.add({
-    'stage': 'ORIGINAL RECEIPT',
-    'receiptNumber': originalReceiptNo,
-    'date': _parseSaleDate(originalDate)?.toIso8601String() ??
-    DateTime.now().toIso8601String(),
-    'proof': 'Original checkout transaction',
-    'items': originalItems,
+      'stage': 'ORIGINAL RECEIPT',
+      'receiptNumber': originalReceiptNo,
+      'date':
+          _parseSaleDate(originalDate)?.toIso8601String() ??
+          DateTime.now().toIso8601String(),
+      'proof': 'Original checkout transaction',
+      'items': originalItems,
     });
 
     final List existingReplacements =
-    (sale['replacementHistory'] as List?) ?? const [];
+        (sale['replacementHistory'] as List?) ?? const [];
     for (int i = 0; i < existingReplacements.length; i++) {
-    if (existingReplacements[i] is Map) {
-    final Map rep = existingReplacements[i] as Map;
-    chain.add({
-    'stage': rep['stage']?.toString() ?? 'REPLACEMENT #${i + 1}',
-    'receiptNumber': rep['receiptNumber']?.toString() ?? originalReceiptNo,
-    'date': rep['date']?.toString() ?? DateTime.now().toIso8601String(),
-    'proof': rep['proof']?.toString() ?? '',
-    'oldItems': rep['oldItems'] ?? const [],
-    'newItems': rep['newItems'] ?? const [],
-    'oldAmount': rep['oldAmount'],
-    'newAmount': rep['newAmount'],
-    'owedBy': rep['owedBy'],
-    'items': rep['items'] ?? const [],
-    });
-    }
+      if (existingReplacements[i] is Map) {
+        final Map rep = existingReplacements[i] as Map;
+        chain.add({
+          'stage': rep['stage']?.toString() ?? 'REPLACEMENT #${i + 1}',
+          'receiptNumber':
+              rep['receiptNumber']?.toString() ?? originalReceiptNo,
+          'date': rep['date']?.toString() ?? DateTime.now().toIso8601String(),
+          'proof': rep['proof']?.toString() ?? '',
+          'oldItems': rep['oldItems'] ?? const [],
+          'newItems': rep['newItems'] ?? const [],
+          'oldAmount': rep['oldAmount'],
+          'newAmount': rep['newAmount'],
+          'owedBy': rep['owedBy'],
+          'items': rep['items'] ?? const [],
+        });
+      }
     }
 
     return chain;
@@ -251,37 +269,37 @@ class _HistoryScreenState extends State<HistoryScreen> {
 
   int _findSaleIndexInHistory(Map sale) {
     final List currentList = History.historyNotifier.value;
-    final String targetReceiptNo =
-    (sale['receiptNumber']?.toString() ?? '').trim();
+    final String targetReceiptNo = (sale['receiptNumber']?.toString() ?? '')
+        .trim();
     final String targetOriginalReceiptNo =
-    (sale['originalReceiptNumber']?.toString() ?? '').trim();
-    final String targetBarcode =
-    (sale['receiptBarcode']?.toString() ?? '').trim();
+        (sale['originalReceiptNumber']?.toString() ?? '').trim();
+    final String targetBarcode = (sale['receiptBarcode']?.toString() ?? '')
+        .trim();
 
     int foundIndex = currentList.indexWhere((entry) => identical(entry, sale));
     if (foundIndex == -1 && targetBarcode.isNotEmpty) {
       foundIndex = currentList.indexWhere(
-            (entry) =>
-        entry is Map &&
+        (entry) =>
+            entry is Map &&
             (entry['receiptBarcode']?.toString() ?? '').trim() == targetBarcode,
       );
     }
     if (foundIndex == -1 && targetReceiptNo.isNotEmpty) {
       foundIndex = currentList.indexWhere(
-            (entry) =>
-        entry is Map &&
+        (entry) =>
+            entry is Map &&
             ((entry['receiptNumber']?.toString() ?? '').trim() ==
-                targetReceiptNo ||
+                    targetReceiptNo ||
                 (entry['originalReceiptNumber']?.toString() ?? '').trim() ==
                     targetReceiptNo),
       );
     }
     if (foundIndex == -1 && targetOriginalReceiptNo.isNotEmpty) {
       foundIndex = currentList.indexWhere(
-            (entry) =>
-        entry is Map &&
+        (entry) =>
+            entry is Map &&
             ((entry['originalReceiptNumber']?.toString() ?? '').trim() ==
-                targetOriginalReceiptNo ||
+                    targetOriginalReceiptNo ||
                 (entry['receiptNumber']?.toString() ?? '').trim() ==
                     targetOriginalReceiptNo),
       );
@@ -312,32 +330,37 @@ class _HistoryScreenState extends State<HistoryScreen> {
       final int qty = ProductPricingHelper.safeQuantity(rawItem);
       if (qty <= 0) continue;
 
-      final String barcode =
-      (rawItem['barcode']?.toString() ?? '').trim().toLowerCase();
-      final String name =
-      (rawItem['name']?.toString() ?? '').trim().toLowerCase();
+      final String barcode = (rawItem['barcode']?.toString() ?? '')
+          .trim()
+          .toLowerCase();
+      final String name = (rawItem['name']?.toString() ?? '')
+          .trim()
+          .toLowerCase();
 
       int targetIndex = -1;
       if (barcode.isNotEmpty) {
         targetIndex = Products.products.indexWhere(
-              (p) =>
-          p is Map &&
+          (p) =>
+              p is Map &&
               (p['barcode']?.toString() ?? '').trim().toLowerCase() == barcode,
         );
       }
       if (targetIndex == -1 && name.isNotEmpty) {
         targetIndex = Products.products.indexWhere(
-              (p) =>
-          p is Map &&
+          (p) =>
+              p is Map &&
               (p['name']?.toString() ?? '').trim().toLowerCase() == name,
         );
       }
 
       if (targetIndex != -1 && Products.products[targetIndex] is Map) {
-        final Map<String, dynamic> updatedProduct =
-        Map<String, dynamic>.from(Products.products[targetIndex] as Map);
-        final int currentStock =
-        ProductPricingHelper.toInt(updatedProduct['stock'], 0);
+        final Map<String, dynamic> updatedProduct = Map<String, dynamic>.from(
+          Products.products[targetIndex] as Map,
+        );
+        final int currentStock = ProductPricingHelper.toInt(
+          updatedProduct['stock'],
+          0,
+        );
         updatedProduct['stock'] = currentStock + qty;
         Products.products[targetIndex] = updatedProduct;
       }
@@ -348,13 +371,14 @@ class _HistoryScreenState extends State<HistoryScreen> {
     if (replacementProductName.trim().isEmpty || qty <= 0) return;
     final String lowerName = replacementProductName.trim().toLowerCase();
     final int idx = Products.products.indexWhere(
-          (p) =>
-      p is Map &&
+      (p) =>
+          p is Map &&
           (p['name']?.toString() ?? '').trim().toLowerCase() == lowerName,
     );
     if (idx != -1 && Products.products[idx] is Map) {
-      final Map<String, dynamic> updated =
-      Map<String, dynamic>.from(Products.products[idx] as Map);
+      final Map<String, dynamic> updated = Map<String, dynamic>.from(
+        Products.products[idx] as Map,
+      );
       final int currentStock = ProductPricingHelper.toInt(updated['stock'], 0);
       updated['stock'] = (currentStock - qty).clamp(0, 999999);
       Products.products[idx] = updated;
@@ -362,9 +386,9 @@ class _HistoryScreenState extends State<HistoryScreen> {
   }
 
   String _generateReplacementReceiptNumber(
-      String originalReceiptNo,
-      int replacementIndex,
-      ) {
+    String originalReceiptNo,
+    int replacementIndex,
+  ) {
     final String base = originalReceiptNo.trim().isNotEmpty
         ? originalReceiptNo.trim()
         : '${CustomTexts.storeNamePrefix}${DateTime.now().millisecondsSinceEpoch}';
@@ -372,47 +396,45 @@ class _HistoryScreenState extends State<HistoryScreen> {
   }
 
   Map<String, dynamic> _buildRefundedSale(
-      Map sale, {
-        List? selectedReturnEntries,
-      }) {
+    Map sale, {
+    List? selectedReturnEntries,
+  }) {
     final DateTime now = DateTime.now();
     final List chain = _ensureReceiptChain(sale);
     final List allItems = _saleItems(sale);
 
     final List existingRefunds = [];
-    final List rawExistingRefunds = (sale['refundHistory'] as List?) ?? const [];
+    final List rawExistingRefunds =
+        (sale['refundHistory'] as List?) ?? const [];
     for (final raw in rawExistingRefunds) {
-    if (raw is Map) {
-    existingRefunds.add(Map<String, dynamic>.from(raw));
-    }
+      if (raw is Map) {
+        existingRefunds.add(Map<String, dynamic>.from(raw));
+      }
     }
 
     final List productRows = [];
     for (int i = 0; i < allItems.length; i++) {
-    final raw = allItems[i];
-    if (raw is Map && !ProductPricingHelper.isDiscountRow(raw)) {
-    productRows.add({
-    'index': i,
-    'item': Map<String, dynamic>.from(raw),
-    });
-    }
+      final raw = allItems[i];
+      if (raw is Map && !ProductPricingHelper.isDiscountRow(raw)) {
+        productRows.add({'index': i, 'item': Map<String, dynamic>.from(raw)});
+      }
     }
 
     final Map<int, int> returnQtyByIndex = {};
     if (selectedReturnEntries != null && selectedReturnEntries.isNotEmpty) {
-    for (final entry in selectedReturnEntries) {
-    final int idx = entry['itemIndex'] as int;
-    final int qty = (entry['returnQty'] as int?) ?? 0;
-    if (qty > 0) {
-    returnQtyByIndex[idx] = qty;
-    }
-    }
+      for (final entry in selectedReturnEntries) {
+        final int idx = entry['itemIndex'] as int;
+        final int qty = (entry['returnQty'] as int?) ?? 0;
+        if (qty > 0) {
+          returnQtyByIndex[idx] = qty;
+        }
+      }
     } else {
-    for (final row in productRows) {
-    final int idx = row['index'] as int;
-    final Map item = row['item'] as Map;
-    returnQtyByIndex[idx] = ProductPricingHelper.safeQuantity(item);
-    }
+      for (final row in productRows) {
+        final int idx = row['index'] as int;
+        final Map item = row['item'] as Map;
+        returnQtyByIndex[idx] = ProductPricingHelper.safeQuantity(item);
+      }
     }
 
     final List returnedItemsList = [];
@@ -423,65 +445,69 @@ class _HistoryScreenState extends State<HistoryScreen> {
     int totalBoughtUnits = 0;
 
     for (int i = 0; i < allItems.length; i++) {
-    final raw = allItems[i];
-    if (raw is! Map) continue;
+      final raw = allItems[i];
+      if (raw is! Map) continue;
 
-    if (ProductPricingHelper.isDiscountRow(raw)) {
-    remainingItemsList.add(Map<String, dynamic>.from(raw));
-    continue;
-    }
+      if (ProductPricingHelper.isDiscountRow(raw)) {
+        remainingItemsList.add(Map<String, dynamic>.from(raw));
+        continue;
+      }
 
-    final Map<String, dynamic> itemMap = Map<String, dynamic>.from(raw);
-    final int boughtQty = ProductPricingHelper.safeQuantity(itemMap);
-    totalBoughtUnits += boughtQty;
+      final Map<String, dynamic> itemMap = Map<String, dynamic>.from(raw);
+      final int boughtQty = ProductPricingHelper.safeQuantity(itemMap);
+      totalBoughtUnits += boughtQty;
 
-    final int retQty = (returnQtyByIndex[i] ?? 0).clamp(0, boughtQty);
-    final double unitPrice = _effectiveUnitPrice(itemMap);
-    final String itemName = itemMap['name']?.toString() ?? 'Item';
+      final int retQty = (returnQtyByIndex[i] ?? 0).clamp(0, boughtQty);
+      final double unitPrice = _effectiveUnitPrice(itemMap);
+      final String itemName = itemMap['name']?.toString() ?? 'Item';
 
-    if (retQty > 0) {
-    totalReturnedUnits += retQty;
-    final double lineRefund = unitPrice * retQty;
-    refundedSubtotal += lineRefund;
-    returnedSummaryParts.add('$itemName (x$retQty)');
+      if (retQty > 0) {
+        totalReturnedUnits += retQty;
+        final double lineRefund = unitPrice * retQty;
+        refundedSubtotal += lineRefund;
+        returnedSummaryParts.add('$itemName (x$retQty)');
 
-    final Map<String, dynamic> retEntry = Map<String, dynamic>.from(itemMap);
-    retEntry['quantity'] = retQty;
-    retEntry['price'] = unitPrice;
-    returnedItemsList.add(retEntry);
-    }
+        final Map<String, dynamic> retEntry = Map<String, dynamic>.from(
+          itemMap,
+        );
+        retEntry['quantity'] = retQty;
+        retEntry['price'] = unitPrice;
+        returnedItemsList.add(retEntry);
+      }
 
-    final int keptQty = boughtQty - retQty;
-    if (keptQty > 0) {
-    final Map<String, dynamic> keptEntry = Map<String, dynamic>.from(itemMap);
-    keptEntry['quantity'] = keptQty;
-    remainingItemsList.add(keptEntry);
-    }
+      final int keptQty = boughtQty - retQty;
+      if (keptQty > 0) {
+        final Map<String, dynamic> keptEntry = Map<String, dynamic>.from(
+          itemMap,
+        );
+        keptEntry['quantity'] = keptQty;
+        remainingItemsList.add(keptEntry);
+      }
     }
 
     final bool isFullReturn =
-    totalBoughtUnits > 0 && totalReturnedUnits >= totalBoughtUnits;
+        totalBoughtUnits > 0 && totalReturnedUnits >= totalBoughtUnits;
     final double refundedTotal = refundedSubtotal;
 
     final int nextRefundNumber = existingRefunds.length + 1;
     final String returnLabel = returnedSummaryParts.isNotEmpty
-    ? returnedSummaryParts.join(', ')
+        ? returnedSummaryParts.join(', ')
         : 'All items';
     final String proof = isFullReturn
-    ? 'Refunded on ${_formatDateTime(now)} (${sale['receiptNumber'] ?? 'Receipt'}) — $returnLabel (${_formatMoney(refundedTotal)})'
+        ? 'Refunded on ${_formatDateTime(now)} (${sale['receiptNumber'] ?? 'Receipt'}) — $returnLabel (${_formatMoney(refundedTotal)})'
         : 'Partial Refund #$nextRefundNumber on ${_formatDateTime(now)} — $returnLabel (${_formatMoney(refundedTotal)})';
 
     final Map<String, dynamic> refundRecord = {
-    'stage': isFullReturn ? 'REFUNDED' : 'PARTIAL REFUND #$nextRefundNumber',
-    'receiptNumber': sale['receiptNumber']?.toString() ?? '',
-    'date': now.toIso8601String(),
-    'proof': proof,
-    'items': returnedItemsList,
-    'refundAmount': refundedTotal,
+      'stage': isFullReturn ? 'REFUNDED' : 'PARTIAL REFUND #$nextRefundNumber',
+      'receiptNumber': sale['receiptNumber']?.toString() ?? '',
+      'date': now.toIso8601String(),
+      'proof': proof,
+      'items': returnedItemsList,
+      'refundAmount': refundedTotal,
     };
 
     if (!isFullReturn) {
-    existingRefunds.add(refundRecord);
+      existingRefunds.add(refundRecord);
     }
 
     chain.add(refundRecord);
@@ -489,16 +515,16 @@ class _HistoryScreenState extends State<HistoryScreen> {
     final Map<String, dynamic> updatedSale = Map<String, dynamic>.from(sale);
     updatedSale['originalItems'] ??= List<dynamic>.from(allItems);
     updatedSale['originalReceiptNumber'] ??=
-    (sale['receiptNumber']?.toString() ?? '');
+        (sale['receiptNumber']?.toString() ?? '');
     updatedSale['originalDate'] ??=
-    _parseSaleDate(sale['date'] ?? sale['createdAt'] ?? sale['timestamp'])
-        ?.toIso8601String() ??
-    now.toIso8601String();
+        _parseSaleDate(sale['date'] ?? sale['createdAt'] ?? sale['timestamp'])
+            ?.toIso8601String() ??
+        now.toIso8601String();
     updatedSale['originalGrandTotal'] ??= _saleTotal(sale);
 
     if (returnedItemsList.isNotEmpty) {
-    _restoreStockForItems(returnedItemsList);
-    updatedSale['stockRestored'] = true;
+      _restoreStockForItems(returnedItemsList);
+      updatedSale['stockRestored'] = true;
     }
 
     updatedSale['returnedItems'] = returnedItemsList;
@@ -506,26 +532,28 @@ class _HistoryScreenState extends State<HistoryScreen> {
     updatedSale['refundHistory'] = existingRefunds;
 
     if (isFullReturn) {
-    updatedSale['status'] = 'Refunded';
-    updatedSale['paymentStatus'] = 'Refunded';
-    updatedSale['isRefunded'] = true;
-    updatedSale['isVoided'] = false;
-    updatedSale['refundedAt'] = now.toIso8601String();
+      updatedSale['status'] = 'Refunded';
+      updatedSale['paymentStatus'] = 'Refunded';
+      updatedSale['isRefunded'] = true;
+      updatedSale['isVoided'] = false;
+      updatedSale['refundedAt'] = now.toIso8601String();
     } else {
-    final Map<String, double> remSummary =
-    _computeCartSummary(remainingItemsList, sale);
-    updatedSale['items'] = remainingItemsList;
-    updatedSale['subtotal'] = remSummary['subtotal'] ?? 0.0;
-    updatedSale['discount'] = remSummary['discount'] ?? 0.0;
-    updatedSale['discounts'] = remSummary['discount'] ?? 0.0;
-    updatedSale['tax'] = remSummary['tax'] ?? 0.0;
-    updatedSale['grandTotal'] = remSummary['grandTotal'] ?? 0.0;
-    updatedSale['total'] = remSummary['grandTotal'] ?? 0.0;
-    updatedSale['status'] = 'Partial Refund';
-    updatedSale['paymentStatus'] = 'Partial Refund';
-    updatedSale['isRefunded'] = false;
-    updatedSale['isVoided'] = false;
-    updatedSale['partialRefundedAt'] = now.toIso8601String();
+      final Map<String, double> remSummary = _computeCartSummary(
+        remainingItemsList,
+        sale,
+      );
+      updatedSale['items'] = remainingItemsList;
+      updatedSale['subtotal'] = remSummary['subtotal'] ?? 0.0;
+      updatedSale['discount'] = remSummary['discount'] ?? 0.0;
+      updatedSale['discounts'] = remSummary['discount'] ?? 0.0;
+      updatedSale['tax'] = remSummary['tax'] ?? 0.0;
+      updatedSale['grandTotal'] = remSummary['grandTotal'] ?? 0.0;
+      updatedSale['total'] = remSummary['grandTotal'] ?? 0.0;
+      updatedSale['status'] = 'Partial Refund';
+      updatedSale['paymentStatus'] = 'Partial Refund';
+      updatedSale['isRefunded'] = false;
+      updatedSale['isVoided'] = false;
+      updatedSale['partialRefundedAt'] = now.toIso8601String();
     }
 
     updatedSale['replacementProof'] = proof;
@@ -576,61 +604,67 @@ class _HistoryScreenState extends State<HistoryScreen> {
     String? owedByOverride, // 'customer' | 'me' | null (auto from price diff)
   }) {
     final List chain = _ensureReceiptChain(sale);
-    final List originalItemsList =
-    List<dynamic>.from((sale['originalItems'] as List?) ?? _saleItems(sale));
+    final List originalItemsList = List<dynamic>.from(
+      (sale['originalItems'] as List?) ?? _saleItems(sale),
+    );
     final String originalReceiptNo =
-    (sale['originalReceiptNumber'] ??
-    sale['receiptNumber'] ??
-    chain.first['receiptNumber'] ??
-    '')
-        .toString()
-        .trim();
-    final dynamic rawOriginalDate = sale['originalDate'] ??
-    sale['date'] ??
-    sale['createdAt'] ??
-    sale['timestamp'];
+        (sale['originalReceiptNumber'] ??
+                sale['receiptNumber'] ??
+                chain.first['receiptNumber'] ??
+                '')
+            .toString()
+            .trim();
+    final dynamic rawOriginalDate =
+        sale['originalDate'] ??
+        sale['date'] ??
+        sale['createdAt'] ??
+        sale['timestamp'];
     final String originalDateIso =
-    _parseSaleDate(rawOriginalDate)?.toIso8601String() ??
-    DateTime.now().toIso8601String();
+        _parseSaleDate(rawOriginalDate)?.toIso8601String() ??
+        DateTime.now().toIso8601String();
 
-    final Map<String, double> originalSummary =
-    _computeCartSummary(originalItemsList, sale);
+    final Map<String, double> originalSummary = _computeCartSummary(
+      originalItemsList,
+      sale,
+    );
     final double origSubtotal = sale['originalSubtotal'] != null
-    ? ProductPricingHelper.toDouble(sale['originalSubtotal'])
+        ? ProductPricingHelper.toDouble(sale['originalSubtotal'])
         : (originalSummary['subtotal'] ?? 0.0);
     final double origDiscounts = sale['originalDiscounts'] != null
-    ? ProductPricingHelper.toDouble(sale['originalDiscounts'])
+        ? ProductPricingHelper.toDouble(sale['originalDiscounts'])
         : (originalSummary['discount'] ?? 0.0);
     final double origTax = sale['originalTax'] != null
-    ? ProductPricingHelper.toDouble(sale['originalTax'])
+        ? ProductPricingHelper.toDouble(sale['originalTax'])
         : (originalSummary['tax'] ?? 0.0);
     final double origGrandTotal = sale['originalGrandTotal'] != null
-    ? ProductPricingHelper.toDouble(sale['originalGrandTotal'])
+        ? ProductPricingHelper.toDouble(sale['originalGrandTotal'])
         : (_saleTotal(sale) > 0
-    ? _saleTotal(sale)
-        : (originalSummary['grandTotal'] ?? 0.0));
+              ? _saleTotal(sale)
+              : (originalSummary['grandTotal'] ?? 0.0));
 
-    final String preservedBarcode =
-    (sale['receiptBarcode']?.toString() ?? '').trim();
+    final String preservedBarcode = (sale['receiptBarcode']?.toString() ?? '')
+        .trim();
 
     final List existingReplacements = [];
     final List rawExistingReps =
-    (sale['replacementHistory'] as List?) ?? const [];
+        (sale['replacementHistory'] as List?) ?? const [];
     for (final raw in rawExistingReps) {
-    if (raw is Map) {
-    existingReplacements.add(Map<String, dynamic>.from(raw));
-    }
+      if (raw is Map) {
+        existingReplacements.add(Map<String, dynamic>.from(raw));
+      }
     }
 
     final int nextRepNumber = existingReplacements.length + 1;
-    final String newReceiptNo =
-    _generateReplacementReceiptNumber(originalReceiptNo, nextRepNumber);
+    final String newReceiptNo = _generateReplacementReceiptNumber(
+      originalReceiptNo,
+      nextRepNumber,
+    );
     final DateTime now = DateTime.now();
 
     final Map<int, List> entriesByItemIndex = {};
     for (final entry in replacementEntries) {
-    final int idx = entry['itemIndex'] as int;
-    entriesByItemIndex.putIfAbsent(idx, () => []).add(entry);
+      final int idx = entry['itemIndex'] as int;
+      entriesByItemIndex.putIfAbsent(idx, () => []).add(entry);
     }
 
     final List rawSaleItems = _saleItems(sale);
@@ -644,171 +678,183 @@ class _HistoryScreenState extends State<HistoryScreen> {
     double totalNewPrice = 0.0;
 
     for (int i = 0; i < rawSaleItems.length; i++) {
-    final raw = rawSaleItems[i];
-    if (raw is! Map) continue;
-    final Map<String, dynamic> baseItem = Map<String, dynamic>.from(raw);
+      final raw = rawSaleItems[i];
+      if (raw is! Map) continue;
+      final Map<String, dynamic> baseItem = Map<String, dynamic>.from(raw);
 
-    if (entriesByItemIndex.containsKey(i)) {
-    final int totalItemQty = ProductPricingHelper.safeQuantity(baseItem);
-    final double oldUnitEffective = _effectiveUnitPrice(baseItem);
-    final String origName = baseItem['name']?.toString() ?? 'Item';
+      if (entriesByItemIndex.containsKey(i)) {
+        final int totalItemQty = ProductPricingHelper.safeQuantity(baseItem);
+        final double oldUnitEffective = _effectiveUnitPrice(baseItem);
+        final String origName = baseItem['name']?.toString() ?? 'Item';
 
-    int totalPrevReplacedQty = 0;
-    for (final repEntry in entriesByItemIndex[i]!) {
-    final int pQty =
-    ((repEntry['prevQty'] ?? repEntry['qty']) as int? ?? 1)
-        .clamp(1, totalItemQty);
-    totalPrevReplacedQty += pQty;
-    }
-    totalPrevReplacedQty = totalPrevReplacedQty.clamp(1, totalItemQty);
+        int totalPrevReplacedQty = 0;
+        for (final repEntry in entriesByItemIndex[i]!) {
+          final int pQty =
+              ((repEntry['prevQty'] ?? repEntry['qty']) as int? ?? 1).clamp(
+                1,
+                totalItemQty,
+              );
+          totalPrevReplacedQty += pQty;
+        }
+        totalPrevReplacedQty = totalPrevReplacedQty.clamp(1, totalItemQty);
 
-    final int remainingQty = (totalItemQty - totalPrevReplacedQty).clamp(
-    0,
-    totalItemQty,
-    );
-    if (remainingQty > 0) {
-    final Map<String, dynamic> keptItem =
-    Map<String, dynamic>.from(baseItem);
-    keptItem['quantity'] = remainingQty;
-    updatedItems.add(keptItem);
-    }
+        final int remainingQty = (totalItemQty - totalPrevReplacedQty).clamp(
+          0,
+          totalItemQty,
+        );
+        if (remainingQty > 0) {
+          final Map<String, dynamic> keptItem = Map<String, dynamic>.from(
+            baseItem,
+          );
+          keptItem['quantity'] = remainingQty;
+          updatedItems.add(keptItem);
+        }
 
-    int distributedPrevQty = 0;
-    final List itemRepList = entriesByItemIndex[i]!;
-    for (int r = 0; r < itemRepList.length; r++) {
-    final Map<String, dynamic> repEntry = itemRepList[r];
-    int prevQty =
-    ((repEntry['prevQty'] ?? repEntry['qty']) as int? ?? 1)
-        .clamp(1, totalPrevReplacedQty);
-    if (r == itemRepList.length - 1) {
-    prevQty = (totalPrevReplacedQty - distributedPrevQty)
-        .clamp(1, totalPrevReplacedQty);
-    } else {
-    prevQty = prevQty.clamp(
-    1,
-    (totalPrevReplacedQty - distributedPrevQty)
-        .clamp(1, totalPrevReplacedQty),
-    );
-    }
-    distributedPrevQty += prevQty;
+        int distributedPrevQty = 0;
+        final List itemRepList = entriesByItemIndex[i]!;
+        for (int r = 0; r < itemRepList.length; r++) {
+          final Map<String, dynamic> repEntry = itemRepList[r];
+          int prevQty = ((repEntry['prevQty'] ?? repEntry['qty']) as int? ?? 1)
+              .clamp(1, totalPrevReplacedQty);
+          if (r == itemRepList.length - 1) {
+            prevQty = (totalPrevReplacedQty - distributedPrevQty).clamp(
+              1,
+              totalPrevReplacedQty,
+            );
+          } else {
+            prevQty = prevQty.clamp(
+              1,
+              (totalPrevReplacedQty - distributedPrevQty).clamp(
+                1,
+                totalPrevReplacedQty,
+              ),
+            );
+          }
+          distributedPrevQty += prevQty;
 
-    final int newQty =
-    ((repEntry['newQty'] ?? repEntry['qty'] ?? prevQty) as int)
-        .clamp(1, 999999);
+          final int newQty =
+              ((repEntry['newQty'] ?? repEntry['qty'] ?? prevQty) as int).clamp(
+                1,
+                999999,
+              );
 
-    final String replacedWithName =
-    repEntry['replacementProduct']?.toString() ?? '';
+          final String replacedWithName =
+              repEntry['replacementProduct']?.toString() ?? '';
 
-    returnedItems.add({
-    ...Map<String, dynamic>.from(baseItem),
-    'quantity': prevQty,
-    });
+          returnedItems.add({
+            ...Map<String, dynamic>.from(baseItem),
+            'quantity': prevQty,
+          });
 
-    final Map<String, dynamic>? matchedProduct =
-    _findProductByName(replacedWithName);
-    final Map<String, dynamic> replacedItem =
-    Map<String, dynamic>.from(baseItem);
+          final Map<String, dynamic>? matchedProduct = _findProductByName(
+            replacedWithName,
+          );
+          final Map<String, dynamic> replacedItem = Map<String, dynamic>.from(
+            baseItem,
+          );
 
-    if (matchedProduct != null) {
-    replacedItem['name'] = matchedProduct['name'] ?? replacedWithName;
-    replacedItem['barcode'] =
-    matchedProduct['barcode'] ?? replacedItem['barcode'];
-    replacedItem['price'] =
-    matchedProduct['price'] ?? replacedItem['price'];
-    replacedItem['discountType'] =
-    matchedProduct['discountType'] ?? 'amount';
-    replacedItem['discountValue'] =
-    matchedProduct['discountValue'] ?? 0.0;
-    replacedItem['discount'] = replacedItem['discountValue'];
-    replacedItem['freeCount'] = matchedProduct['freeCount'] ?? 0;
-    replacedItem['freeProductName'] =
-    matchedProduct['freeProductName'] ?? '';
-    replacedItem['freeProductPrice'] =
-    matchedProduct['freeProductPrice'] ?? 0.0;
-    replacedItem['freeProductQty'] =
-    matchedProduct['freeProductQty'] ?? 0;
-    } else if (replacedWithName.isNotEmpty) {
-    replacedItem['name'] = replacedWithName;
-    }
+          if (matchedProduct != null) {
+            replacedItem['name'] = matchedProduct['name'] ?? replacedWithName;
+            replacedItem['barcode'] =
+                matchedProduct['barcode'] ?? replacedItem['barcode'];
+            replacedItem['price'] =
+                matchedProduct['price'] ?? replacedItem['price'];
+            replacedItem['discountType'] =
+                matchedProduct['discountType'] ?? 'amount';
+            replacedItem['discountValue'] =
+                matchedProduct['discountValue'] ?? 0.0;
+            replacedItem['discount'] = replacedItem['discountValue'];
+            replacedItem['freeCount'] = matchedProduct['freeCount'] ?? 0;
+            replacedItem['freeProductName'] =
+                matchedProduct['freeProductName'] ?? '';
+            replacedItem['freeProductPrice'] =
+                matchedProduct['freeProductPrice'] ?? 0.0;
+            replacedItem['freeProductQty'] =
+                matchedProduct['freeProductQty'] ?? 0;
+          } else if (replacedWithName.isNotEmpty) {
+            replacedItem['name'] = replacedWithName;
+          }
 
-    replacedItem['quantity'] = newQty;
-    updatedItems.add(replacedItem);
+          replacedItem['quantity'] = newQty;
+          updatedItems.add(replacedItem);
 
-    final double newUnitEffective = _effectiveUnitPrice(replacedItem);
-    final double linePrevAmount = oldUnitEffective * prevQty;
-    final double lineNewAmount = newUnitEffective * newQty;
+          final double newUnitEffective = _effectiveUnitPrice(replacedItem);
+          final double linePrevAmount = oldUnitEffective * prevQty;
+          final double lineNewAmount = newUnitEffective * newQty;
 
-    totalPrevPrice += linePrevAmount;
-    totalNewPrice += lineNewAmount;
+          totalPrevPrice += linePrevAmount;
+          totalNewPrice += lineNewAmount;
 
-    oldItemsSnapshot.add({
-    'name': origName,
-    'quantity': prevQty,
-    'price': oldUnitEffective,
-    });
+          oldItemsSnapshot.add({
+            'name': origName,
+            'quantity': prevQty,
+            'price': oldUnitEffective,
+          });
 
-    newItemsSnapshot.add({
-    'name': replacedItem['name']?.toString() ?? replacedWithName,
-    'quantity': newQty,
-    'price': newUnitEffective,
-    });
+          newItemsSnapshot.add({
+            'name': replacedItem['name']?.toString() ?? replacedWithName,
+            'quantity': newQty,
+            'price': newUnitEffective,
+          });
 
-    _deductStockForReplacement(replacedWithName, newQty);
+          _deductStockForReplacement(replacedWithName, newQty);
 
-    final double diff = (lineNewAmount - linePrevAmount).abs();
-    final String resolvedOwer = owedByOverride ??
-    (lineNewAmount > linePrevAmount
-    ? 'customer'
-        : lineNewAmount < linePrevAmount
-    ? 'me'
-        : 'even');
-    final String owerLabel = resolvedOwer == 'customer'
-    ? 'Balance Due:'
-        : resolvedOwer == 'me'
-    ? 'Refund Due:'
-        : 'Even Exchange:';
+          final double diff = (lineNewAmount - linePrevAmount).abs();
+          final String resolvedOwer =
+              owedByOverride ??
+              (lineNewAmount > linePrevAmount
+                  ? 'customer'
+                  : lineNewAmount < linePrevAmount
+                  ? 'me'
+                  : 'even');
+          final String owerLabel = resolvedOwer == 'customer'
+              ? 'Balance Due:'
+              : resolvedOwer == 'me'
+              ? 'Refund Due:'
+              : 'Even Exchange:';
 
-    proofLines.add(
-    'Replaced ${prevQty}x "$origName" -> ${newQty}x "${replacedItem['name']}" ($owerLabel ${_formatMoney(diff)})',
-    );
-    }
-    } else {
-    updatedItems.add(baseItem);
-    }
+          proofLines.add(
+            'Replaced ${prevQty}x "$origName" -> ${newQty}x "${replacedItem['name']}" ($owerLabel ${_formatMoney(diff)})',
+          );
+        }
+      } else {
+        updatedItems.add(baseItem);
+      }
     }
 
     if (sale['stockRestored'] != true && returnedItems.isNotEmpty) {
-    _restoreStockForItems(returnedItems);
+      _restoreStockForItems(returnedItems);
     }
 
     final Map<String, double> summary = _computeCartSummary(updatedItems, sale);
     final double netDelta = totalNewPrice - totalPrevPrice;
-    final String resolvedOwer = owedByOverride ??
-    (netDelta > 0
-    ? 'customer'
-        : netDelta < 0
-    ? 'me'
-        : 'even');
+    final String resolvedOwer =
+        owedByOverride ??
+        (netDelta > 0
+            ? 'customer'
+            : netDelta < 0
+            ? 'me'
+            : 'even');
     final String owerLabel = resolvedOwer == 'customer'
-    ? 'Balance Due:'
+        ? 'Balance Due:'
         : resolvedOwer == 'me'
-    ? 'Refund Due:'
+        ? 'Refund Due:'
         : 'Even Exchange:';
 
     final String singleEventProof =
-    '${proofLines.join(' | ')} — $owerLabel ${_formatMoney(netDelta.abs())} (Date: ${_formatDateTime(now)})';
+        '${proofLines.join(' | ')} — $owerLabel ${_formatMoney(netDelta.abs())} (Date: ${_formatDateTime(now)})';
 
     final Map<String, dynamic> newRepRecord = {
-    'stage': 'REPLACEMENT #$nextRepNumber',
-    'receiptNumber': newReceiptNo,
-    'date': now.toIso8601String(),
-    'proof': singleEventProof,
-    'oldItems': oldItemsSnapshot,
-    'newItems': newItemsSnapshot,
-    'oldAmount': totalPrevPrice,
-    'newAmount': totalNewPrice,
-    'owedBy': resolvedOwer,
-    'items': newItemsSnapshot,
+      'stage': 'REPLACEMENT #$nextRepNumber',
+      'receiptNumber': newReceiptNo,
+      'date': now.toIso8601String(),
+      'proof': singleEventProof,
+      'oldItems': oldItemsSnapshot,
+      'newItems': newItemsSnapshot,
+      'oldAmount': totalPrevPrice,
+      'newAmount': totalNewPrice,
+      'owedBy': resolvedOwer,
+      'items': newItemsSnapshot,
     };
 
     existingReplacements.add(newRepRecord);
@@ -819,34 +865,34 @@ class _HistoryScreenState extends State<HistoryScreen> {
         .join('\n');
 
     return {
-    ...Map<String, dynamic>.from(sale),
-    'items': updatedItems,
-    'originalItems': originalItemsList,
-    'originalReceiptNumber': originalReceiptNo,
-    'originalDate': originalDateIso,
-    'originalSubtotal': origSubtotal,
-    'originalDiscounts': origDiscounts,
-    'originalTax': origTax,
-    'originalGrandTotal': origGrandTotal,
-    'subtotal': summary['subtotal'] ?? 0.0,
-    'discount': summary['discount'] ?? 0.0,
-    'discounts': summary['discount'] ?? 0.0,
-    'tax': summary['tax'] ?? 0.0,
-    'grandTotal': summary['grandTotal'] ?? 0.0,
-    'total': summary['grandTotal'] ?? 0.0,
-    'receiptNumber': newReceiptNo,
-    'receiptBarcode': preservedBarcode,
-    'status': 'Replaced',
-    'paymentStatus': 'Replaced',
-    'isReplaced': true,
-    'isRefunded': false,
-    'isVoided': false,
-    'stockRestored': true,
-    'replacementProof': combinedProof,
-    'receiptChain': chain,
-    'replacementHistory': existingReplacements,
-    'replacedAt': now.toIso8601String(),
-    'updatedAt': now.toIso8601String(),
+      ...Map<String, dynamic>.from(sale),
+      'items': updatedItems,
+      'originalItems': originalItemsList,
+      'originalReceiptNumber': originalReceiptNo,
+      'originalDate': originalDateIso,
+      'originalSubtotal': origSubtotal,
+      'originalDiscounts': origDiscounts,
+      'originalTax': origTax,
+      'originalGrandTotal': origGrandTotal,
+      'subtotal': summary['subtotal'] ?? 0.0,
+      'discount': summary['discount'] ?? 0.0,
+      'discounts': summary['discount'] ?? 0.0,
+      'tax': summary['tax'] ?? 0.0,
+      'grandTotal': summary['grandTotal'] ?? 0.0,
+      'total': summary['grandTotal'] ?? 0.0,
+      'receiptNumber': newReceiptNo,
+      'receiptBarcode': preservedBarcode,
+      'status': 'Replaced',
+      'paymentStatus': 'Replaced',
+      'isReplaced': true,
+      'isRefunded': false,
+      'isVoided': false,
+      'stockRestored': true,
+      'replacementProof': combinedProof,
+      'receiptChain': chain,
+      'replacementHistory': existingReplacements,
+      'replacedAt': now.toIso8601String(),
+      'updatedAt': now.toIso8601String(),
     };
   }
 
@@ -899,8 +945,11 @@ class _HistoryScreenState extends State<HistoryScreen> {
           fontSize: 18,
           isLightColor: false,
         ),
-        content: SingleChildScrollView(
-          child: PrintReceiptWidget(sale: saleMap),
+        content: SizedBox(
+          width: kIsWeb ? 380 : double.maxFinite,
+          child: SingleChildScrollView(
+            child: PrintReceiptWidget(sale: saleMap),
+          ),
         ),
         actions: [
           TextButton(
@@ -913,16 +962,14 @@ class _HistoryScreenState extends State<HistoryScreen> {
   }
 
   void _openRefundOrReplaceDialog(Map sale) {
+    final p = context.pal;
     final List indexedSaleItems = [];
     final List allRawItems = _saleItems(sale);
     for (int i = 0; i < allRawItems.length; i++) {
-    final raw = allRawItems[i];
-    if (raw is Map && !ProductPricingHelper.isDiscountRow(raw)) {
-    indexedSaleItems.add({
-    'saleIndex': i,
-    'item': raw,
-    });
-    }
+      final raw = allRawItems[i];
+      if (raw is Map && !ProductPricingHelper.isDiscountRow(raw)) {
+        indexedSaleItems.add({'saleIndex': i, 'item': raw});
+      }
     }
 
     final List<String> availableProductNames = Products.products
@@ -937,765 +984,784 @@ class _HistoryScreenState extends State<HistoryScreen> {
     bool userSelectedOwer = false;
 
     final Map<int, bool> selectedForReturn = {
-    for (int i = 0; i < indexedSaleItems.length; i++) i: true,
+      for (int i = 0; i < indexedSaleItems.length; i++) i: true,
     };
     final Map<int, int> returnQtyPerItem = {
-    for (int i = 0; i < indexedSaleItems.length; i++)
-    i: ProductPricingHelper.safeQuantity(indexedSaleItems[i]['item'] as Map)
-        .clamp(1, 999999),
+      for (int i = 0; i < indexedSaleItems.length; i++)
+        i: ProductPricingHelper.safeQuantity(indexedSaleItems[i]['item'] as Map)
+            .clamp(1, 999999),
     };
 
     final Map<int, bool> selectedForReplace = {
-    for (int i = 0; i < indexedSaleItems.length; i++) i: i == 0,
+      for (int i = 0; i < indexedSaleItems.length; i++) i: i == 0,
     };
     final Map<int, int> prevQtyPerItem = {
-    for (int i = 0; i < indexedSaleItems.length; i++)
-    i: 1.clamp(
-    1,
-    ProductPricingHelper.safeQuantity(indexedSaleItems[i]['item'] as Map),
-    ),
+      for (int i = 0; i < indexedSaleItems.length; i++)
+        i: 1.clamp(
+          1,
+          ProductPricingHelper.safeQuantity(indexedSaleItems[i]['item'] as Map),
+        ),
     };
     final Map<int, int> newQtyPerItem = {
-    for (int i = 0; i < indexedSaleItems.length; i++) i: 1,
+      for (int i = 0; i < indexedSaleItems.length; i++) i: 1,
     };
     final Map<int, String> chosenReplacementProduct = {
-    for (int i = 0; i < indexedSaleItems.length; i++)
-    i: (() {
-    final String origName =
-    (indexedSaleItems[i]['item'] as Map)['name']?.toString() ?? '';
-    if (availableProductNames.contains(origName)) return origName;
-    return availableProductNames.isNotEmpty
-    ? availableProductNames.first
-        : origName;
-    })(),
+      for (int i = 0; i < indexedSaleItems.length; i++)
+        i: (() {
+          final String origName =
+              (indexedSaleItems[i]['item'] as Map)['name']?.toString() ?? '';
+          if (availableProductNames.contains(origName)) return origName;
+          return availableProductNames.isNotEmpty
+              ? availableProductNames.first
+              : origName;
+        })(),
     };
     String? validationError;
 
-    void syncAutoOwer(
-    void Function(void Function()) setDialogState,
-    ) {
-    if (userSelectedOwer) return;
-    double oldSum = 0.0;
-    double newSum = 0.0;
-    for (int i = 0; i < indexedSaleItems.length; i++) {
-    if (selectedForReplace[i] != true) continue;
-    final Map item = indexedSaleItems[i]['item'] as Map;
-    final int maxPrev =
-    ProductPricingHelper.safeQuantity(item).clamp(1, 999999);
-    final int pQty = (prevQtyPerItem[i] ?? 1).clamp(1, maxPrev);
-    final int nQty = (newQtyPerItem[i] ?? 1).clamp(1, 999999);
-    final double oldUnit = _effectiveUnitPrice(item);
-    final String repName = chosenReplacementProduct[i] ?? '';
-    final Map<String, dynamic>? matched = _findProductByName(repName);
-    final double newUnit =
-    matched != null ? _effectiveUnitPrice(matched) : oldUnit;
-    oldSum += oldUnit * pQty;
-    newSum += newUnit * nQty;
-    }
-    setDialogState(() {
-    owedBy = newSum >= oldSum ? 'customer' : 'me';
-    });
+    void syncAutoOwer(void Function(void Function()) setDialogState) {
+      if (userSelectedOwer) return;
+      double oldSum = 0.0;
+      double newSum = 0.0;
+      for (int i = 0; i < indexedSaleItems.length; i++) {
+        if (selectedForReplace[i] != true) continue;
+        final Map item = indexedSaleItems[i]['item'] as Map;
+        final int maxPrev = ProductPricingHelper.safeQuantity(item)
+            .clamp(1, 999999);
+        final int pQty = (prevQtyPerItem[i] ?? 1).clamp(1, maxPrev);
+        final int nQty = (newQtyPerItem[i] ?? 1).clamp(1, 999999);
+        final double oldUnit = _effectiveUnitPrice(item);
+        final String repName = chosenReplacementProduct[i] ?? '';
+        final Map<String, dynamic>? matched = _findProductByName(repName);
+        final double newUnit = matched != null
+            ? _effectiveUnitPrice(matched)
+            : oldUnit;
+        oldSum += oldUnit * pQty;
+        newSum += newUnit * nQty;
+      }
+      setDialogState(() {
+        owedBy = newSum >= oldSum ? 'customer' : 'me';
+      });
     }
 
     showDialog(
-    context: context,
-    builder: (dialogCtx) {
-    return StatefulBuilder(
-    builder: (context, setDialogState) {
-    if (!userSelectedOwer && mode == 'replace') {
-    double oldSum = 0.0;
-    double newSum = 0.0;
-    for (int i = 0; i < indexedSaleItems.length; i++) {
-    if (selectedForReplace[i] != true) continue;
-    final Map item = indexedSaleItems[i]['item'] as Map;
-    final int maxPrev =
-    ProductPricingHelper.safeQuantity(item).clamp(1, 999999);
-    final int pQty = (prevQtyPerItem[i] ?? 1).clamp(1, maxPrev);
-    final int nQty = (newQtyPerItem[i] ?? 1).clamp(1, 999999);
-    final double oldUnit = _effectiveUnitPrice(item);
-    final String repName = chosenReplacementProduct[i] ?? '';
-    final Map<String, dynamic>? matched = _findProductByName(repName);
-    final double newUnit =
-    matched != null ? _effectiveUnitPrice(matched) : oldUnit;
-    oldSum += oldUnit * pQty;
-    newSum += newUnit * nQty;
-    }
-    owedBy = newSum >= oldSum ? 'customer' : 'me';
-    }
+      context: context,
+      builder: (dialogCtx) {
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            if (!userSelectedOwer && mode == 'replace') {
+              double oldSum = 0.0;
+              double newSum = 0.0;
+              for (int i = 0; i < indexedSaleItems.length; i++) {
+                if (selectedForReplace[i] != true) continue;
+                final Map item = indexedSaleItems[i]['item'] as Map;
+                final int maxPrev = ProductPricingHelper.safeQuantity(item)
+                    .clamp(1, 999999);
+                final int pQty = (prevQtyPerItem[i] ?? 1).clamp(1, maxPrev);
+                final int nQty = (newQtyPerItem[i] ?? 1).clamp(1, 999999);
+                final double oldUnit = _effectiveUnitPrice(item);
+                final String repName = chosenReplacementProduct[i] ?? '';
+                final Map<String, dynamic>? matched = _findProductByName(
+                  repName,
+                );
+                final double newUnit = matched != null
+                    ? _effectiveUnitPrice(matched)
+                    : oldUnit;
+                oldSum += oldUnit * pQty;
+                newSum += newUnit * nQty;
+              }
+              owedBy = newSum >= oldSum ? 'customer' : 'me';
+            }
 
-    List collectSelectedReturns() {
-    final List pickedReturns = [];
-    for (int i = 0; i < indexedSaleItems.length; i++) {
-    if (selectedForReturn[i] == true) {
-    final Map item = indexedSaleItems[i]['item'] as Map;
-    final int maxQty =
-    ProductPricingHelper.safeQuantity(item).clamp(1, 999999);
-    final int chosenQty =
-    (returnQtyPerItem[i] ?? maxQty).clamp(1, maxQty);
-    pickedReturns.add({
-    'itemIndex': indexedSaleItems[i]['saleIndex'],
-    'item': item,
-    'returnQty': chosenQty,
-    });
-    }
-    }
-    return pickedReturns;
-    }
+            List collectSelectedReturns() {
+              final List pickedReturns = [];
+              for (int i = 0; i < indexedSaleItems.length; i++) {
+                if (selectedForReturn[i] == true) {
+                  final Map item = indexedSaleItems[i]['item'] as Map;
+                  final int maxQty = ProductPricingHelper.safeQuantity(item)
+                      .clamp(1, 999999);
+                  final int chosenQty = (returnQtyPerItem[i] ?? maxQty).clamp(
+                    1,
+                    maxQty,
+                  );
+                  pickedReturns.add({
+                    'itemIndex': indexedSaleItems[i]['saleIndex'],
+                    'item': item,
+                    'returnQty': chosenQty,
+                  });
+                }
+              }
+              return pickedReturns;
+            }
 
-    List collectSelectedReplacements() {
-    final List pickedEntries = [];
-    for (int i = 0; i < indexedSaleItems.length; i++) {
-    if (selectedForReplace[i] == true) {
-    final Map item = indexedSaleItems[i]['item'] as Map;
-    final int maxPrevQty =
-    ProductPricingHelper.safeQuantity(item).clamp(1, 999999);
-    final int chosenPrevQty =
-    (prevQtyPerItem[i] ?? 1).clamp(1, maxPrevQty);
-    final int chosenNewQty =
-    (newQtyPerItem[i] ?? chosenPrevQty).clamp(1, 999999);
-    pickedEntries.add({
-    'itemIndex': indexedSaleItems[i]['saleIndex'],
-    'originalItem': item,
-    'replacementProduct': chosenReplacementProduct[i] ??
-    (item['name']?.toString() ?? 'Item'),
-    'prevQty': chosenPrevQty,
-    'newQty': chosenNewQty,
-    'qty': chosenPrevQty,
-    });
-    }
-    }
-    return pickedEntries;
-    }
+            List collectSelectedReplacements() {
+              final List pickedEntries = [];
+              for (int i = 0; i < indexedSaleItems.length; i++) {
+                if (selectedForReplace[i] == true) {
+                  final Map item = indexedSaleItems[i]['item'] as Map;
+                  final int maxPrevQty = ProductPricingHelper.safeQuantity(item)
+                      .clamp(1, 999999);
+                  final int chosenPrevQty = (prevQtyPerItem[i] ?? 1).clamp(
+                    1,
+                    maxPrevQty,
+                  );
+                  final int chosenNewQty = (newQtyPerItem[i] ?? chosenPrevQty)
+                      .clamp(1, 999999);
+                  pickedEntries.add({
+                    'itemIndex': indexedSaleItems[i]['saleIndex'],
+                    'originalItem': item,
+                    'replacementProduct':
+                        chosenReplacementProduct[i] ??
+                        (item['name']?.toString() ?? 'Item'),
+                    'prevQty': chosenPrevQty,
+                    'newQty': chosenNewQty,
+                    'qty': chosenPrevQty,
+                  });
+                }
+              }
+              return pickedEntries;
+            }
 
-    double estimatedReturnSubtotal = 0.0;
-    int totalPickedReturnQty = 0;
-    int totalBoughtQtyAllItems = 0;
-    for (int i = 0; i < indexedSaleItems.length; i++) {
-    final Map item = indexedSaleItems[i]['item'] as Map;
-    final int maxQty =
-    ProductPricingHelper.safeQuantity(item).clamp(1, 999999);
-    totalBoughtQtyAllItems += maxQty;
-    if (selectedForReturn[i] == true) {
-    final int rQty =
-    (returnQtyPerItem[i] ?? maxQty).clamp(1, maxQty);
-    totalPickedReturnQty += rQty;
-    estimatedReturnSubtotal += _effectiveUnitPrice(item) * rQty;
-    }
-    }
-    final double estimatedRefundTotal = estimatedReturnSubtotal;
+            double estimatedReturnSubtotal = 0.0;
+            int totalPickedReturnQty = 0;
+            int totalBoughtQtyAllItems = 0;
+            for (int i = 0; i < indexedSaleItems.length; i++) {
+              final Map item = indexedSaleItems[i]['item'] as Map;
+              final int maxQty = ProductPricingHelper.safeQuantity(item)
+                  .clamp(1, 999999);
+              totalBoughtQtyAllItems += maxQty;
+              if (selectedForReturn[i] == true) {
+                final int rQty = (returnQtyPerItem[i] ?? maxQty).clamp(
+                  1,
+                  maxQty,
+                );
+                totalPickedReturnQty += rQty;
+                estimatedReturnSubtotal += _effectiveUnitPrice(item) * rQty;
+              }
+            }
+            final double estimatedRefundTotal = estimatedReturnSubtotal;
 
-    return AlertDialog(
-    title: CustomTexts.titleText(
-    title: 'Refund / Replace',
-    fontSize: 18,
-    isLightColor: false,
-    ),
-    content: SingleChildScrollView(
-    child: Column(
-    mainAxisSize: MainAxisSize.min,
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-    Row(
-    children: [
-    Expanded(
-    child: ChoiceChip(
-    label: const Center(child: Text('Refund')),
-    selected: mode == 'refund',
-    onSelected: (_) => setDialogState(() {
-    mode = 'refund';
-    validationError = null;
-    }),
-    ),
-    ),
-    const SizedBox(width: 8),
-    Expanded(
-    child: ChoiceChip(
-    label: const Center(child: Text('Replace')),
-    selected: mode == 'replace',
-    onSelected: (_) => setDialogState(() {
-    mode = 'replace';
-    validationError = null;
-    }),
-    ),
-    ),
-    ],
-    ),
-    const SizedBox(height: 12),
-    if (mode == 'refund') ...[
-    Row(
-    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-    children: [
-    const Flexible(
-    child: Text(
-    'Select item(s) and quantity to return:',
-    style: TextStyle(
-    fontSize: 12,
-    fontWeight: FontWeight.w600,
-    ),
-    ),
-    ),
-    if (indexedSaleItems.isNotEmpty)
-    TextButton(
-    style: TextButton.styleFrom(
-    padding: EdgeInsets.zero,
-    minimumSize: const Size(0, 28),
-    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-    ),
-    onPressed: () {
-    final bool allCurrentlySelected =
-    totalPickedReturnQty >=
-    totalBoughtQtyAllItems &&
-    totalBoughtQtyAllItems > 0;
-    setDialogState(() {
-    for (int i = 0;
-    i < indexedSaleItems.length;
-    i++) {
-    final Map item =
-    indexedSaleItems[i]['item'] as Map;
-    final int maxQty = ProductPricingHelper
-        .safeQuantity(item)
-        .clamp(1, 999999);
-    selectedForReturn[i] =
-    !allCurrentlySelected;
-    returnQtyPerItem[i] = maxQty;
-    }
-    validationError = null;
-    });
-    },
-    child: Text(
-    totalPickedReturnQty >=
-    totalBoughtQtyAllItems &&
-    totalBoughtQtyAllItems > 0
-    ? 'Unselect All'
-        : 'Select All',
-    style: const TextStyle(fontSize: 11),
-    ),
-    ),
-    ],
-    ),
-    const SizedBox(height: 6),
-    if (indexedSaleItems.isEmpty)
-    const Text(
-    'No items found in this sale. Confirm full refund?',
-    )
-    else ...[
-    ...List.generate(indexedSaleItems.length, (idx) {
-    final Map item = indexedSaleItems[idx]['item'] as Map;
-    final String itemName =
-    item['name']?.toString() ?? 'Item';
-    final int maxQty =
-    ProductPricingHelper.safeQuantity(item)
-        .clamp(1, 999999);
-    final int currentRetQty =
-    (returnQtyPerItem[idx] ?? maxQty)
-        .clamp(1, maxQty);
-    final bool checked = selectedForReturn[idx] == true;
-    final double unitPrice = _effectiveUnitPrice(item);
+            return AlertDialog(
+              title: CustomTexts.titleText(
+                title: 'Refund / Replace',
+                fontSize: 18,
+                isLightColor: false,
+              ),
+              content: SizedBox(
+                width: kIsWeb ? 420 : double.maxFinite,
+                child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: ChoiceChip(
+                            label: const Center(child: Text('Refund')),
+                            selected: mode == 'refund',
+                            onSelected: (_) => setDialogState(() {
+                              mode = 'refund';
+                              validationError = null;
+                            }),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: ChoiceChip(
+                            label: const Center(child: Text('Replace')),
+                            selected: mode == 'replace',
+                            onSelected: (_) => setDialogState(() {
+                              mode = 'replace';
+                              validationError = null;
+                            }),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    if (mode == 'refund') ...[
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Flexible(
+                            child: Text(
+                              'Select item(s) and quantity to return:',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          if (indexedSaleItems.isNotEmpty)
+                            TextButton(
+                              style: TextButton.styleFrom(
+                                padding: EdgeInsets.zero,
+                                minimumSize: const Size(0, 28),
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              ),
+                              onPressed: () {
+                                final bool allCurrentlySelected =
+                                    totalPickedReturnQty >=
+                                        totalBoughtQtyAllItems &&
+                                    totalBoughtQtyAllItems > 0;
+                                setDialogState(() {
+                                  for (
+                                    int i = 0;
+                                    i < indexedSaleItems.length;
+                                    i++
+                                  ) {
+                                    final Map item =
+                                        indexedSaleItems[i]['item'] as Map;
+                                    final int maxQty =
+                                        ProductPricingHelper.safeQuantity(item)
+                                            .clamp(1, 999999);
+                                    selectedForReturn[i] =
+                                        !allCurrentlySelected;
+                                    returnQtyPerItem[i] = maxQty;
+                                  }
+                                  validationError = null;
+                                });
+                              },
+                              child: Text(
+                                totalPickedReturnQty >=
+                                            totalBoughtQtyAllItems &&
+                                        totalBoughtQtyAllItems > 0
+                                    ? 'Unselect All'
+                                    : 'Select All',
+                                style: const TextStyle(fontSize: 11),
+                              ),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      if (indexedSaleItems.isEmpty)
+                        const Text(
+                          'No items found in this sale. Confirm full refund?',
+                        )
+                      else ...[
+                        ...List.generate(indexedSaleItems.length, (idx) {
+                          final Map item = indexedSaleItems[idx]['item'] as Map;
+                          final String itemName =
+                              item['name']?.toString() ?? 'Item';
+                          final int maxQty = ProductPricingHelper.safeQuantity(
+                            item,
+                          ).clamp(1, 999999);
+                          final int currentRetQty =
+                              (returnQtyPerItem[idx] ?? maxQty).clamp(
+                                1,
+                                maxQty,
+                              );
+                          final bool checked = selectedForReturn[idx] == true;
+                          final double unitPrice = _effectiveUnitPrice(item);
 
-    return Card(
-    margin: const EdgeInsets.only(bottom: 8),
-    child: Padding(
-    padding: const EdgeInsets.all(8),
-    child: Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-    CheckboxListTile(
-    contentPadding: EdgeInsets.zero,
-    value: checked,
-    title: Text(
-    '$itemName (bought x$maxQty)',
-    style: const TextStyle(fontSize: 13),
-    ),
-    subtitle: Text(
-    '${_formatMoney(unitPrice)} each',
-    style: TextStyle(
-    fontSize: 11,
-    color: Colors.grey.shade600,
-    ),
-    ),
-    onChanged: (val) {
-    setDialogState(() {
-    selectedForReturn[idx] = val == true;
-    if (val == true &&
-    (returnQtyPerItem[idx] ?? 0) <=
-    0) {
-    returnQtyPerItem[idx] = maxQty;
-    }
-    validationError = null;
-    });
-    },
-    ),
-    if (checked)
-    Row(
-    mainAxisAlignment:
-    MainAxisAlignment.spaceBetween,
-    children: [
-    const Text(
-    'Return Qty:',
-    style: TextStyle(
-    fontSize: 12,
-    fontWeight: FontWeight.w500,
-    ),
-    ),
-    Row(
-    children: [
-    IconButton(
-    visualDensity:
-    VisualDensity.compact,
-    icon: const Icon(
-    Icons.remove_circle_outline,
-    ),
-    onPressed: currentRetQty > 1
-    ? () => setDialogState(() {
-    returnQtyPerItem[idx] =
-    currentRetQty - 1;
-    })
-        : null,
-    ),
-    Text(
-    '$currentRetQty / $maxQty',
-    style: const TextStyle(
-    fontWeight: FontWeight.bold,
-    ),
-    ),
-    IconButton(
-    visualDensity:
-    VisualDensity.compact,
-    icon: const Icon(
-    Icons.add_circle_outline,
-    ),
-    onPressed: currentRetQty < maxQty
-    ? () => setDialogState(() {
-    returnQtyPerItem[idx] =
-    currentRetQty + 1;
-    })
-        : null,
-    ),
-    ],
-    ),
-    ],
-    ),
-    ],
-    ),
-    ),
-    );
-    }),
-    Container(
-    padding: const EdgeInsets.all(8),
-    decoration: BoxDecoration(
-    color: Colors.grey.shade100,
-    borderRadius: BorderRadius.circular(6),
-    ),
-    child: Row(
-    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-    children: [
-    Text(
-    'Returning $totalPickedReturnQty / $totalBoughtQtyAllItems units:',
-    style: const TextStyle(
-    fontSize: 12,
-    fontWeight: FontWeight.w600,
-    ),
-    ),
-    Text(
-    _formatMoney(estimatedRefundTotal),
-    style: const TextStyle(
-    fontSize: 12,
-    fontWeight: FontWeight.bold,
-    ),
-    ),
-    ],
-    ),
-    ),
-    ],
-    ] else ...[
-    const Text(
-    'Select item(s), previous & new quantities, and replacement product:',
-    style: TextStyle(
-    fontSize: 12,
-    fontWeight: FontWeight.w600,
-    ),
-    ),
-    const SizedBox(height: 8),
-    if (indexedSaleItems.isEmpty)
-    const Text('No items found in this sale.')
-    else
-    ...List.generate(indexedSaleItems.length, (idx) {
-    final Map item = indexedSaleItems[idx]['item'] as Map;
-    final String itemName =
-    item['name']?.toString() ?? 'Item';
-    final int maxPrevQty =
-    ProductPricingHelper.safeQuantity(item)
-        .clamp(1, 999999);
-    final int currentPrevQty =
-    (prevQtyPerItem[idx] ?? 1).clamp(1, maxPrevQty);
-    final int currentNewQty =
-    (newQtyPerItem[idx] ?? 1).clamp(1, 999999);
-    final bool checked = selectedForReplace[idx] == true;
-    final List<String> dropdownItems =
-    availableProductNames.isNotEmpty
-    ? availableProductNames
-        : [itemName];
-    final String currentDropdownVal =
-    dropdownItems.contains(
-    chosenReplacementProduct[idx])
-    ? chosenReplacementProduct[idx]!
-        : dropdownItems.first;
+                          return Card(
+                            margin: const EdgeInsets.only(bottom: 8),
+                            child: Padding(
+                              padding: const EdgeInsets.all(8),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  CheckboxListTile(
+                                    contentPadding: EdgeInsets.zero,
+                                    value: checked,
+                                    title: Text(
+                                      '$itemName (bought x$maxQty)',
+                                      style: const TextStyle(fontSize: 13),
+                                    ),
+                                    subtitle: Text(
+                                      '${_formatMoney(unitPrice)} each',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        color: p.textMuted,
+                                      ),
+                                    ),
+                                    onChanged: (val) {
+                                      setDialogState(() {
+                                        selectedForReturn[idx] = val == true;
+                                        if (val == true &&
+                                            (returnQtyPerItem[idx] ?? 0) <= 0) {
+                                          returnQtyPerItem[idx] = maxQty;
+                                        }
+                                        validationError = null;
+                                      });
+                                    },
+                                  ),
+                                  if (checked)
+                                    Row(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.spaceBetween,
+                                      children: [
+                                        const Text(
+                                          'Return Qty:',
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w500,
+                                          ),
+                                        ),
+                                        Row(
+                                          children: [
+                                            IconButton(
+                                              visualDensity:
+                                                  VisualDensity.compact,
+                                              icon: const Icon(
+                                                Icons.remove_circle_outline,
+                                              ),
+                                              onPressed: currentRetQty > 1
+                                                  ? () => setDialogState(() {
+                                                      returnQtyPerItem[idx] =
+                                                          currentRetQty - 1;
+                                                    })
+                                                  : null,
+                                            ),
+                                            Text(
+                                              '$currentRetQty / $maxQty',
+                                              style: const TextStyle(
+                                                fontWeight: FontWeight.bold,
+                                              ),
+                                            ),
+                                            IconButton(
+                                              visualDensity:
+                                                  VisualDensity.compact,
+                                              icon: const Icon(
+                                                Icons.add_circle_outline,
+                                              ),
+                                              onPressed: currentRetQty < maxQty
+                                                  ? () => setDialogState(() {
+                                                      returnQtyPerItem[idx] =
+                                                          currentRetQty + 1;
+                                                    })
+                                                  : null,
+                                            ),
+                                          ],
+                                        ),
+                                      ],
+                                    ),
+                                ],
+                              ),
+                            ),
+                          );
+                        }),
+                        Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: p.surfaceAlt,
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text(
+                                'Returning $totalPickedReturnQty / $totalBoughtQtyAllItems units:',
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              Text(
+                                _formatMoney(estimatedRefundTotal),
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ] else ...[
+                      const Text(
+                        'Select item(s), previous & new quantities, and replacement product:',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      if (indexedSaleItems.isEmpty)
+                        const Text('No items found in this sale.')
+                      else
+                        ...List.generate(indexedSaleItems.length, (idx) {
+                          final Map item = indexedSaleItems[idx]['item'] as Map;
+                          final String itemName =
+                              item['name']?.toString() ?? 'Item';
+                          final int maxPrevQty =
+                              ProductPricingHelper.safeQuantity(item)
+                                  .clamp(1, 999999);
+                          final int currentPrevQty = (prevQtyPerItem[idx] ?? 1)
+                              .clamp(1, maxPrevQty);
+                          final int currentNewQty = (newQtyPerItem[idx] ?? 1)
+                              .clamp(1, 999999);
+                          final bool checked = selectedForReplace[idx] == true;
+                          final List<String> dropdownItems =
+                              availableProductNames.isNotEmpty
+                              ? availableProductNames
+                              : [itemName];
+                          final String currentDropdownVal =
+                              dropdownItems.contains(
+                                chosenReplacementProduct[idx],
+                              )
+                              ? chosenReplacementProduct[idx]!
+                              : dropdownItems.first;
 
-    return Card(
-    margin: const EdgeInsets.only(bottom: 8),
-    child: Padding(
-    padding: const EdgeInsets.all(8),
-    child: Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-    CheckboxListTile(
-    contentPadding: EdgeInsets.zero,
-    value: checked,
-    title: Text('$itemName (bought x$maxPrevQty)'),
-    onChanged: (val) {
-    setDialogState(() {
-    selectedForReplace[idx] = val == true;
-    validationError = null;
-    });
-    syncAutoOwer(setDialogState);
-    },
-    ),
-    if (checked) ...[
-    Row(
-    mainAxisAlignment:
-    MainAxisAlignment.spaceBetween,
-    children: [
-    const Text(
-    'Previous Item Qty:',
-    style: TextStyle(
-    fontSize: 12,
-    fontWeight: FontWeight.w500,
-    ),
-    ),
-    Row(
-    children: [
-    IconButton(
-    visualDensity:
-    VisualDensity.compact,
-    icon: const Icon(
-    Icons.remove_circle_outline,
-    ),
-    onPressed: currentPrevQty > 1
-    ? () {
-    setDialogState(() {
-    prevQtyPerItem[idx] =
-    currentPrevQty - 1;
-    });
-    syncAutoOwer(setDialogState);
-    }
-        : null,
-    ),
-    Text(
-    '$currentPrevQty / $maxPrevQty',
-    style: const TextStyle(
-    fontWeight: FontWeight.bold,
-    ),
-    ),
-    IconButton(
-    visualDensity:
-    VisualDensity.compact,
-    icon: const Icon(
-    Icons.add_circle_outline,
-    ),
-    onPressed:
-    currentPrevQty < maxPrevQty
-    ? () {
-    setDialogState(() {
-    prevQtyPerItem[idx] =
-    currentPrevQty +
-    1;
-    });
-    syncAutoOwer(
-    setDialogState,
-    );
-    }
-        : null,
-    ),
-    ],
-    ),
-    ],
-    ),
-    Row(
-    mainAxisAlignment:
-    MainAxisAlignment.spaceBetween,
-    children: [
-    const Text(
-    'New Item Qty:',
-    style: TextStyle(
-    fontSize: 12,
-    fontWeight: FontWeight.w500,
-    ),
-    ),
-    Row(
-    children: [
-    IconButton(
-    visualDensity:
-    VisualDensity.compact,
-    icon: const Icon(
-    Icons.remove_circle_outline,
-    ),
-    onPressed: currentNewQty > 1
-    ? () {
-    setDialogState(() {
-    newQtyPerItem[idx] =
-    currentNewQty - 1;
-    });
-    syncAutoOwer(setDialogState);
-    }
-        : null,
-    ),
-    Text(
-    'x$currentNewQty',
-    style: const TextStyle(
-    fontWeight: FontWeight.bold,
-    ),
-    ),
-    IconButton(
-    visualDensity:
-    VisualDensity.compact,
-    icon: const Icon(
-    Icons.add_circle_outline,
-    ),
-    onPressed: () {
-    setDialogState(() {
-    newQtyPerItem[idx] =
-    currentNewQty + 1;
-    });
-    syncAutoOwer(setDialogState);
-    },
-    ),
-    ],
-    ),
-    ],
-    ),
-    const SizedBox(height: 6),
-    DropdownButtonFormField<String>(
-    initialValue: currentDropdownVal,
-    decoration: const InputDecoration(
-    labelText: 'Replace With Product',
-    isDense: true,
-    ),
-    items: dropdownItems
-        .map(
-    (pName) => DropdownMenuItem<String>(
-    value: pName,
-    child: Text(
-    pName,
-    overflow: TextOverflow.ellipsis,
-    ),
-    ),
-    )
-        .toList(),
-    onChanged: (val) {
-    if (val != null) {
-    setDialogState(() {
-    chosenReplacementProduct[idx] = val;
-    });
-    syncAutoOwer(setDialogState);
-    }
-    },
-    ),
-    ],
-    ],
-    ),
-    ),
-    );
-    }),
-    const SizedBox(height: 6),
-    const Text(
-    'Change Due / Who owes money:',
-    style: TextStyle(
-    fontSize: 12,
-    fontWeight: FontWeight.w600,
-    ),
-    ),
-    const SizedBox(height: 6),
-    Row(
-    children: [
-    Expanded(
-    child: ChoiceChip(
-    label: const Center(
-    child: Text(
-    'Balance Due',
-    style: TextStyle(fontSize: 11),
-    ),
-    ),
-    selected: owedBy == 'customer',
-    onSelected: (_) => setDialogState(() {
-    owedBy = 'customer';
-    userSelectedOwer = true;
-    }),
-    ),
-    ),
-    const SizedBox(width: 8),
-    Expanded(
-    child: ChoiceChip(
-    label: const Center(
-    child: Text(
-    'Refund Due',
-    style: TextStyle(fontSize: 11),
-    ),
-    ),
-    selected: owedBy == 'me',
-    onSelected: (_) => setDialogState(() {
-    owedBy = 'me';
-    userSelectedOwer = true;
-    }),
-    ),
-    ),
-    ],
-    ),
-    ],
-    if (validationError != null) ...[
-    const SizedBox(height: 6),
-    Text(
-    validationError!,
-    style: const TextStyle(
-    color: Colors.red,
-    fontSize: 12,
-    fontWeight: FontWeight.w600,
-    ),
-    ),
-    ],
-    ],
-    ),
-    ),
-    actions: [
-    TextButton(
-    onPressed: () => Navigator.of(dialogCtx).pop(),
-    child: const Text('Cancel'),
-    ),
-    TextButton.icon(
-    onPressed: () {
-    if (mode == 'refund') {
-    if (indexedSaleItems.isNotEmpty) {
-    final List pickedReturns =
-    collectSelectedReturns();
-    if (pickedReturns.isEmpty) {
-    setDialogState(() {
-    validationError =
-    'Please select at least one item to return.';
-    });
-    return;
-    }
-    final Map<String, dynamic> previewSale =
-    _buildRefundedSale(
-    sale,
-    selectedReturnEntries: pickedReturns,
-    );
-    Navigator.of(dialogCtx).pop();
-    _openReprintReceiptDialog(previewSale);
-    return;
-    }
-    final Map<String, dynamic> previewSale =
-    _buildRefundedSale(sale);
-    Navigator.of(dialogCtx).pop();
-    _openReprintReceiptDialog(previewSale);
-    return;
-    }
+                          return Card(
+                            margin: const EdgeInsets.only(bottom: 8),
+                            child: Padding(
+                              padding: const EdgeInsets.all(8),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  CheckboxListTile(
+                                    contentPadding: EdgeInsets.zero,
+                                    value: checked,
+                                    title: Text(
+                                      '$itemName (bought x$maxPrevQty)',
+                                    ),
+                                    onChanged: (val) {
+                                      setDialogState(() {
+                                        selectedForReplace[idx] = val == true;
+                                        validationError = null;
+                                      });
+                                      syncAutoOwer(setDialogState);
+                                    },
+                                  ),
+                                  if (checked) ...[
+                                    Row(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.spaceBetween,
+                                      children: [
+                                        const Text(
+                                          'Previous Item Qty:',
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w500,
+                                          ),
+                                        ),
+                                        Row(
+                                          children: [
+                                            IconButton(
+                                              visualDensity:
+                                                  VisualDensity.compact,
+                                              icon: const Icon(
+                                                Icons.remove_circle_outline,
+                                              ),
+                                              onPressed: currentPrevQty > 1
+                                                  ? () {
+                                                      setDialogState(() {
+                                                        prevQtyPerItem[idx] =
+                                                            currentPrevQty - 1;
+                                                      });
+                                                      syncAutoOwer(
+                                                        setDialogState,
+                                                      );
+                                                    }
+                                                  : null,
+                                            ),
+                                            Text(
+                                              '$currentPrevQty / $maxPrevQty',
+                                              style: const TextStyle(
+                                                fontWeight: FontWeight.bold,
+                                              ),
+                                            ),
+                                            IconButton(
+                                              visualDensity:
+                                                  VisualDensity.compact,
+                                              icon: const Icon(
+                                                Icons.add_circle_outline,
+                                              ),
+                                              onPressed:
+                                                  currentPrevQty < maxPrevQty
+                                                  ? () {
+                                                      setDialogState(() {
+                                                        prevQtyPerItem[idx] =
+                                                            currentPrevQty + 1;
+                                                      });
+                                                      syncAutoOwer(
+                                                        setDialogState,
+                                                      );
+                                                    }
+                                                  : null,
+                                            ),
+                                          ],
+                                        ),
+                                      ],
+                                    ),
+                                    Row(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.spaceBetween,
+                                      children: [
+                                        const Text(
+                                          'New Item Qty:',
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w500,
+                                          ),
+                                        ),
+                                        Row(
+                                          children: [
+                                            IconButton(
+                                              visualDensity:
+                                                  VisualDensity.compact,
+                                              icon: const Icon(
+                                                Icons.remove_circle_outline,
+                                              ),
+                                              onPressed: currentNewQty > 1
+                                                  ? () {
+                                                      setDialogState(() {
+                                                        newQtyPerItem[idx] =
+                                                            currentNewQty - 1;
+                                                      });
+                                                      syncAutoOwer(
+                                                        setDialogState,
+                                                      );
+                                                    }
+                                                  : null,
+                                            ),
+                                            Text(
+                                              'x$currentNewQty',
+                                              style: const TextStyle(
+                                                fontWeight: FontWeight.bold,
+                                              ),
+                                            ),
+                                            IconButton(
+                                              visualDensity:
+                                                  VisualDensity.compact,
+                                              icon: const Icon(
+                                                Icons.add_circle_outline,
+                                              ),
+                                              onPressed: () {
+                                                setDialogState(() {
+                                                  newQtyPerItem[idx] =
+                                                      currentNewQty + 1;
+                                                });
+                                                syncAutoOwer(setDialogState);
+                                              },
+                                            ),
+                                          ],
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 6),
+                                    DropdownButtonFormField<String>(
+                                      isExpanded: true,
+                                      initialValue: currentDropdownVal,
+                                      decoration: const InputDecoration(
+                                        labelText: 'Replace With Product',
+                                        isDense: true,
+                                      ),
+                                      items: dropdownItems
+                                          .map(
+                                            (pName) => DropdownMenuItem<String>(
+                                              value: pName,
+                                              child: Text(
+                                                pName,
+                                                overflow: TextOverflow.ellipsis,
+                                              ),
+                                            ),
+                                          )
+                                          .toList(),
+                                      onChanged: (val) {
+                                        if (val != null) {
+                                          setDialogState(() {
+                                            chosenReplacementProduct[idx] = val;
+                                          });
+                                          syncAutoOwer(setDialogState);
+                                        }
+                                      },
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                          );
+                        }),
+                      const SizedBox(height: 6),
+                      const Text(
+                        'Change Due / Who owes money:',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: ChoiceChip(
+                              label: const Center(
+                                child: Text(
+                                  'Balance Due',
+                                  style: TextStyle(fontSize: 11),
+                                ),
+                              ),
+                              selected: owedBy == 'customer',
+                              onSelected: (_) => setDialogState(() {
+                                owedBy = 'customer';
+                                userSelectedOwer = true;
+                              }),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: ChoiceChip(
+                              label: const Center(
+                                child: Text(
+                                  'Refund Due',
+                                  style: TextStyle(fontSize: 11),
+                                ),
+                              ),
+                              selected: owedBy == 'me',
+                              onSelected: (_) => setDialogState(() {
+                                owedBy = 'me';
+                                userSelectedOwer = true;
+                              }),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                    if (validationError != null) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        validationError!,
+                        style: TextStyle(
+                          color: p.danger,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(dialogCtx).pop(),
+                  child: const Text('Cancel'),
+                ),
+                TextButton.icon(
+                  onPressed: () {
+                    if (mode == 'refund') {
+                      if (indexedSaleItems.isNotEmpty) {
+                        final List pickedReturns = collectSelectedReturns();
+                        if (pickedReturns.isEmpty) {
+                          setDialogState(() {
+                            validationError =
+                                'Please select at least one item to return.';
+                          });
+                          return;
+                        }
+                        final Map<String, dynamic> previewSale =
+                            _buildRefundedSale(
+                              sale,
+                              selectedReturnEntries: pickedReturns,
+                            );
+                        Navigator.of(dialogCtx).pop();
+                        _openReprintReceiptDialog(previewSale);
+                        return;
+                      }
+                      final Map<String, dynamic> previewSale =
+                          _buildRefundedSale(sale);
+                      Navigator.of(dialogCtx).pop();
+                      _openReprintReceiptDialog(previewSale);
+                      return;
+                    }
 
-    final List pickedEntries =
-    collectSelectedReplacements();
-    if (pickedEntries.isEmpty) {
-    setDialogState(() {
-    validationError =
-    'Please select at least one item to replace.';
-    });
-    return;
-    }
+                    final List pickedEntries = collectSelectedReplacements();
+                    if (pickedEntries.isEmpty) {
+                      setDialogState(() {
+                        validationError =
+                            'Please select at least one item to replace.';
+                      });
+                      return;
+                    }
 
-    final Map<String, dynamic> previewSale =
-    _buildReplacementSale(
-    sale: sale,
-    replacementEntries: pickedEntries,
-    owedByOverride: userSelectedOwer ? owedBy : null,
-    );
-    Navigator.of(dialogCtx).pop();
-    _openReprintReceiptDialog(previewSale);
-    },
-    icon: const Icon(Icons.print, size: 18),
-    label: const Text('Print Receipt'),
-    ),
-    ElevatedButton(
-    style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
-    onPressed: () {
-    if (mode == 'refund') {
-    if (indexedSaleItems.isNotEmpty) {
-    final List pickedReturns =
-    collectSelectedReturns();
-    if (pickedReturns.isEmpty) {
-    setDialogState(() {
-    validationError =
-    'Please select at least one item to return.';
-    });
-    return;
-    }
-    final Map<String, dynamic> updatedSale =
-    _buildRefundedSale(
-    sale,
-    selectedReturnEntries: pickedReturns,
-    );
-    Navigator.of(dialogCtx).pop();
-    _replaceHistoryEntry(sale, updatedSale);
-    ScaffoldMessenger.of(context).clearSnackBars();
-    ScaffoldMessenger.of(context).showSnackBar(
-    const SnackBar(
-    content: Text(
-    'Return processed and stock restored for selected items.',
-    ),
-    duration: Duration(seconds: 2),
-    ),
-    );
-    return;
-    }
-    Navigator.of(dialogCtx).pop();
-    _applyRefund(sale);
-    return;
-    }
+                    final Map<String, dynamic> previewSale =
+                        _buildReplacementSale(
+                          sale: sale,
+                          replacementEntries: pickedEntries,
+                          owedByOverride: userSelectedOwer ? owedBy : null,
+                        );
+                    Navigator.of(dialogCtx).pop();
+                    _openReprintReceiptDialog(previewSale);
+                  },
+                  icon: const Icon(Icons.print, size: 18),
+                  label: const Text('Print Receipt'),
+                ),
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(backgroundColor: p.danger),
+                  onPressed: () {
+                    if (mode == 'refund') {
+                      if (indexedSaleItems.isNotEmpty) {
+                        final List pickedReturns = collectSelectedReturns();
+                        if (pickedReturns.isEmpty) {
+                          setDialogState(() {
+                            validationError =
+                                'Please select at least one item to return.';
+                          });
+                          return;
+                        }
+                        final Map<String, dynamic> updatedSale =
+                            _buildRefundedSale(
+                              sale,
+                              selectedReturnEntries: pickedReturns,
+                            );
+                        Navigator.of(dialogCtx).pop();
+                        _replaceHistoryEntry(sale, updatedSale);
+                        if (!mounted) return;
+                        ScaffoldMessenger.of(this.context).clearSnackBars();
+                        ScaffoldMessenger.of(this.context).showSnackBar(
+                          const SnackBar(
+                            content: Text(
+                              'Return processed and stock restored for selected items.',
+                            ),
+                            duration: Duration(seconds: 2),
+                          ),
+                        );
+                        return;
+                      }
+                      Navigator.of(dialogCtx).pop();
+                      _applyRefund(sale);
+                      return;
+                    }
 
-    final List pickedEntries =
-    collectSelectedReplacements();
+                    final List pickedEntries = collectSelectedReplacements();
 
-    if (pickedEntries.isEmpty) {
-    setDialogState(() {
-    validationError =
-    'Please select at least one item to replace.';
-    });
-    return;
-    }
+                    if (pickedEntries.isEmpty) {
+                      setDialogState(() {
+                        validationError =
+                            'Please select at least one item to replace.';
+                      });
+                      return;
+                    }
 
-    Navigator.of(dialogCtx).pop();
-    _applyReplacement(
-    sale: sale,
-    replacementEntries: pickedEntries,
-    owedByOverride: userSelectedOwer ? owedBy : null,
-    );
-    },
-    child: Text(
-    mode == 'refund' ? 'Confirm Refund' : 'Confirm Replace',
-    ),
-    ),
-    ],
-    );
-    },
-    );
-    },
+                    Navigator.of(dialogCtx).pop();
+                    _applyReplacement(
+                      sale: sale,
+                      replacementEntries: pickedEntries,
+                      owedByOverride: userSelectedOwer ? owedBy : null,
+                    );
+                  },
+                  child: Text(
+                    mode == 'refund' ? 'Confirm Refund' : 'Confirm Replace',
+                  ),
+                ),
+              ],
+            );
+          },
+        );
+      },
     );
   }
 
   void _showSaleDetailsDialog(Map sale) {
+    final p = context.pal;
     final String currency = Currencies.selectedSymbol;
     final String receiptNumber =
-    sale['receiptNumber']?.toString().trim().isNotEmpty == true
+        sale['receiptNumber']?.toString().trim().isNotEmpty == true
         ? sale['receiptNumber'].toString().trim()
         : 'N/A';
     final String receiptBarcode =
-    sale['receiptBarcode']?.toString().trim().isNotEmpty == true
+        sale['receiptBarcode']?.toString().trim().isNotEmpty == true
         ? sale['receiptBarcode'].toString().trim()
         : 'N/A';
     final String status = _saleStatus(sale);
@@ -1719,7 +1785,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
               Text('Status: $status'),
               Text('Barcode: $receiptBarcode'),
               Text(
-                'Date: ${_formatDateTime(sale['date'] ?? sale['createdAt'] ?? sale['timestamp'])}',
+                'Date: ${_formatDateTime(sale['completedAt'] ?? sale['date'] ?? sale['createdAt'] ?? sale['timestamp'])}',
               ),
               Text('Payment: ${sale['paymentMethod'] ?? 'Cash'}'),
               if (replacementProof != null && replacementProof.isNotEmpty) ...[
@@ -1729,7 +1795,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
-                    color: Colors.blue.shade800,
+                    color: p.primary,
                   ),
                 ),
               ],
@@ -1778,7 +1844,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
                     '$currency${_saleTotal(sale).toStringAsFixed(2)}',
                     style: TextStyle(
                       fontWeight: FontWeight.bold,
-                      color: CustomColors.primaryColor,
+                      color: p.primary,
                     ),
                   ),
                 ],
@@ -1801,17 +1867,14 @@ class _HistoryScreenState extends State<HistoryScreen> {
                 Navigator.of(dialogCtx).pop();
                 _applyVoid(sale);
               },
-              child: const Text('Void', style: TextStyle(color: Colors.orange)),
+              child: Text('Void', style: TextStyle(color: p.warning)),
             ),
             TextButton(
               onPressed: () {
                 Navigator.of(dialogCtx).pop();
                 _openRefundOrReplaceDialog(sale);
               },
-              child: const Text(
-                'Refund/Replace',
-                style: TextStyle(color: Colors.red),
-              ),
+              child: Text('Refund/Replace', style: TextStyle(color: p.danger)),
             ),
           ],
           TextButton(
@@ -1833,7 +1896,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
     });
 
     final Map<String, dynamic>? matchedSale =
-    BarcodeActions.findSaleByReceiptBarcode(cleaned);
+        BarcodeActions.findSaleByReceiptBarcode(cleaned);
 
     if (matchedSale != null) {
       _showSaleDetailsDialog(matchedSale);
@@ -1849,12 +1912,12 @@ class _HistoryScreenState extends State<HistoryScreen> {
 
   bool _matchesQuery(Map sale) {
     if (_searchQuery.isEmpty) return true;
-    final String receiptNo =
-    (sale['receiptNumber']?.toString() ?? '').toLowerCase();
-    final String receiptBarcode =
-    (sale['receiptBarcode']?.toString() ?? '').toLowerCase();
-    final String payment =
-    (sale['paymentMethod']?.toString() ?? '').toLowerCase();
+    final String receiptNo = (sale['receiptNumber']?.toString() ?? '')
+        .toLowerCase();
+    final String receiptBarcode = (sale['receiptBarcode']?.toString() ?? '')
+        .toLowerCase();
+    final String payment = (sale['paymentMethod']?.toString() ?? '')
+        .toLowerCase();
     final String status = _saleStatus(sale).toLowerCase();
 
     return receiptNo.contains(_searchQuery) ||
@@ -1865,13 +1928,21 @@ class _HistoryScreenState extends State<HistoryScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.pal;
     final String currency = Currencies.selectedSymbol;
 
     return ListView(
-      padding: const EdgeInsets.all(15),
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
       children: [
-        CustomTexts.titleText(title: 'Sales History', fontSize: 18),
-        const SizedBox(height: 10),
+        Text(
+          'Sales History',
+          style: TextStyle(
+            fontSize: 22,
+            fontWeight: FontWeight.w800,
+            color: p.textPrimary,
+          ),
+        ),
+        const SizedBox(height: 12),
         const TotalSalesFilterCard(),
         const SizedBox(height: 12),
         TextField(
@@ -1916,16 +1987,25 @@ class _HistoryScreenState extends State<HistoryScreen> {
                 .toList();
 
             if (filtered.isEmpty) {
-              return Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(20),
-                  child: Center(
-                    child: Text(
-                      _searchQuery.isEmpty
-                          ? 'No sales recorded yet.'
-                          : 'No matching receipts found.',
-                      style: TextStyle(color: Colors.grey.shade600),
-                    ),
+              return SurfaceCard(
+                padding: const EdgeInsets.all(28),
+                child: Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      IconBadge(
+                        Icons.receipt_long_outlined,
+                        size: 52,
+                        color: p.textMuted,
+                      ),
+                      const SizedBox(height: 12),
+                      Text(
+                        _searchQuery.isEmpty
+                            ? 'No sales recorded yet.'
+                            : 'No matching receipts found.',
+                        style: TextStyle(color: p.textMuted),
+                      ),
+                    ],
                   ),
                 ),
               );
@@ -1935,7 +2015,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
               children: filtered.map((rawSale) {
                 final Map sale = rawSale as Map;
                 final String receiptNo =
-                sale['receiptNumber']?.toString().trim().isNotEmpty == true
+                    sale['receiptNumber']?.toString().trim().isNotEmpty == true
                     ? sale['receiptNumber'].toString().trim()
                     : 'Receipt';
                 final String receiptBarcode =
@@ -1946,100 +2026,93 @@ class _HistoryScreenState extends State<HistoryScreen> {
                 final int itemCount = _saleItems(sale)
                     .where(
                       (i) => i is Map && !ProductPricingHelper.isDiscountRow(i),
-                )
+                    )
                     .fold<int>(
-                  0,
+                      0,
                       (sum, i) => sum + ProductPricingHelper.safeQuantity(i),
-                );
+                    );
 
-                return Card(
-                  margin: const EdgeInsets.only(bottom: 8),
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(10),
-                    onTap: () => _showSaleDetailsDialog(sale),
-                    child: Padding(
-                      padding: const EdgeInsets.all(12),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                CustomTexts.titleText(
-                                  title: receiptNo,
-                                  fontSize: 15,
-                                  isLightColor: false,
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  _formatDateTime(
-                                    sale['date'] ??
-                                        sale['createdAt'] ??
-                                        sale['timestamp'],
-                                  ),
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: Colors.grey.shade600,
-                                  ),
-                                ),
-                                if (receiptBarcode.isNotEmpty) ...[
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    'code: $receiptBarcode  •  $itemCount items',
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      color: Colors.grey.shade600,
-                                    ),
-                                  ),
-                                ],
-                              ],
+                return SurfaceCard(
+                  margin: const EdgeInsets.only(bottom: 10),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 12,
+                  ),
+                  radius: 14,
+                  onTap: () => _showSaleDetailsDialog(sale),
+                  child: Row(
+                    children: [
+                      IconBadge(
+                        closed
+                            ? Icons.receipt_long_outlined
+                            : Icons.receipt_long_rounded,
+                        size: 40,
+                        color: closed ? p.textMuted : p.primary,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              receiptNo,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w700,
+                                color: p.textPrimary,
+                              ),
                             ),
-                          ),
-                          const SizedBox(width: 10),
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.end,
-                            children: [
-                              Text(
-                                '$currency${total.toStringAsFixed(2)}',
+                            const SizedBox(height: 2),
+                            Text(
+                                _formatDateTime(
+                                  sale['completedAt'] ??
+                                      sale['date'] ??
+                                      sale['createdAt'] ??
+                                      sale['timestamp'],
+                                ),
                                 style: TextStyle(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.bold,
-                                  color: closed
-                                      ? Colors.grey.shade600
-                                      : CustomColors.primaryColor,
-                                  decoration: closed
-                                      ? TextDecoration.lineThrough
-                                      : TextDecoration.none,
+                                  fontSize: 12,
+                                  color: p.textMuted,
                                 ),
                               ),
-                              const SizedBox(height: 3),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 7,
-                                  vertical: 2,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: closed
-                                      ? Colors.red.shade50
-                                      : Colors.green.shade50,
-                                  borderRadius: BorderRadius.circular(6),
-                                ),
-                                child: Text(
-                                  status,
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w600,
-                                    color: closed
-                                        ? Colors.red.shade700
-                                        : Colors.green.shade700,
-                                  ),
+                            if (receiptBarcode.isNotEmpty) ...[
+                              const SizedBox(height: 2),
+                              Text(
+                                'code: $receiptBarcode  •  $itemCount items',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: p.textMuted,
                                 ),
                               ),
                             ],
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Text(
+                            '$currency${total.toStringAsFixed(2)}',
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w800,
+                              color: closed ? p.textMuted : p.textPrimary,
+                              decoration: closed
+                                  ? TextDecoration.lineThrough
+                                  : TextDecoration.none,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          StatusPill(
+                            status,
+                            color: closed ? p.danger : p.success,
                           ),
                         ],
                       ),
-                    ),
+                    ],
                   ),
                 );
               }).toList(),

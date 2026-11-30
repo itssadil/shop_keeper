@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:shopkeeper/theme/app_widgets.dart';
 import 'package:shopkeeper/utils/currencies.dart';
-import 'package:shopkeeper/utils/custom_colors.dart';
 import 'package:shopkeeper/utils/custom_texts.dart';
 import 'package:shopkeeper/utils/lists.dart';
 import 'package:shopkeeper/utils/product_pricing_helper.dart';
 import 'package:shopkeeper/utils/product_promo_helper.dart';
+import 'package:shopkeeper/theme/app_theme.dart';
 
 class ProductListTileCard extends StatelessWidget {
   const ProductListTileCard({
@@ -64,6 +65,7 @@ class ProductListTileCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.pal;
     if (item is! Map) return const SizedBox.shrink();
 
     final String currency = Currencies.selectedSymbol;
@@ -154,15 +156,13 @@ class ProductListTileCard extends StatelessWidget {
 
     return Opacity(
       opacity: isInactiveDiscount ? 0.45 : 1.0,
-      child: Card(
+      child: SurfaceCard(
         margin: const EdgeInsets.symmetric(vertical: 5),
-        color: isInactiveDiscount ? Colors.grey.shade100 : null,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(10),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            child: Row(
+        color: isInactiveDiscount ? p.surfaceAlt : null,
+        radius: 14,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        onTap: onTap,
+        child: Row(
               children: [
                 Expanded(
                   child: Column(
@@ -182,7 +182,7 @@ class ProductListTileCard extends StatelessWidget {
                             : 'barcode: $barcode  •  stock: $stock',
                         style: TextStyle(
                           fontSize: 12,
-                          color: Colors.grey.shade600,
+                          color: p.textMuted,
                         ),
                       ),
                       if (isDiscount || discountVal > 0 || isFree) ...[
@@ -193,8 +193,8 @@ class ProductListTileCard extends StatelessWidget {
                             fontSize: 12,
                             fontWeight: FontWeight.w500,
                             color: isInactiveDiscount
-                                ? Colors.grey.shade600
-                                : Colors.green.shade700,
+                                ? p.textMuted
+                                : p.success,
                           ),
                         ),
                         if (isDiscount) ...[
@@ -205,8 +205,8 @@ class ProductListTileCard extends StatelessWidget {
                               fontSize: 11,
                               fontWeight: FontWeight.w500,
                               color: isInactiveDiscount
-                                  ? Colors.red.shade600
-                                  : Colors.grey.shade700,
+                                  ? p.danger
+                                  : p.textMuted,
                             ),
                           ),
                         ],
@@ -215,7 +215,7 @@ class ProductListTileCard extends StatelessWidget {
                             'Bonus: +$totalFreeQty $freeProductName${resolvedFreePrice > 0 ? ' (val $currency${resolvedFreePrice.toStringAsFixed(2)})' : ''}',
                             style: TextStyle(
                               fontSize: 11,
-                              color: Colors.green.shade800,
+                              color: p.success,
                             ),
                           ),
                       ],
@@ -232,10 +232,10 @@ class ProductListTileCard extends StatelessWidget {
                         fontSize: 14,
                         fontWeight: FontWeight.bold,
                         color: isInactiveDiscount
-                            ? Colors.grey.shade600
+                            ? p.textMuted
                             : (isDiscount
-                            ? Colors.green.shade700
-                            : CustomColors.primaryColor),
+                            ? p.success
+                            : p.primary),
                       ),
                     ),
                     if (trailingSubText != null)
@@ -243,7 +243,7 @@ class ProductListTileCard extends StatelessWidget {
                         trailingSubText,
                         style: TextStyle(
                           fontSize: 12,
-                          color: Colors.grey.shade600,
+                          color: p.textMuted,
                           decoration: isDiscount
                               ? TextDecoration.none
                               : TextDecoration.lineThrough,
@@ -263,16 +263,14 @@ class ProductListTileCard extends StatelessWidget {
                           ? Icons.remove_shopping_cart
                           : Icons.add_shopping_cart,
                       color: inCart
-                          ? Colors.red
+                          ? p.danger
                           : (isOutOfStock
-                          ? Colors.grey.shade400
-                          : CustomColors.primaryColor),
+                          ? p.textMuted
+                          : p.primary),
                     ),
                   ),
                 ],
               ],
-            ),
-          ),
         ),
       ),
     );

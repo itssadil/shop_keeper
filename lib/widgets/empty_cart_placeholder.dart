@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:shopkeeper/theme/app_theme.dart';
+import 'package:shopkeeper/theme/app_widgets.dart';
 import 'package:shopkeeper/utils/custom_texts.dart';
 
 class EmptyCartPlaceholder extends StatelessWidget {
@@ -11,17 +13,19 @@ class EmptyCartPlaceholder extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      children: [
-        const SizedBox(height: 50),
-        const Icon(
-          Icons.remove_shopping_cart_outlined,
-          size: 60,
-          color: Colors.tealAccent,
-        ),
-        const SizedBox(height: 10),
-        CustomTexts.subTitleText(title: message),
-      ],
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 36),
+      child: Column(
+        children: [
+          IconBadge(
+            Icons.shopping_basket_outlined,
+            size: 64,
+            color: context.pal.textMuted,
+          ),
+          const SizedBox(height: 14),
+          CustomTexts.subTitleText(title: message),
+        ],
+      ),
     );
   }
 }

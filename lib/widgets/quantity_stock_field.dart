@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:shopkeeper/utils/custom_texts.dart';
+import 'package:shopkeeper/theme/app_theme.dart';
 
 class QuantityStockField extends StatelessWidget {
   final TextEditingController controller;
@@ -23,6 +24,7 @@ class QuantityStockField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.pal;
     final int remaining = isForCart
         ? (enteredStock - enteredQty).clamp(0, enteredStock)
         : enteredStock;
@@ -34,7 +36,7 @@ class QuantityStockField extends StatelessWidget {
       children: [
         CustomTexts.subTitleText(
           title: 'Stock left: $remaining',
-          color: remaining <= 5 ? Colors.red : null,
+          color: remaining <= 5 ? p.danger : null,
         ),
         const SizedBox(height: 10),
         TextField(
@@ -48,7 +50,7 @@ class QuantityStockField extends StatelessWidget {
               onPressed: plusDisabled ? null : onIncrement,
               icon: Icon(
                 plusDisabled ? Icons.production_quantity_limits : Icons.add,
-                color: plusDisabled ? Colors.red : null,
+                color: plusDisabled ? p.danger : null,
               ),
             ),
             prefixIcon: IconButton(

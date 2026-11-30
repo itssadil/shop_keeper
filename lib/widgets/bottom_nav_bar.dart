@@ -3,7 +3,7 @@ import 'package:shopkeeper/screens/history_screen.dart';
 import 'package:shopkeeper/screens/home_screen.dart';
 import 'package:shopkeeper/screens/products_screen.dart';
 import 'package:shopkeeper/screens/profile_screen.dart';
-import 'package:shopkeeper/utils/custom_colors.dart';
+import 'package:shopkeeper/theme/app_theme.dart';
 import 'package:shopkeeper/utils/custom_texts.dart';
 
 class BottomNavBar extends StatefulWidget {
@@ -38,29 +38,62 @@ class _BottomNavBarState extends State<BottomNavBar> {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.pal;
     return Scaffold(
       appBar: AppBar(
-        title: Text(
-          CustomTexts.storeName,
-          style: TextStyle(
-            fontSize: 14,
-            fontWeight: FontWeight.bold,
-            color: CustomColors.primaryColor,
-          ),
+        titleSpacing: 16,
+        title: Row(
+          children: [
+            Container(
+              width: 30,
+              height: 30,
+              decoration: BoxDecoration(
+                color: p.primarySoft,
+                borderRadius: BorderRadius.circular(9),
+              ),
+              child: Icon(Icons.storefront_rounded, size: 17, color: p.primary),
+            ),
+            const SizedBox(width: 10),
+            Flexible(
+              child: Text(
+                CustomTexts.storeName,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                  color: p.textPrimary,
+                ),
+              ),
+            ),
+          ],
         ),
       ),
       body: _buildCurrentScreen(),
-      bottomNavigationBar: BottomNavigationBar(
-        items: const <BottomNavigationBarItem>[
-          BottomNavigationBarItem(icon: Icon(Icons.home), label: 'Home'),
-          BottomNavigationBarItem(icon: Icon(Icons.history), label: 'History'),
-          BottomNavigationBarItem(icon: Icon(Icons.shopify), label: 'Products'),
-          BottomNavigationBarItem(icon: Icon(Icons.person), label: 'Profile'),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: _selectedIndex,
+        onDestinationSelected: _onItemTapped,
+        destinations: const <NavigationDestination>[
+          NavigationDestination(
+            icon: Icon(Icons.point_of_sale_outlined),
+            selectedIcon: Icon(Icons.point_of_sale_rounded),
+            label: 'Sell',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.receipt_long_outlined),
+            selectedIcon: Icon(Icons.receipt_long_rounded),
+            label: 'History',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.inventory_2_outlined),
+            selectedIcon: Icon(Icons.inventory_2_rounded),
+            label: 'Products',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.person_outline_rounded),
+            selectedIcon: Icon(Icons.person_rounded),
+            label: 'Profile',
+          ),
         ],
-        currentIndex: _selectedIndex,
-        selectedItemColor: CustomColors.primaryColor,
-        unselectedItemColor: Colors.grey,
-        onTap: _onItemTapped,
       ),
     );
   }

@@ -6,6 +6,7 @@ import 'package:shopkeeper/utils/product_pricing_helper.dart';
 import 'package:shopkeeper/widgets/add_to_cart_dialog.dart';
 import 'package:shopkeeper/widgets/edit_product_dialog.dart';
 import 'package:shopkeeper/widgets/product_list_tile_card.dart';
+import 'package:shopkeeper/theme/app_theme.dart';
 
 class ShowProducts extends StatefulWidget {
   const ShowProducts({
@@ -247,7 +248,9 @@ class _ShowProductsState extends State<ShowProducts> {
 
     final int safeQty = quantity < 1 ? 1 : quantity;
     final Map<String, dynamic> cartItem = Map<String, dynamic>.from(item);
-    cartItem['quantity'] = isDiscount ? safeQty : safeQty.clamp(1, stock);
+    // clamp(1, stock) throws an ArgumentError when stock < 1, so guard it.
+    cartItem['quantity'] =
+    (isDiscount || stock < 1) ? safeQty : safeQty.clamp(1, stock);
     cartItem['isSelected'] = true;
 
     final String barcode = cartItem['barcode']?.toString() ?? '';
@@ -338,7 +341,7 @@ class _ShowProductsState extends State<ShowProducts> {
             child: const Text('Cancel'),
           ),
           TextButton(
-            style: TextButton.styleFrom(foregroundColor: Colors.red),
+            style: TextButton.styleFrom(foregroundColor: context.pal.danger),
             onPressed: () {
               if (widget.isForCart) {
                 if (cIdx != -1) {
@@ -375,6 +378,7 @@ class _ShowProductsState extends State<ShowProducts> {
   }
 
   Widget _buildCartDiscountDropdown(String currency) {
+    final p = context.pal;
     final List<DropdownMenuItem<String?>> discountItems = [
       const DropdownMenuItem<String?>(
         value: null,
@@ -418,9 +422,9 @@ class _ShowProductsState extends State<ShowProducts> {
         constraints: const BoxConstraints(maxWidth: 165),
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
         decoration: BoxDecoration(
-          color: Colors.grey.shade50,
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: Colors.grey.shade300),
+          color: p.surfaceAlt,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: p.border),
         ),
         child: DropdownButtonHideUnderline(
           child: DropdownButton<String?>(
@@ -430,10 +434,11 @@ class _ShowProductsState extends State<ShowProducts> {
             icon: const SizedBox.shrink(),
             items: discountItems,
             onChanged: _applyDiscountSelection,
-            style: const TextStyle(
+            dropdownColor: p.surface,
+            style: TextStyle(
               fontSize: 12,
               fontWeight: FontWeight.w600,
-              color: Colors.black87,
+              color: p.textPrimary,
             ),
           ),
         ),

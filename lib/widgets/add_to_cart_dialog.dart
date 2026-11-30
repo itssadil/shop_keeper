@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:shopkeeper/utils/currencies.dart';
 import 'package:shopkeeper/utils/product_pricing_helper.dart';
+import 'package:shopkeeper/theme/app_theme.dart';
 
 class AddToCartDialog extends StatefulWidget {
   final dynamic product;
@@ -21,6 +22,7 @@ class _AddToCartDialogState extends State<AddToCartDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.pal;
     final String currency = Currencies.selectedSymbol;
     final String name = widget.product['name']?.toString() ?? 'Product';
     final double unitPrice =
@@ -35,14 +37,14 @@ class _AddToCartDialogState extends State<AddToCartDialog> {
         children: [
           Text(
             'Unit Price: $currency${unitPrice.toStringAsFixed(2)}',
-            style: const TextStyle(fontSize: 13, color: Colors.black54),
+            style: TextStyle(fontSize: 13, color: p.textMuted),
           ),
           if (stock > 0)
             Padding(
               padding: const EdgeInsets.only(top: 4),
               child: Text(
                 'Available Stock: $stock',
-                style: const TextStyle(fontSize: 12, color: Colors.black45),
+                style: TextStyle(fontSize: 12, color: p.textMuted),
               ),
             ),
           const SizedBox(height: 16),

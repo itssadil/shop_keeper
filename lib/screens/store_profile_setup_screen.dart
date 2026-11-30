@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:shopkeeper/utils/currencies.dart';
-import 'package:shopkeeper/utils/custom_colors.dart';
+import 'package:shopkeeper/theme/app_theme.dart';
+import 'package:shopkeeper/theme/app_widgets.dart';
 import 'package:shopkeeper/widgets/clearable_text_field.dart';
 import 'package:shopkeeper/utils/custom_texts.dart';
 
@@ -23,19 +24,16 @@ class _StoreProfileSetupScreenState extends State<StoreProfileSetupScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.pal;
     return Scaffold(
       appBar: AppBar(
-        title: Text("Store Profile Setup"),
-        leading: Icon(Icons.store_mall_directory_outlined),
+        title: const Text("Store Profile Setup"),
       ),
-      body: Card(
-        margin: EdgeInsets.all(15),
-        elevation: 0,
-        color: Colors.tealAccent,
-        child: Padding(
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.all(16),
+        child: SurfaceCard(
           padding: const EdgeInsets.all(20),
-          child: SingleChildScrollView(
-            child: Column(
+          child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 ClearableTextField(
@@ -50,14 +48,14 @@ class _StoreProfileSetupScreenState extends State<StoreProfileSetupScreen> {
                 SizedBox(height: 15),
                 CustomTexts.titleText(title: "Store Logo"),
                 SizedBox(height: 8),
-                InkWell(
+                SurfaceCard(
                   onTap: () {},
-                  child: Card(
-                    elevation: 0,
-                    child: Row(
+                  color: p.surfaceAlt,
+                  radius: 14,
+                  child: Row(
                       children: [
-                        Icon(Icons.image, size: 50, color: Colors.grey),
-                        SizedBox(width: 10),
+                        IconBadge(Icons.image_outlined, size: 48, color: p.textMuted),
+                        const SizedBox(width: 12),
                         Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
@@ -73,7 +71,6 @@ class _StoreProfileSetupScreenState extends State<StoreProfileSetupScreen> {
                         ),
                       ],
                     ),
-                  ),
                 ),
                 SizedBox(height: 15),
                 ClearableTextField(
@@ -93,9 +90,11 @@ class _StoreProfileSetupScreenState extends State<StoreProfileSetupScreen> {
                           _isVisiblePassword = !_isVisiblePassword;
                         });
                       },
-                      icon: _isVisiblePassword
-                          ? Icon(Icons.visibility_off, color: Colors.teal)
-                          : Icon(Icons.visibility, color: Colors.teal),
+                      icon: Icon(
+                        _isVisiblePassword
+                            ? Icons.visibility_off_outlined
+                            : Icons.visibility_outlined,
+                      ),
                     ),
                   ),
                 ),
@@ -117,14 +116,10 @@ class _StoreProfileSetupScreenState extends State<StoreProfileSetupScreen> {
                           child: Container(
                             height: 65,
                             decoration: BoxDecoration(
-                              color: isSelected
-                                  ? CustomColors.primaryColor
-                                  : Colors.white,
+                              color: isSelected ? p.primary : p.surface,
                               borderRadius: BorderRadius.circular(12),
                               border: Border.all(
-                                color: isSelected
-                                    ? CustomColors.primaryColor
-                                    : Colors.grey.shade300,
+                                color: isSelected ? p.primary : p.border,
                                 width: 1.5,
                               ),
                             ),
@@ -136,9 +131,7 @@ class _StoreProfileSetupScreenState extends State<StoreProfileSetupScreen> {
                                   style: TextStyle(
                                     fontSize: 18,
                                     fontWeight: FontWeight.bold,
-                                    color: isSelected
-                                        ? Colors.white
-                                        : CustomColors.primaryColor,
+                                    color: isSelected ? p.onPrimary : p.primary,
                                   ),
                                 ),
                                 SizedBox(height: 2),
@@ -149,8 +142,8 @@ class _StoreProfileSetupScreenState extends State<StoreProfileSetupScreen> {
                                     fontSize: 12,
                                     fontWeight: FontWeight.w600,
                                     color: isSelected
-                                        ? Colors.white70
-                                        : Colors.grey.shade600,
+                                        ? p.onPrimary.withValues(alpha: 0.8)
+                                        : p.textMuted,
                                   ),
                                 ),
                               ],
@@ -170,7 +163,7 @@ class _StoreProfileSetupScreenState extends State<StoreProfileSetupScreen> {
                           labelText: "Default Tax %",
                           hintText: "eg: 8.5",
                           suffixText: "%",
-                          suffixStyle: TextStyle(color: Colors.grey),
+                          suffixStyle: TextStyle(color: p.textMuted),
                         ),
                       ),
                     ),
@@ -181,7 +174,7 @@ class _StoreProfileSetupScreenState extends State<StoreProfileSetupScreen> {
                           labelText: "Default Discount %",
                           hintText: "eg: 5.0",
                           suffixText: "%",
-                          suffixStyle: TextStyle(color: Colors.grey),
+                          suffixStyle: TextStyle(color: p.textMuted),
                         ),
                       ),
                     ),
@@ -194,7 +187,6 @@ class _StoreProfileSetupScreenState extends State<StoreProfileSetupScreen> {
                   child: Text("Back to sign in page"),
                 ),
               ],
-            ),
           ),
         ),
       ),

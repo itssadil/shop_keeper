@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:shopkeeper/utils/currencies.dart';
 import 'package:shopkeeper/utils/custom_texts.dart';
 import 'package:shopkeeper/utils/lists.dart';
+import 'package:shopkeeper/theme/app_theme.dart';
 
 class AddDiscountSheet extends StatefulWidget {
   final void Function({
@@ -52,7 +53,6 @@ class _AddDiscountSheetState extends State<AddDiscountSheet> {
   }
 
   void _submit() {
-    final String currency = Currencies.selectedSymbol;
     final String name = _nameController.text.trim();
     final double? parsedValue = double.tryParse(_valueController.text.trim());
     final double? parsedMinSpend = _minSpendController.text.trim().isEmpty
@@ -107,6 +107,7 @@ class _AddDiscountSheetState extends State<AddDiscountSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.pal;
     final String currency = Currencies.selectedSymbol;
     final double bottomInset = MediaQuery.of(context).viewInsets.bottom;
 
@@ -196,8 +197,8 @@ class _AddDiscountSheetState extends State<AddDiscountSheet> {
               const SizedBox(height: 10),
               Text(
                 _errorMessage!,
-                style: const TextStyle(
-                  color: Colors.red,
+                style: TextStyle(
+                  color: p.danger,
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
                 ),

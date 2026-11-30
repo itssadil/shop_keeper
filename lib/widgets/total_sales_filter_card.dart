@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:shopkeeper/theme/app_widgets.dart';
 import 'package:shopkeeper/utils/currencies.dart';
-import 'package:shopkeeper/utils/custom_colors.dart';
 import 'package:shopkeeper/utils/custom_texts.dart';
 import 'package:shopkeeper/utils/lists.dart';
 import 'package:shopkeeper/utils/product_pricing_helper.dart';
+import 'package:shopkeeper/theme/app_theme.dart';
 
 enum SalesFilterOption { all, today, thisYear, custom }
 
@@ -315,13 +316,14 @@ class _TotalSalesFilterCardState extends State<TotalSalesFilterCard> {
     required String currency,
     required Color valueColor,
   }) {
+    final p = context.pal;
     return Expanded(
       child: Container(
         padding: const EdgeInsets.all(10),
         decoration: BoxDecoration(
-          color: Colors.grey.shade50,
+          color: p.surfaceAlt,
           borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: Colors.grey.shade200),
+          border: Border.all(color: p.border),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -331,7 +333,7 @@ class _TotalSalesFilterCardState extends State<TotalSalesFilterCard> {
               style: TextStyle(
                 fontSize: 11,
                 fontWeight: FontWeight.w600,
-                color: Colors.grey.shade600,
+                color: p.textMuted,
               ),
             ),
             const SizedBox(height: 4),
@@ -353,15 +355,16 @@ class _TotalSalesFilterCardState extends State<TotalSalesFilterCard> {
     required String label,
     required SalesFilterOption option,
   }) {
+    final p = context.pal;
     final bool selected = _selectedFilter == option;
     return ChoiceChip(
       label: Text(label),
       selected: selected,
-      selectedColor: CustomColors.primaryColor,
+      selectedColor: p.primary,
       labelStyle: TextStyle(
         fontSize: 12,
         fontWeight: FontWeight.w600,
-        color: selected ? Colors.white : Colors.black87,
+        color: selected ? p.onPrimary : p.textPrimary,
       ),
       onSelected: (_) async {
         if (option == SalesFilterOption.custom) {
@@ -376,6 +379,7 @@ class _TotalSalesFilterCardState extends State<TotalSalesFilterCard> {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.pal;
     final String currency = Currencies.selectedSymbol;
 
     return ValueListenableBuilder<List>(
@@ -383,14 +387,9 @@ class _TotalSalesFilterCardState extends State<TotalSalesFilterCard> {
       builder: (context, historyItems, _) {
         final SalesSummaryTotals totals = _calculateTotals(historyItems);
 
-        return Card(
-          elevation: 1,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: Column(
+        return SurfaceCard(
+          padding: const EdgeInsets.all(16),
+          child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 CustomTexts.titleText(
@@ -403,7 +402,7 @@ class _TotalSalesFilterCardState extends State<TotalSalesFilterCard> {
                   _rangeSubtitle(),
                   style: TextStyle(
                     fontSize: 12,
-                    color: Colors.grey.shade600,
+                    color: p.textMuted,
                   ),
                 ),
                 const SizedBox(height: 10),
@@ -413,7 +412,7 @@ class _TotalSalesFilterCardState extends State<TotalSalesFilterCard> {
                       label: 'Total Sales',
                       amount: totals.totalSales,
                       currency: currency,
-                      valueColor: CustomColors.primaryColor,
+                      valueColor: p.primary,
                     ),
                     const SizedBox(width: 8),
                     _buildMetricBox(
@@ -421,8 +420,8 @@ class _TotalSalesFilterCardState extends State<TotalSalesFilterCard> {
                       amount: totals.totalProfit,
                       currency: currency,
                       valueColor: totals.totalProfit >= 0
-                          ? Colors.green.shade700
-                          : Colors.red.shade700,
+                          ? p.success
+                          : p.danger,
                     ),
                   ],
                 ),
@@ -449,7 +448,6 @@ class _TotalSalesFilterCardState extends State<TotalSalesFilterCard> {
                   ],
                 ),
               ],
-            ),
           ),
         );
       },

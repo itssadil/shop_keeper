@@ -6,6 +6,7 @@ import 'package:shopkeeper/utils/product_pricing_helper.dart';
 import 'package:shopkeeper/utils/product_promo_helper.dart';
 import 'package:shopkeeper/widgets/free_item_discount_section.dart';
 import 'package:shopkeeper/widgets/quantity_stock_field.dart';
+import 'package:shopkeeper/theme/app_theme.dart';
 
 class EditProductDialog extends StatefulWidget {
   final int index;
@@ -274,6 +275,7 @@ class _EditProductDialogState extends State<EditProductDialog> {
   }
 
   Widget _buildDiscountTypeSelector(String currency) {
+    final p = context.pal;
     final bool isPercent = ProductPricingHelper.isPercentageType(discountType);
     final List typeOptions = [
     {'label': '%', 'type': 'percentages'},
@@ -294,8 +296,8 @@ class _EditProductDialogState extends State<EditProductDialog> {
     style: ElevatedButton.styleFrom(
     backgroundColor: selected
     ? Theme.of(context).colorScheme.primary
-        : Colors.grey.shade200,
-    foregroundColor: selected ? Colors.white : Colors.black87,
+        : p.surfaceAlt,
+    foregroundColor: selected ? p.onPrimary : p.textPrimary,
     elevation: selected ? 2 : 0,
     padding: const EdgeInsets.symmetric(vertical: 10),
     ),
@@ -316,6 +318,7 @@ class _EditProductDialogState extends State<EditProductDialog> {
   }
 
   Widget _buildDiscountExpirySection(String currency) {
+    final p = context.pal;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -386,8 +389,8 @@ class _EditProductDialogState extends State<EditProductDialog> {
           const SizedBox(height: 8),
           Text(
             errorMessage!,
-            style: const TextStyle(
-              color: Colors.red,
+            style: TextStyle(
+              color: p.danger,
               fontSize: 12,
               fontWeight: FontWeight.w600,
             ),
@@ -407,6 +410,7 @@ class _EditProductDialogState extends State<EditProductDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.pal;
     final String currency = Currencies.selectedSymbol;
     final int enteredQty = int.tryParse(qtyController.text.trim()) ?? 0;
     final int enteredStock = int.tryParse(stockController.text.trim()) ?? 0;
@@ -542,9 +546,9 @@ class _EditProductDialogState extends State<EditProductDialog> {
                         style: ElevatedButton.styleFrom(
                           backgroundColor: isSelected
                               ? Theme.of(context).colorScheme.primary
-                              : Colors.grey.shade200,
+                              : p.surfaceAlt,
                           foregroundColor:
-                          isSelected ? Colors.white : Colors.black87,
+                          isSelected ? p.onPrimary : p.textPrimary,
                           elevation: isSelected ? 2 : 0,
                           padding: EdgeInsets.zero,
                         ),
@@ -595,7 +599,7 @@ class _EditProductDialogState extends State<EditProductDialog> {
               widget.onStateChanged();
               Navigator.pop(context);
             },
-            child: const Text('Delete', style: TextStyle(color: Colors.red)),
+            child: Text('Delete', style: TextStyle(color: p.danger)),
           ),
         TextButton(
           onPressed: () => Navigator.pop(context),

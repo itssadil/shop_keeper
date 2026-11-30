@@ -90,17 +90,8 @@ class BarcodeActions {
       }
     }
 
-    for (final rawSale in History.historyNotifier.value) {
-      if (rawSale is! Map) continue;
-      final String saleBarcode =
-      (rawSale['receiptBarcode']?.toString() ?? '').trim().toLowerCase();
-      if (saleBarcode.contains(target)) {
-        return rawSale is Map<String, dynamic>
-            ? rawSale
-            : Map<String, dynamic>.from(rawSale);
-      }
-    }
-
+    // Exact match only. A partial/substring match could open the wrong
+    // receipt, which is risky next to the refund and void actions.
     return null;
   }
 

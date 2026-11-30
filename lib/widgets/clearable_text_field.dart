@@ -48,7 +48,7 @@ class _ClearableTextFieldState extends State<ClearableTextField> {
         suffixIcon: _showClearIcon
             ? IconButton(
                 onPressed: () => widget.controller.clear(),
-                icon: Icon(Icons.cancel, color: Colors.teal),
+                icon: const Icon(Icons.cancel_rounded, size: 20),
               )
             : null,
       ),

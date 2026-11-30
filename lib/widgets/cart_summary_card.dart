@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:shopkeeper/theme/app_widgets.dart';
 import 'package:shopkeeper/utils/amounts.dart';
 import 'package:shopkeeper/utils/currencies.dart';
-import 'package:shopkeeper/utils/custom_colors.dart';
 import 'package:shopkeeper/utils/custom_texts.dart';
 import 'package:shopkeeper/utils/lists.dart';
 import 'package:shopkeeper/utils/product_pricing_helper.dart';
+import 'package:shopkeeper/theme/app_theme.dart';
 
 class CartSummaryCard extends StatefulWidget {
   final double subtotal;
@@ -92,10 +93,17 @@ class _CartSummaryCardState extends State<CartSummaryCard> {
       final String formatted = val > 0
           ? (val % 1 == 0 ? val.toStringAsFixed(0) : val.toString())
           : '';
-      if (_extraDiscountController.text != formatted) {
+      // Compare numerically so a half-typed value like "5." or "5.50" is not
+      // rewritten under the user's cursor while they are still typing.
+      final double typed =
+          double.tryParse(_extraDiscountController.text.trim()) ?? 0.0;
+      if ((typed - val).abs() > 0.0001) {
         _extraDiscountController.text = formatted;
       }
-    } else if (_extraDiscountController.text.isNotEmpty) {
+    } else if ((double.tryParse(_extraDiscountController.text.trim()) ?? 0.0) >
+        0) {
+      // The discount was removed elsewhere (e.g. sale completed): clear the
+      // field. Text that parses to zero, like "0" or "0.", is mid-typing.
       _extraDiscountController.clear();
     }
   }
@@ -202,6 +210,7 @@ class _CartSummaryCardState extends State<CartSummaryCard> {
     bool isBold = false,
     double fontSize = 13,
   }) {
+    final p = context.pal;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 3),
       child: Row(
@@ -212,7 +221,7 @@ class _CartSummaryCardState extends State<CartSummaryCard> {
             style: TextStyle(
               fontSize: fontSize,
               fontWeight: isBold ? FontWeight.bold : FontWeight.w500,
-              color: isBold ? CustomColors.primaryColor : Colors.black87,
+              color: isBold ? p.primary : p.textPrimary,
             ),
           ),
           Text(
@@ -221,7 +230,7 @@ class _CartSummaryCardState extends State<CartSummaryCard> {
               fontSize: fontSize,
               fontWeight: isBold ? FontWeight.bold : FontWeight.w600,
               color: valueColor ??
-                  (isBold ? CustomColors.primaryColor : Colors.black87),
+                  (isBold ? p.primary : p.textPrimary),
             ),
           ),
         ],
@@ -231,6 +240,7 @@ class _CartSummaryCardState extends State<CartSummaryCard> {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.pal;
     final String currency = Currencies.selectedSymbol;
     final String taxLabel = _formatTaxRateLabel(Amounts.defaultTax);
     final List<String> ineligibleMsgs = _ineligibleDiscountMessages(currency);
@@ -257,13 +267,9 @@ class _CartSummaryCardState extends State<CartSummaryCard> {
     final double nextFive = ((widget.grandTotal / 5).ceil() * 5).toDouble();
     final double nextTen = ((widget.grandTotal / 10).ceil() * 10).toDouble();
 
-    return Card(
-      margin: EdgeInsets.zero,
-      elevation: 1,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
+    return SurfaceCard(
+      padding: const EdgeInsets.all(16),
+      child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             CustomTexts.titleText(
@@ -275,9 +281,9 @@ class _CartSummaryCardState extends State<CartSummaryCard> {
             Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color: Colors.grey.shade50,
+                color: p.surfaceAlt,
                 borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: Colors.grey.shade200),
+                border: Border.all(color: p.border),
               ),
               child: Column(
                 children: [
@@ -289,7 +295,7 @@ class _CartSummaryCardState extends State<CartSummaryCard> {
                     label: 'Discounts',
                     value: '-$currency${widget.discounts.toStringAsFixed(2)}',
                     valueColor:
-                    widget.discounts > 0 ? Colors.green.shade700 : null,
+                    widget.discounts > 0 ? p.success : null,
                   ),
                   _buildAmountRow(
                     label: 'Tax ($taxLabel)',
@@ -315,7 +321,7 @@ class _CartSummaryCardState extends State<CartSummaryCard> {
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w600,
-                      color: Colors.orange.shade800,
+                      color: p.warning,
                     ),
                   ),
                 ),
@@ -325,9 +331,9 @@ class _CartSummaryCardState extends State<CartSummaryCard> {
             Container(
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
-                color: Colors.grey.shade50,
+                color: p.surfaceAlt,
                 borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: Colors.grey.shade200),
+                border: Border.all(color: p.border),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -340,7 +346,7 @@ class _CartSummaryCardState extends State<CartSummaryCard> {
                         style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w600,
-                          color: Colors.grey.shade700,
+                          color: p.textMuted,
                         ),
                       ),
                       Row(
@@ -352,14 +358,14 @@ class _CartSummaryCardState extends State<CartSummaryCard> {
                                 fontSize: 11,
                                 fontWeight: FontWeight.bold,
                                 color: !_extraIsPercent
-                                    ? Colors.white
-                                    : Colors.black87,
+                                    ? p.onPrimary
+                                    : p.textPrimary,
                               ),
                             ),
                             selected: !_extraIsPercent,
                             showCheckmark: false,
                             visualDensity: VisualDensity.compact,
-                            selectedColor: CustomColors.primaryColor,
+                            selectedColor: p.primary,
                             onSelected: (_) {
                               setState(() => _extraIsPercent = false);
                               _applyAdditionalDiscount();
@@ -373,14 +379,14 @@ class _CartSummaryCardState extends State<CartSummaryCard> {
                                 fontSize: 11,
                                 fontWeight: FontWeight.bold,
                                 color: _extraIsPercent
-                                    ? Colors.white
-                                    : Colors.black87,
+                                    ? p.onPrimary
+                                    : p.textPrimary,
                               ),
                             ),
                             selected: _extraIsPercent,
                             showCheckmark: false,
                             visualDensity: VisualDensity.compact,
-                            selectedColor: CustomColors.primaryColor,
+                            selectedColor: p.primary,
                             onSelected: (_) {
                               setState(() => _extraIsPercent = true);
                               _applyAdditionalDiscount();
@@ -409,7 +415,7 @@ class _CartSummaryCardState extends State<CartSummaryCard> {
                       )
                           : null,
                       filled: true,
-                      fillColor: Colors.white,
+                      fillColor: p.surface,
                       isDense: true,
                       border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(8),
@@ -429,7 +435,7 @@ class _CartSummaryCardState extends State<CartSummaryCard> {
               style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w600,
-                color: Colors.grey.shade700,
+                color: p.textMuted,
               ),
             ),
             const SizedBox(height: 8),
@@ -444,20 +450,20 @@ class _CartSummaryCardState extends State<CartSummaryCard> {
                   avatar: Icon(
                     _iconForMethod(method),
                     size: 16,
-                    color: selected ? Colors.white : CustomColors.primaryColor,
+                    color: selected ? p.onPrimary : p.primary,
                   ),
                   label: Text(method),
                   labelStyle: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
-                    color: selected ? Colors.white : Colors.black87,
+                    color: selected ? p.onPrimary : p.textPrimary,
                   ),
-                  selectedColor: CustomColors.primaryColor,
-                  backgroundColor: Colors.grey.shade100,
+                  selectedColor: p.primary,
+                  backgroundColor: p.surfaceAlt,
                   side: BorderSide(
                     color: selected
-                        ? CustomColors.primaryColor
-                        : Colors.grey.shade300,
+                        ? p.primary
+                        : p.border,
                   ),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(8),
@@ -480,9 +486,9 @@ class _CartSummaryCardState extends State<CartSummaryCard> {
               Container(
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: Colors.grey.shade50,
+                  color: p.surfaceAlt,
                   borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: Colors.grey.shade200),
+                  border: Border.all(color: p.border),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -496,10 +502,10 @@ class _CartSummaryCardState extends State<CartSummaryCard> {
                       decoration: InputDecoration(
                         labelText: 'Cash Tendered',
                         prefixText: '$currency ',
-                        prefixStyle: const TextStyle(
+                        prefixStyle: TextStyle(
                           fontWeight: FontWeight.bold,
                           fontSize: 14,
-                          color: Colors.black87,
+                          color: p.textPrimary,
                         ),
                         suffixIcon: _tenderedController.text.isNotEmpty
                             ? IconButton(
@@ -511,7 +517,7 @@ class _CartSummaryCardState extends State<CartSummaryCard> {
                         )
                             : null,
                         filled: true,
-                        fillColor: Colors.white,
+                        fillColor: p.surface,
                         border: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(10),
                         ),
@@ -561,7 +567,7 @@ class _CartSummaryCardState extends State<CartSummaryCard> {
                         vertical: 10,
                       ),
                       decoration: BoxDecoration(
-                        color: CustomColors.primaryColor.withValues(alpha: 0.08),
+                        color: p.primary.withValues(alpha: 0.08),
                         borderRadius: BorderRadius.circular(8),
                       ),
                       child: Row(
@@ -579,7 +585,7 @@ class _CartSummaryCardState extends State<CartSummaryCard> {
                             style: TextStyle(
                               fontSize: 16,
                               fontWeight: FontWeight.bold,
-                              color: CustomColors.primaryColor,
+                              color: p.primary,
                             ),
                           ),
                         ],
@@ -589,9 +595,9 @@ class _CartSummaryCardState extends State<CartSummaryCard> {
                       const SizedBox(height: 6),
                       Text(
                         'Cash tendered is less than total ($currency${widget.grandTotal.toStringAsFixed(2)}).',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 11,
-                          color: Colors.red,
+                          color: p.danger,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
@@ -612,15 +618,9 @@ class _CartSummaryCardState extends State<CartSummaryCard> {
                 ),
                 icon: const Icon(Icons.receipt_long),
                 label: const Text('Print Receipt & Complete Sale'),
-                style: ElevatedButton.styleFrom(
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                ),
               ),
             ),
           ],
-        ),
       ),
     );
   }

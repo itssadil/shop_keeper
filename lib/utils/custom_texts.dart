@@ -1,31 +1,36 @@
 import 'package:flutter/material.dart';
-import 'package:shopkeeper/utils/custom_colors.dart';
+import 'package:shopkeeper/theme/app_theme.dart';
 
 class CustomTexts {
   static Widget titleText({required String title, bool isLightColor = true, double? fontSize}) {
-    return Text(
-      title,
-      style: TextStyle(
-        fontWeight: FontWeight.bold,
-        fontSize: fontSize,
-        color: isLightColor
-            ? CustomColors.primaryColor.withValues(alpha: 0.7)
-            : CustomColors.primaryColor,
-      ),
+    return Builder(
+      builder: (context) {
+        final p = context.pal;
+        return Text(
+          title,
+          style: TextStyle(
+            fontWeight: FontWeight.bold,
+            fontSize: fontSize,
+            color: isLightColor ? p.textMuted : p.primary,
+          ),
+        );
+      },
     );
   }
 
   static Widget subTitleText({required String title, Color? color}) {
-    final Color effectiveColor = color ?? CustomColors.primaryColor.withValues(alpha: 0.7);
-    return Text(
-      title,
-      style: TextStyle(
-        fontSize: 10,
-        color: effectiveColor,
-      ),
+    return Builder(
+      builder: (context) {
+        return Text(
+          title,
+          style: TextStyle(
+            fontSize: 10,
+            color: color ?? context.pal.textMuted,
+          ),
+        );
+      },
     );
   }
-
 
   static final String storeName = "Nuraiza's tiny Toes";
   static final String storeNamePrefix = "NT";
