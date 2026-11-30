@@ -79,6 +79,9 @@ class LocalStore {
   Future<void> writeShopDataEncoded(String ns, String encoded) =>
       writeRawString(_dataKey(ns), encoded);
 
+  /// Removes the old single-blob save once it has moved into the database.
+  Future<void> removeShopData(String ns) => _p.remove(_dataKey(ns));
+
   static String _cartKey(String ns) => 'shop.$ns.cart.v1';
 
   /// The unfinished sale on this device (never synced: a cart belongs to

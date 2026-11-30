@@ -105,6 +105,21 @@ class SyncLogic {
     return r.isAfter(l);
   }
 
+  /// Stable id for a sale: checkout ids, else the receipt barcode/number.
+  static String saleId(Map sale) {
+    final String raw =
+        (sale['id'] ?? sale['receiptBarcode'] ?? sale['receiptNumber'] ?? '')
+            .toString()
+            .trim();
+    final String safe = raw.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
+    if (safe.isNotEmpty) return safe;
+    final dynamic at = sale['completedAt'] ?? sale['originalDate'];
+    final DateTime when = at is DateTime
+        ? at
+        : (DateTime.tryParse(at?.toString() ?? '') ?? DateTime(2000));
+    return 'sale_${when.millisecondsSinceEpoch}';
+  }
+
   /// A sale's revision number (0 for the original checkout).
   static int revisionOf(Map sale) =>
       ProductPricingHelper.toInt(sale['revision'], 0);

@@ -740,15 +740,7 @@ class CloudSync {
   // ---------------------------------------------------------------------------
 
   /// Stable id for a sale: checkout ids, else the receipt barcode/number.
-  static String saleId(Map sale) {
-    final String raw =
-        (sale['id'] ?? sale['receiptBarcode'] ?? sale['receiptNumber'] ?? '')
-            .toString()
-            .trim();
-    final String safe = raw.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
-    if (safe.isNotEmpty) return safe;
-    return 'sale_${_soldAt(sale).millisecondsSinceEpoch}';
-  }
+  static String saleId(Map sale) => SyncLogic.saleId(sale);
 
   static DateTime _soldAt(Map sale) {
     final dynamic v = sale['completedAt'] ?? sale['originalDate'];

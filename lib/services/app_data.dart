@@ -5,6 +5,8 @@ import 'package:shopkeeper/cashbook/cash_book.dart';
 import 'package:shopkeeper/services/json_codec.dart';
 import 'package:shopkeeper/services/local_store.dart';
 import 'package:shopkeeper/services/store_profile.dart';
+import 'package:shopkeeper/storage/shop_store.dart';
+import 'package:shopkeeper/sync/sync_logic.dart';
 import 'package:shopkeeper/theme/app_theme.dart';
 import 'package:shopkeeper/utils/currencies.dart';
 import 'package:shopkeeper/utils/lists.dart';
@@ -21,26 +23,43 @@ typedef ProfileListener = Future<void> Function(
 );
 
 /// Loads and saves the shop's data (products, discounts, sales history,
-/// currency) so it survives restarts.
+/// cash book, currency) so it survives restarts.
 ///
 /// The screens still read and write the shared lists in `lists.dart`
-/// directly. This class keeps those lists in sync with local storage:
+/// directly. This class keeps those lists in sync with the local database
+/// ([ShopStore], one row per record):
 /// - screens call [saveSoon] after important changes (sale, refund, edit);
 /// - a light background check every few seconds catches any other edit;
 /// - everything is flushed when the app goes to the background.
+///
+/// Only records that changed are written. Sales are compared by identity
+/// first (a changed sale is always a new map), so a long history costs
+/// almost nothing to check.
 class AppData with WidgetsBindingObserver {
   AppData._();
   static final AppData instance = AppData._();
 
-  static const int _schemaVersion = 1;
+  static const int _schemaVersion = 2;
 
   String _namespace = LocalStore.localNamespace;
   bool _initialised = false;
   bool _accountLoaded = false;
   Timer? _debounce;
   Timer? _watcher;
-  String? _lastSavedFingerprint;
   bool _saving = false;
+
+  // What is already in the database, to write only what changed.
+  final Map<String, Map<String, String>> _savedJson = {};
+  final Map<String, Map<String, int>> _savedSort = {};
+  final Map<String, Object> _savedSaleObjects = {};
+  final Map<String, String> _savedMeta = {};
+
+  void _resetSavedState() {
+    _savedJson.clear();
+    _savedSort.clear();
+    _savedSaleObjects.clear();
+    _savedMeta.clear();
+  }
   bool _saveAgain = false;
   DateTime? _updatedAt;
 
@@ -81,6 +100,7 @@ class AppData with WidgetsBindingObserver {
     _seedDiscounts;
 
     await LocalStore.instance.init();
+    await ShopStore.instance.open();
 
     final String? savedTheme = LocalStore.instance.themeMode;
     if (savedTheme != null) {
@@ -113,20 +133,27 @@ class AppData with WidgetsBindingObserver {
     bool adoptCurrentIfEmpty = false,
   }) async {
     await init();
+    await ShopStore.instance.open(); // no-op when already open
     if (_accountLoaded) await saveNow();
 
     final bool adopt =
         adoptCurrentIfEmpty && _namespace == LocalStore.localNamespace;
     _namespace = namespace;
-    _lastSavedFingerprint = null;
+    _resetSavedState();
 
-    final Map<String, dynamic>? stored = LocalStore.instance.readShopData(
-      namespace,
-    );
-    _newOnThisDevice = stored == null;
+    // Saved in the database, or (older versions) in one JSON blob that is
+    // moved into the database on this first load.
+    final bool inDatabase = await ShopStore.instance.hasData(namespace);
+    final Map<String, dynamic>? legacy = inDatabase
+        ? null
+        : LocalStore.instance.readShopData(namespace);
+    final bool stored = inDatabase || legacy != null;
+    _newOnThisDevice = !stored;
     if (!adopt) CashBook.instance.load(const []); // never mix accounts
-    if (stored != null) {
-      applySnapshot(stored);
+    if (inDatabase) {
+      await _loadFromStore(namespace);
+    } else if (legacy != null) {
+      applySnapshot(legacy);
     } else if (!adopt) {
       _loadDefaults(withDemoCatalogue: namespace == LocalStore.localNamespace);
     }
@@ -147,7 +174,64 @@ class AppData with WidgetsBindingObserver {
 
     _restoreCart(namespace);
     _accountLoaded = true;
-    await saveNow(force: stored == null);
+    await saveNow(force: !stored);
+    if (legacy != null && await ShopStore.instance.hasData(namespace)) {
+      await LocalStore.instance.removeShopData(namespace);
+    }
+  }
+
+  /// Reads [namespace]'s records from the database into the shared lists.
+  Future<void> _loadFromStore(String namespace) async {
+    final ShopStore store = ShopStore.instance;
+
+    Future<List<Map<String, dynamic>>> rows(String table) async {
+      final List<Map<String, dynamic>> out = [];
+      final Map<String, String> json = _savedJson.putIfAbsent(table, () => {});
+      final Map<String, int> sort = _savedSort.putIfAbsent(table, () => {});
+      for (final StoredRow row in await store.readTable(namespace, table)) {
+        final dynamic value = AppJson.decode(row.json);
+        if (value is! Map<String, dynamic>) continue;
+        out.add(value);
+        json[row.id] = row.json;
+        sort[row.id] = row.sort;
+      }
+      return out;
+    }
+
+    final List<Map<String, dynamic>> products = await rows(ShopStore.products);
+    final List<Map<String, dynamic>> discounts = await rows(
+      ShopStore.discounts,
+    );
+    final List<Map<String, dynamic>> sales = await rows(ShopStore.sales);
+    final List<Map<String, dynamic>> cash = await rows(ShopStore.cashEntries);
+    final Map<String, String> meta = await store.readMeta(namespace);
+
+    Products.products
+      ..clear()
+      ..addAll(products.map(_cleanCatalogueRow));
+    Discounts.discounts
+      ..clear()
+      ..addAll(discounts.map(_cleanCatalogueRow));
+    _ensureAdditionalDiscountRow();
+
+    DateTime soldAt(Map s) {
+      final dynamic v = s['completedAt'] ?? s['originalDate'];
+      return v is DateTime
+          ? v
+          : (DateTime.tryParse(v?.toString() ?? '') ?? DateTime(2000));
+    }
+
+    sales.sort((a, b) => soldAt(b).compareTo(soldAt(a)));
+    History.historyNotifier.value = sales;
+    for (final Map<String, dynamic> sale in sales) {
+      _savedSaleObjects[SyncLogic.saleId(sale)] = sale;
+    }
+    CashBook.instance.load(cash);
+
+    _savedMeta.addAll(meta);
+    final String? currency = meta['currencyCode'];
+    if (currency != null) Currencies.selectByCode(currency);
+    _updatedAt = DateTime.tryParse(meta['updatedAt'] ?? '');
   }
 
   /// Leaves the current account: saves its data, then clears it from memory.
@@ -158,7 +242,7 @@ class AppData with WidgetsBindingObserver {
     }
     _accountLoaded = false;
     _namespace = LocalStore.localNamespace;
-    _lastSavedFingerprint = null;
+    _resetSavedState();
     Cart.cart.clear();
   }
 
@@ -171,7 +255,7 @@ class AppData with WidgetsBindingObserver {
     });
   }
 
-  /// Writes the data now if anything changed since the last save.
+  /// Writes every record that changed since the last save.
   Future<void> saveNow({bool force = false}) async {
     if (!_accountLoaded || !LocalStore.instance.isReady) return;
     _debounce?.cancel();
@@ -181,27 +265,45 @@ class AppData with WidgetsBindingObserver {
     }
     _saving = true;
     try {
-      final Map<String, dynamic> content = _content();
-      final String fingerprint = AppJson.encode(content);
-      if (!force && fingerprint == _lastSavedFingerprint) return;
+      final StoreChanges changes = StoreChanges();
+      final _PendingCache cache = _PendingCache();
+
+      SyncLogic.ensureIds(Products.products, SyncLogic.productIdKey, 'p');
+      SyncLogic.ensureIds(Discounts.discounts, SyncLogic.discountIdKey, 'd');
+      _diffCatalogue(
+        changes,
+        cache,
+        ShopStore.products,
+        Products.products,
+        SyncLogic.productIdKey,
+      );
+      _diffCatalogue(
+        changes,
+        cache,
+        ShopStore.discounts,
+        Discounts.discounts,
+        SyncLogic.discountIdKey,
+      );
+      _diffSales(changes, cache);
+      _diffCash(changes, cache);
+
+      final String currency = Currencies.selectedCode;
+      if (_savedMeta['currencyCode'] != currency) {
+        changes.meta['currencyCode'] = currency;
+      }
+      if (changes.isEmpty && !force) return;
 
       _updatedAt = DateTime.now();
-      final Map<String, dynamic> snapshot = {
-        ...content,
-        'schemaVersion': _schemaVersion,
-        'updatedAt': _updatedAt!.toIso8601String(),
-      };
-      await LocalStore.instance.writeShopDataEncoded(
-        _namespace,
-        AppJson.encode(snapshot),
-      );
-      _lastSavedFingerprint = fingerprint;
+      changes.meta['updatedAt'] = _updatedAt!.toIso8601String();
+      changes.meta['schemaVersion'] = '$_schemaVersion';
+      await ShopStore.instance.apply(_namespace, changes);
+      cache.commitTo(this, changes);
 
       final SnapshotListener? listener = onSnapshotSaved;
       if (listener != null) {
         // Cloud upload must never block or break local saving.
         unawaited(
-          listener(_namespace, snapshot).catchError((Object e) {
+          listener(_namespace, const {}).catchError((Object e) {
             debugPrint('AppData: cloud sync failed: $e');
           }),
         );
@@ -214,6 +316,72 @@ class AppData with WidgetsBindingObserver {
         _saveAgain = false;
         saveSoon();
       }
+    }
+  }
+
+  void _diffCatalogue(
+    StoreChanges changes,
+    _PendingCache cache,
+    String table,
+    List rows,
+    String idKey,
+  ) {
+    final Map<String, String> savedJson = _savedJson[table] ?? const {};
+    final Map<String, int> savedSort = _savedSort[table] ?? const {};
+    final Set<String> seen = {};
+    for (int i = 0; i < rows.length; i++) {
+      final dynamic row = rows[i];
+      if (row is! Map) continue;
+      final String id = row[idKey]?.toString() ?? '';
+      if (id.isEmpty || !seen.add(id)) continue;
+      final String json = AppJson.encode(row);
+      if (savedJson[id] != json || savedSort[id] != i) {
+        changes.upsert(table, StoredRow(id, json, sort: i));
+        cache.json(table)[id] = json;
+        cache.sort(table)[id] = i;
+      }
+    }
+    for (final String id in savedJson.keys) {
+      if (!seen.contains(id)) changes.delete(table, id);
+    }
+  }
+
+  void _diffSales(StoreChanges changes, _PendingCache cache) {
+    final Map<String, String> savedJson =
+        _savedJson[ShopStore.sales] ?? const {};
+    final Set<String> seen = {};
+    for (final dynamic sale in History.historyNotifier.value) {
+      if (sale is! Map) continue;
+      final String id = SyncLogic.saleId(sale);
+      if (!seen.add(id)) continue;
+      // A changed sale is always a new map, so an identical object is
+      // unchanged and needs no encoding at all.
+      if (identical(_savedSaleObjects[id], sale)) continue;
+      final String json = AppJson.encode(sale);
+      cache.saleObjects[id] = sale;
+      if (savedJson[id] != json) {
+        changes.upsert(ShopStore.sales, StoredRow(id, json));
+        cache.json(ShopStore.sales)[id] = json;
+      }
+    }
+    for (final String id in savedJson.keys) {
+      if (!seen.contains(id)) changes.delete(ShopStore.sales, id);
+    }
+  }
+
+  void _diffCash(StoreChanges changes, _PendingCache cache) {
+    final Map<String, String> savedJson =
+        _savedJson[ShopStore.cashEntries] ?? const {};
+    final Set<String> seen = {};
+    for (final entry in CashBook.instance.entries.value) {
+      seen.add(entry.id);
+      if (savedJson.containsKey(entry.id)) continue; // entries never change
+      final String json = AppJson.encode(entry.toJson());
+      changes.upsert(ShopStore.cashEntries, StoredRow(entry.id, json));
+      cache.json(ShopStore.cashEntries)[entry.id] = json;
+    }
+    for (final String id in savedJson.keys) {
+      if (!seen.contains(id)) changes.delete(ShopStore.cashEntries, id);
     }
   }
 
@@ -397,5 +565,40 @@ class AppData with WidgetsBindingObserver {
   void disposeForTest() {
     _watcher?.cancel();
     _debounce?.cancel();
+  }
+}
+
+/// Changes computed during a save, recorded as "saved" only after the
+/// database write succeeds.
+class _PendingCache {
+  final Map<String, Map<String, String>> _json = {};
+  final Map<String, Map<String, int>> _sort = {};
+  final Map<String, Object> saleObjects = {};
+
+  Map<String, String> json(String table) => _json.putIfAbsent(table, () => {});
+  Map<String, int> sort(String table) => _sort.putIfAbsent(table, () => {});
+
+  void commitTo(AppData data, StoreChanges changes) {
+    _json.forEach(
+      (t, m) => data._savedJson.putIfAbsent(t, () => {}).addAll(m),
+    );
+    _sort.forEach(
+      (t, m) => data._savedSort.putIfAbsent(t, () => {}).addAll(m),
+    );
+    data._savedSaleObjects.addAll(saleObjects);
+    changes.deletes.forEach((table, ids) {
+      for (final String id in ids) {
+        data._savedJson[table]?.remove(id);
+        data._savedSort[table]?.remove(id);
+        if (table == ShopStore.sales) data._savedSaleObjects.remove(id);
+      }
+    });
+    changes.meta.forEach((k, v) {
+      if (v == null) {
+        data._savedMeta.remove(k);
+      } else {
+        data._savedMeta[k] = v;
+      }
+    });
   }
 }
