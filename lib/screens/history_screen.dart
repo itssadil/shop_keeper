@@ -10,6 +10,7 @@ import 'package:shopkeeper/utils/lists.dart';
 import 'package:shopkeeper/utils/product_pricing_helper.dart';
 import 'package:shopkeeper/utils/stock_helper.dart';
 import 'package:shopkeeper/services/app_data.dart';
+import 'package:shopkeeper/services/local_store.dart';
 import 'package:shopkeeper/services/store_profile.dart';
 import 'package:shopkeeper/widgets/inline_barcode_scanner_box.dart';
 import 'package:shopkeeper/widgets/print_receipt_widget.dart';
@@ -610,6 +611,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
       'proof': proof,
       'items': returnedItemsList,
       'refundAmount': refundedTotal,
+      'deviceId': LocalStore.instance.deviceId,
     };
 
     if (!isFullReturn) {
@@ -698,6 +700,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
     updatedSale['isVoided'] = true;
     updatedSale['isRefunded'] = false;
     updatedSale['voidedAt'] = DateTime.now().toIso8601String();
+    updatedSale['voidedOnDevice'] = LocalStore.instance.deviceId;
     updatedSale['updatedAt'] = DateTime.now().toIso8601String();
 
     _commitSaleChange(sale, updatedSale, moves);
@@ -1043,6 +1046,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
       'newAmount': totalNewPrice,
       'owedBy': resolvedOwer,
       'items': newItemsSnapshot,
+      'deviceId': LocalStore.instance.deviceId,
     };
 
     existingReplacements.add(newRepRecord);

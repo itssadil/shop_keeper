@@ -57,6 +57,33 @@ class ReceiptPrinter {
     }
   }
 
+  /// Prints any receipt-shaped document (e.g. the end-of-day report).
+  Future<PrintResult> printData(
+    ReceiptData data, {
+    String jobName = 'Report',
+    PrinterSettings? settings,
+  }) async {
+    final PrinterSettings s = settings ?? PrinterSettingsStore.current;
+    try {
+      switch (s.mode) {
+        case PrinterMode.system:
+          return await _printSystem(data, s, jobName);
+        case PrinterMode.bluetooth:
+          return await _printBluetooth(
+            buildEscPosReceipt(data, s.paper),
+            s.copyWith(copies: 1),
+          );
+        case PrinterMode.network:
+          return await _printNetwork(
+            buildEscPosReceipt(data, s.paper),
+            s.copyWith(copies: 1),
+          );
+      }
+    } catch (e) {
+      return PrintResult.failed('Printing failed: $e');
+    }
+  }
+
   /// Prints a short test page to check the connection.
   Future<PrintResult> printTest(PrinterSettings s) async {
     final ReceiptData sample = ReceiptData.fromSale({

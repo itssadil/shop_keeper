@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:shopkeeper/cashbook/cash_book.dart';
 import 'package:shopkeeper/services/json_codec.dart';
 import 'package:shopkeeper/services/local_store.dart';
 import 'package:shopkeeper/services/store_profile.dart';
@@ -84,6 +85,7 @@ class AppData with WidgetsBindingObserver {
     });
 
     History.historyNotifier.addListener(saveSoon);
+    CashBook.instance.entries.addListener(saveSoon);
     WidgetsBinding.instance.addObserver(this);
     _watcher = Timer.periodic(const Duration(seconds: 5), (_) => saveSoon());
     _initialised = true;
@@ -113,6 +115,7 @@ class AppData with WidgetsBindingObserver {
       namespace,
     );
     _newOnThisDevice = stored == null;
+    if (!adopt) CashBook.instance.load(const []); // never mix accounts
     if (stored != null) {
       applySnapshot(stored);
     } else if (!adopt) {
@@ -218,6 +221,7 @@ class AppData with WidgetsBindingObserver {
     'discounts': _deepCopyList(Discounts.discounts),
     'history': _deepCopyList(History.historyNotifier.value),
     'currencyCode': Currencies.selectedCode,
+    'cashEntries': CashBook.instance.toJsonList(),
   };
 
   /// Replaces the in-memory data with [data] (from local storage or cloud).
@@ -245,6 +249,9 @@ class AppData with WidgetsBindingObserver {
     }
     final String? currency = data['currencyCode']?.toString();
     if (currency != null) Currencies.selectByCode(currency);
+    if (data.containsKey('cashEntries')) {
+      CashBook.instance.load(data['cashEntries']);
+    }
 
     _updatedAt = DateTime.tryParse(data['updatedAt']?.toString() ?? '');
   }
@@ -332,6 +339,7 @@ class AppData with WidgetsBindingObserver {
       );
     _ensureAdditionalDiscountRow();
     History.historyNotifier.value = [];
+    CashBook.instance.load(const []);
     Cart.cart.clear();
     _updatedAt = null;
   }

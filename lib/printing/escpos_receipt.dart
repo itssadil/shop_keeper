@@ -203,10 +203,12 @@ Uint8List buildEscPosReceipt(ReceiptData r, PaperWidth paper) {
     t.row(m.label, m.value).forEach(p.text);
   }
   p.text(t.rule());
-  p.bold(true);
-  t.item('ITEM', 'QTY', 'TOTAL').forEach(p.text);
-  p.bold(false);
-  p.text(t.rule());
+  if (r.items.isNotEmpty) {
+    p.bold(true);
+    t.item('ITEM', 'QTY', 'TOTAL').forEach(p.text);
+    p.bold(false);
+    p.text(t.rule());
+  }
   for (final ReceiptItem it in r.items) {
     t.item(it.name, '${it.quantity}', it.total).forEach(p.text);
     for (final ReceiptRow n in it.notes) {

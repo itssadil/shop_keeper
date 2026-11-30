@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:shopkeeper/printing/printer_settings.dart';
 import 'package:shopkeeper/printing/receipt_printer.dart';
+import 'package:shopkeeper/services/local_store.dart';
 import 'package:shopkeeper/services/store_profile.dart';
 import 'package:shopkeeper/utils/amounts.dart';
 import 'package:shopkeeper/utils/barcode_actions.dart';
@@ -233,6 +234,9 @@ class _HomeScreenState extends State<HomeScreen> {
       'discounts': _discounts,
       'tax': _tax,
       'taxRate': Amounts.defaultTax,
+      // The till that took the money (for its cash drawer and receipt ids).
+      'deviceId': LocalStore.instance.deviceId,
+      'deviceName': LocalStore.instance.deviceName,
       'grandTotal': _grandTotal,
       'amountTendered': amountTendered,
       'paymentMethod': paymentMethod,

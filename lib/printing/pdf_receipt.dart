@@ -101,20 +101,22 @@ Future<Uint8List> buildPdfReceipt(
           rule(),
           for (final ReceiptRow m in r.meta) row(m),
           rule(),
-          pw.Row(
-            children: [
-              pw.Expanded(flex: 5, child: text('ITEM', bold: true)),
-              pw.Expanded(
-                flex: 2,
-                child: text('QTY', bold: true, align: pw.TextAlign.center),
-              ),
-              pw.Expanded(
-                flex: 3,
-                child: text('TOTAL', bold: true, align: pw.TextAlign.right),
-              ),
-            ],
-          ),
-          rule(),
+          if (r.items.isNotEmpty) ...[
+            pw.Row(
+              children: [
+                pw.Expanded(flex: 5, child: text('ITEM', bold: true)),
+                pw.Expanded(
+                  flex: 2,
+                  child: text('QTY', bold: true, align: pw.TextAlign.center),
+                ),
+                pw.Expanded(
+                  flex: 3,
+                  child: text('TOTAL', bold: true, align: pw.TextAlign.right),
+                ),
+              ],
+            ),
+            rule(),
+          ],
           for (final ReceiptItem it in r.items) ...[
             pw.Row(
               crossAxisAlignment: pw.CrossAxisAlignment.start,

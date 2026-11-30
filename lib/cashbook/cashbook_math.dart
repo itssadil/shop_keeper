@@ -1,0 +1,273 @@
+import 'package:shopkeeper/cashbook/cash_entry.dart';
+import 'package:shopkeeper/utils/product_pricing_helper.dart';
+
+enum SaleMoneyKind { sale, refund, voided, exchange }
+
+/// One movement of money caused by a sale: the checkout itself, a refund, a
+/// void, or the price difference of an exchange. [amount] is what came into
+/// the till (negative when money was paid back).
+class SaleMoneyEvent {
+  const SaleMoneyEvent({
+    required this.at,
+    required this.amount,
+    required this.method,
+    required this.kind,
+    required this.deviceId,
+    required this.receipt,
+  });
+
+  final DateTime at;
+  final double amount;
+  final String method;
+  final SaleMoneyKind kind;
+
+  /// Till where it happened ('' for older records made before tills were
+  /// tracked; those count on every till).
+  final String deviceId;
+  final String receipt;
+}
+
+DateTime? _date(dynamic raw) {
+  if (raw is DateTime) return raw;
+  return DateTime.tryParse(raw?.toString() ?? '');
+}
+
+/// Every money movement recorded on [sale], in time order.
+List<SaleMoneyEvent> saleMoneyEvents(Map sale) {
+  final String method =
+      (sale['paymentMethod']?.toString().trim().isNotEmpty ?? false)
+      ? sale['paymentMethod'].toString().trim()
+      : 'Cash';
+  final String saleDevice = sale['deviceId']?.toString() ?? '';
+  final String receipt =
+      (sale['originalReceiptNumber'] ?? sale['receiptNumber'] ?? '').toString();
+  final List<SaleMoneyEvent> events = [];
+
+  final DateTime? soldAt = _date(sale['completedAt'] ?? sale['originalDate']);
+  if (soldAt != null) {
+    events.add(
+      SaleMoneyEvent(
+        at: soldAt,
+        amount: ProductPricingHelper.toDouble(
+          sale['originalGrandTotal'] ?? sale['grandTotal'],
+        ),
+        method: method,
+        kind: SaleMoneyKind.sale,
+        deviceId: saleDevice,
+        receipt: receipt,
+      ),
+    );
+  }
+
+  for (final dynamic raw in (sale['receiptChain'] as List?) ?? const []) {
+    if (raw is! Map) continue;
+    final String stage = raw['stage']?.toString() ?? '';
+    final DateTime? at = _date(raw['date']);
+    if (at == null) continue;
+    final String device = raw['deviceId']?.toString() ?? saleDevice;
+    if (stage == 'REFUNDED' || stage.startsWith('PARTIAL REFUND')) {
+      events.add(
+        SaleMoneyEvent(
+          at: at,
+          amount: -ProductPricingHelper.toDouble(raw['refundAmount']),
+          method: method,
+          kind: SaleMoneyKind.refund,
+          deviceId: device,
+          receipt: receipt,
+        ),
+      );
+    } else if (stage.startsWith('REPLACEMENT')) {
+      final double delta =
+          ProductPricingHelper.toDouble(raw['newAmount']) -
+          ProductPricingHelper.toDouble(raw['oldAmount']);
+      if (delta.abs() > 0.004) {
+        events.add(
+          SaleMoneyEvent(
+            at: at,
+            amount: delta,
+            method: method,
+            kind: SaleMoneyKind.exchange,
+            deviceId: device,
+            receipt: receipt,
+          ),
+        );
+      }
+    }
+  }
+
+  if (sale['isVoided'] == true) {
+    final DateTime? at = _date(sale['voidedAt'] ?? sale['updatedAt']);
+    if (at != null) {
+      events.add(
+        SaleMoneyEvent(
+          at: at,
+          amount: -ProductPricingHelper.toDouble(sale['grandTotal']),
+          method: method,
+          kind: SaleMoneyKind.voided,
+          deviceId: sale['voidedOnDevice']?.toString() ?? saleDevice,
+          receipt: receipt,
+        ),
+      );
+    }
+  }
+
+  events.sort((a, b) => a.at.compareTo(b.at));
+  return events;
+}
+
+/// A shift: its opening entry, and its closing entry once closed.
+class Shift {
+  const Shift({required this.open, this.close});
+
+  final CashEntry open;
+  final CashEntry? close;
+
+  String get id => open.id;
+  bool get isOpen => close == null;
+  DateTime get openedAt => open.at;
+  DateTime? get closedAt => close?.at;
+  String get deviceId => open.deviceId;
+}
+
+/// All shifts in [entries], newest first.
+List<Shift> shiftsFrom(List<CashEntry> entries, {String? deviceId}) {
+  final Map<String, CashEntry> closes = {
+    for (final e in entries)
+      if (e.type == CashEntryType.shiftClose) e.shiftId: e,
+  };
+  final List<Shift> shifts = [
+    for (final e in entries)
+      if (e.type == CashEntryType.shiftOpen &&
+          (deviceId == null || e.deviceId == deviceId))
+        Shift(open: e, close: closes[e.id]),
+  ];
+  shifts.sort((a, b) => b.openedAt.compareTo(a.openedAt));
+  return shifts;
+}
+
+/// End-of-shift (Z) report numbers.
+class ShiftSummary {
+  ShiftSummary({required this.shift, required this.from, required this.to});
+
+  final Shift shift;
+  final DateTime from;
+  final DateTime to;
+
+  double openingFloat = 0;
+  double cashIn = 0;
+  double cashOut = 0;
+  double expenses = 0;
+  final Map<String, double> expensesByCategory = {};
+
+  /// Takings per payment method (sales only).
+  final Map<String, double> salesByMethod = {};
+
+  /// Money paid back per payment method (refunds and voids, as positives).
+  final Map<String, double> refundsByMethod = {};
+
+  /// Exchange price differences per method (positive: customer paid more).
+  final Map<String, double> exchangesByMethod = {};
+
+  int saleCount = 0;
+  int refundCount = 0;
+  int voidCount = 0;
+  double tax = 0;
+  double discounts = 0;
+
+  final List<CashEntry> entries = [];
+
+  double netFor(String method) =>
+      (salesByMethod[method] ?? 0) -
+      (refundsByMethod[method] ?? 0) +
+      (exchangesByMethod[method] ?? 0);
+
+  Set<String> get methods => {
+    ...salesByMethod.keys,
+    ...refundsByMethod.keys,
+    ...exchangesByMethod.keys,
+  };
+
+  double get totalSales => salesByMethod.values.fold(0.0, (a, b) => a + b);
+  double get totalRefunds => refundsByMethod.values.fold(0.0, (a, b) => a + b);
+  double get netTakings => methods.fold(0.0, (sum, m) => sum + netFor(m));
+
+  /// Cash that should be in the drawer.
+  double get expectedCash =>
+      openingFloat + netFor('Cash') + cashIn - cashOut - expenses;
+
+  /// Cash counted at close (null while the shift is open).
+  double? get countedCash => shift.close?.amount;
+
+  /// Positive: more cash than expected; negative: cash missing.
+  double? get overShort {
+    final double? counted = countedCash;
+    return counted == null
+        ? null
+        : ProductPricingHelper.roundMoney(counted - expectedCash);
+  }
+}
+
+/// Builds the report for [shift] from the cash book and the sales history.
+ShiftSummary summarizeShift({
+  required Shift shift,
+  required List<CashEntry> entries,
+  required List sales,
+  DateTime? now,
+}) {
+  final DateTime from = shift.openedAt;
+  final DateTime to = shift.closedAt ?? (now ?? DateTime.now());
+  final ShiftSummary s = ShiftSummary(shift: shift, from: from, to: to);
+  bool inWindow(DateTime t) => !t.isBefore(from) && !t.isAfter(to);
+  bool onThisTill(String device) => device.isEmpty || device == shift.deviceId;
+
+  for (final CashEntry e in entries) {
+    if (e.shiftId != shift.id) continue;
+    s.entries.add(e);
+    switch (e.type) {
+      case CashEntryType.shiftOpen:
+        s.openingFloat += e.amount;
+      case CashEntryType.cashIn:
+        s.cashIn += e.amount;
+      case CashEntryType.cashOut:
+        s.cashOut += e.amount;
+      case CashEntryType.expense:
+        s.expenses += e.amount;
+        final String c = e.category.isEmpty ? 'Other' : e.category;
+        s.expensesByCategory[c] = (s.expensesByCategory[c] ?? 0) + e.amount;
+      case CashEntryType.shiftClose:
+        break;
+    }
+  }
+  s.entries.sort((a, b) => a.at.compareTo(b.at));
+
+  for (final dynamic raw in sales) {
+    if (raw is! Map) continue;
+    for (final SaleMoneyEvent ev in saleMoneyEvents(raw)) {
+      if (!inWindow(ev.at) || !onThisTill(ev.deviceId)) continue;
+      switch (ev.kind) {
+        case SaleMoneyKind.sale:
+          s.salesByMethod[ev.method] =
+              (s.salesByMethod[ev.method] ?? 0) + ev.amount;
+          s.saleCount++;
+          s.tax += ProductPricingHelper.toDouble(
+            raw['originalTax'] ?? raw['tax'],
+          );
+          s.discounts += ProductPricingHelper.toDouble(
+            raw['originalDiscounts'] ?? raw['discounts'],
+          );
+        case SaleMoneyKind.refund:
+          s.refundsByMethod[ev.method] =
+              (s.refundsByMethod[ev.method] ?? 0) - ev.amount;
+          s.refundCount++;
+        case SaleMoneyKind.voided:
+          s.refundsByMethod[ev.method] =
+              (s.refundsByMethod[ev.method] ?? 0) - ev.amount;
+          s.voidCount++;
+        case SaleMoneyKind.exchange:
+          s.exchangesByMethod[ev.method] =
+              (s.exchangesByMethod[ev.method] ?? 0) + ev.amount;
+      }
+    }
+  }
+  return s;
+}

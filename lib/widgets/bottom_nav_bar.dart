@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:shopkeeper/screens/cashbook_screen.dart';
 import 'package:shopkeeper/screens/history_screen.dart';
 import 'package:shopkeeper/screens/home_screen.dart';
 import 'package:shopkeeper/screens/products_screen.dart';
@@ -29,8 +30,10 @@ class _BottomNavBarState extends State<BottomNavBar> {
       case 1:
         return const HistoryScreen();
       case 2:
-        return const ProductsScreen();
+        return const CashbookScreen();
       case 3:
+        return const ProductsScreen();
+      case 4:
       default:
         return const ProfileScreen();
     }
@@ -86,6 +89,11 @@ class _BottomNavBarState extends State<BottomNavBar> {
             icon: Icon(Icons.receipt_long_outlined),
             selectedIcon: Icon(Icons.receipt_long_rounded),
             label: 'History',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.account_balance_wallet_outlined),
+            selectedIcon: Icon(Icons.account_balance_wallet_rounded),
+            label: 'Cash',
           ),
           NavigationDestination(
             icon: Icon(Icons.inventory_2_outlined),

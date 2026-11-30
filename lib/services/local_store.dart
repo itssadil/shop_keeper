@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shopkeeper/services/json_codec.dart';
@@ -108,6 +110,29 @@ class LocalStore {
 
   Future<void> writeFirebaseConfig(Map<String, dynamic>? config) =>
       writeJson(_firebaseConfigKey, config);
+
+  static const String _deviceIdKey = 'device.id';
+  static const String _deviceNameKey = 'device.name';
+
+  /// A random id for this install, created on first use. Used to keep each
+  /// till's cash drawer and receipt numbers apart.
+  String get deviceId {
+    final SharedPreferences prefs = _p;
+    String? id = prefs.getString(_deviceIdKey);
+    if (id == null || id.isEmpty) {
+      final Random rng = Random.secure();
+      const String chars = 'abcdefghijklmnopqrstuvwxyz0123456789';
+      id = List.generate(10, (_) => chars[rng.nextInt(chars.length)]).join();
+      prefs.setString(_deviceIdKey, id);
+    }
+    return id;
+  }
+
+  /// Friendly till name shown on receipts and reports ("Till 1").
+  String get deviceName => _prefs?.getString(_deviceNameKey) ?? '';
+
+  Future<void> setDeviceName(String name) =>
+      _p.setString(_deviceNameKey, name.trim());
 
   bool get offlineMode => _prefs?.getBool(_offlineModeKey) ?? false;
 
