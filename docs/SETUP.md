@@ -79,6 +79,11 @@ users/{uid}/data/catalog       old single-document catalogue (migrated once)
 Every document has `serverUpdatedAt`; devices download only documents newer
 than the last one they saw, then keep a live listener open.
 
+**Editing data by hand in the Firebase console:** devices only pick up
+documents whose `serverUpdatedAt` changed. If you edit a document manually,
+also set `serverUpdatedAt` to the current time (type *timestamp*), or the
+change won't reach devices that have already synced.
+
 ---
 
 ## 3. Android
