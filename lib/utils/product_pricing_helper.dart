@@ -191,8 +191,9 @@ class ProductPricingHelper {
 
   static Map<String, double> computeTotals(
       List products,
-      bool Function(dynamic product) filteredCondition,
-      ) {
+      bool Function(dynamic product) filteredCondition, {
+      double? taxRate,
+      }) {
     double subtotal = 0.0;
     double totalDiscount = 0.0;
 
@@ -234,7 +235,7 @@ class ProductPricingHelper {
 
     totalDiscount = totalDiscount.clamp(0.0, subtotal);
     final double taxable = (subtotal - totalDiscount).clamp(0.0, double.infinity);
-    final double tax = taxable * Amounts.defaultTax;
+    final double tax = taxable * (taxRate ?? Amounts.defaultTax);
     final double grandTotal = taxable + tax;
 
     return {

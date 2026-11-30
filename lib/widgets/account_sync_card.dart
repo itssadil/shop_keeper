@@ -97,6 +97,70 @@ class _AccountSyncCardState extends State<AccountSyncCard> {
     final p = context.pal;
     final User? user = AuthService.instance.currentUser;
     final bool signedIn = user != null;
+    final bool demo = AppFlow.instance.isDemo;
+
+    if (demo) {
+      return SurfaceCard(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                CircleAvatar(
+                  radius: 20,
+                  backgroundColor: p.warning.withValues(alpha: 0.15),
+                  child: Icon(Icons.science_outlined, color: p.warning),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Demo store',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          color: p.textPrimary,
+                        ),
+                      ),
+                      Text(
+                        'Nothing here is saved or synced. Everything resets '
+                        'to the original demo when you leave.',
+                        style: TextStyle(fontSize: 12, color: p.textMuted),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                ElevatedButton.icon(
+                  onPressed: _busy
+                      ? null
+                      : () => _runAndRoute(
+                          () => AppFlow.instance.startNewStore(),
+                        ),
+                  icon: const Icon(Icons.storefront_rounded, size: 18),
+                  label: const Text('Set up my real store'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: _busy
+                      ? null
+                      : () => _runAndRoute(() => AppFlow.instance.exitDemo()),
+                  icon: const Icon(Icons.logout_rounded, size: 18),
+                  label: const Text('Exit demo'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+    }
 
     return SurfaceCard(
       padding: const EdgeInsets.all(16),
@@ -124,7 +188,7 @@ class _AccountSyncCardState extends State<AccountSyncCard> {
                     Text(
                       signedIn
                           ? (user.displayName ?? user.email ?? 'Signed in')
-                          : 'Offline mode',
+                          : 'Not backed up',
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontWeight: FontWeight.w700,

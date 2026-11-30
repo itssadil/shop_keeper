@@ -84,8 +84,10 @@ void main() {
   });
 
   test('shop data survives a reload through the database', () async {
-    await data.useAccount(ns); // first run: demo catalogue
-    expect(Products.products, isNotEmpty);
+    await data.useAccount(ns); // a new store starts empty
+    expect(Products.products, isEmpty);
+    Products.products.addAll(sampleProducts());
+
     final int productCount = Products.products.length;
     History.historyNotifier.value = [
       {
@@ -112,6 +114,9 @@ void main() {
 
   test('a save writes only the records that changed', () async {
     await data.useAccount(ns);
+    Products.products
+      ..clear()
+      ..addAll(sampleProducts());
     History.historyNotifier.value = [
       for (int i = 0; i < 200; i++)
         {
@@ -163,3 +168,8 @@ void main() {
     );
   });
 }
+
+List<Map<String, dynamic>> sampleProducts() => [
+  for (int i = 0; i < 4; i++)
+    {'name': 'Item $i', 'barcode': 'B$i', 'price': 2.0 + i, 'stock': 10},
+];

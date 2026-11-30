@@ -4,6 +4,19 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shopkeeper/services/json_codec.dart';
 
+/// How the app is being used when nobody is signed in.
+enum SessionMode {
+  /// Nothing chosen yet: show the welcome screen.
+  none,
+
+  /// A real store kept on this device (set up but not yet linked to the
+  /// cloud, or device-only where sign-in isn't available).
+  local,
+
+  /// The demo store (nothing is saved).
+  demo,
+}
+
 /// Thin wrapper around [SharedPreferences].
 ///
 /// Shop data is kept per account ("namespace"): `local` for offline use, or
@@ -137,9 +150,35 @@ class LocalStore {
   Future<void> setDeviceName(String name) =>
       _p.setString(_deviceNameKey, name.trim());
 
-  bool get offlineMode => _prefs?.getBool(_offlineModeKey) ?? false;
+  static const String _sessionModeKey = 'session.mode';
+  static const String _cloudSkippedKey = 'session.cloudSetupSkipped';
 
-  Future<void> setOfflineMode(bool value) => _p.setBool(_offlineModeKey, value);
+  /// How the app was last used when nobody is signed in. Older versions
+  /// stored only "offline mode", which becomes [SessionMode.local].
+  SessionMode get sessionMode {
+    final String? raw = _prefs?.getString(_sessionModeKey);
+    if (raw != null) {
+      return SessionMode.values.firstWhere(
+        (m) => m.name == raw,
+        orElse: () => SessionMode.none,
+      );
+    }
+    return (_prefs?.getBool(_offlineModeKey) ?? false)
+        ? SessionMode.local
+        : SessionMode.none;
+  }
+
+  Future<void> setSessionMode(SessionMode mode) async {
+    await _p.setString(_sessionModeKey, mode.name);
+    await _p.remove(_offlineModeKey);
+  }
+
+  /// The owner chose to keep a store on this device only (where cloud
+  /// sign-in isn't available).
+  bool get cloudSetupSkipped => _prefs?.getBool(_cloudSkippedKey) ?? false;
+
+  Future<void> setCloudSetupSkipped(bool value) =>
+      _p.setBool(_cloudSkippedKey, value);
 
   String? get themeMode => _prefs?.getString(_themeModeKey);
 

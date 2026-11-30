@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:shopkeeper/screens/cloud_setup_screen.dart';
 import 'package:shopkeeper/screens/firebase_settings_screen.dart';
 import 'package:shopkeeper/screens/login_screen.dart';
 import 'package:shopkeeper/screens/printer_settings_screen.dart';
@@ -38,6 +39,7 @@ class App extends StatelessWidget {
             AppRoutes.home: (context) => const BottomNavBar(),
             AppRoutes.login: (context) => const LoginScreen(),
             AppRoutes.setup: (context) => const StoreProfileSetupScreen(),
+            AppRoutes.cloudSetup: (context) => const CloudSetupScreen(),
             AppRoutes.firebaseSettings: (context) =>
                 const FirebaseSettingsScreen(),
             AppRoutes.printerSettings: (context) =>

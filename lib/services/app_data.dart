@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:shopkeeper/cashbook/cash_book.dart';
 import 'package:shopkeeper/services/json_codec.dart';
 import 'package:shopkeeper/services/local_store.dart';
+import 'package:shopkeeper/services/demo_data.dart';
 import 'package:shopkeeper/services/store_profile.dart';
 import 'package:shopkeeper/storage/shop_store.dart';
 import 'package:shopkeeper/sync/sync_logic.dart';
@@ -40,6 +41,34 @@ class AppData with WidgetsBindingObserver {
   static final AppData instance = AppData._();
 
   static const int _schemaVersion = 2;
+
+  /// Account name used by demo mode. Its data lives in memory only.
+  static const String demoNamespace = 'demo';
+
+  /// Demo data is never written to the database, preferences or cloud.
+  bool get _persistent => _namespace != demoNamespace;
+
+  /// The demo store, built from the original sample data every time.
+  void _loadDemo() {
+    final DemoStore demo = DemoStore.build(
+      products: _deepCopyList(_seedProducts),
+      discounts: _deepCopyList(_seedDiscounts),
+    );
+    Products.products
+      ..clear()
+      ..addAll(demo.products);
+    Discounts.discounts
+      ..clear()
+      ..addAll(demo.discounts);
+    _ensureAdditionalDiscountRow();
+    History.historyNotifier.value = demo.sales;
+    CashBook.instance.load(const []);
+    Cart.cart.clear();
+    Cart.defaultDiscountApplied = false;
+    _newOnThisDevice = false;
+    _updatedAt = null;
+    _setProfile(demo.profile);
+  }
 
   String _namespace = LocalStore.localNamespace;
   bool _initialised = false;
@@ -141,6 +170,14 @@ class AppData with WidgetsBindingObserver {
     _namespace = namespace;
     _resetSavedState();
 
+    if (namespace == demoNamespace) {
+      // The demo always starts from the same original data and is never
+      // written anywhere, so nothing from a demo session survives.
+      _loadDemo();
+      _accountLoaded = true;
+      return;
+    }
+
     // Saved in the database, or (older versions) in one JSON blob that is
     // moved into the database on this first load.
     final bool inDatabase = await ShopStore.instance.hasData(namespace);
@@ -155,7 +192,8 @@ class AppData with WidgetsBindingObserver {
     } else if (legacy != null) {
       applySnapshot(legacy);
     } else if (!adopt) {
-      _loadDefaults(withDemoCatalogue: namespace == LocalStore.localNamespace);
+      // A new real store starts empty (the demo has its own sample data).
+      _loadDefaults(withDemoCatalogue: false);
     }
 
     final Map<String, dynamic>? profileJson = LocalStore.instance
@@ -236,9 +274,15 @@ class AppData with WidgetsBindingObserver {
 
   /// Leaves the current account: saves its data, then clears it from memory.
   Future<void> closeAccount() async {
-    if (_accountLoaded) {
+    final bool wasDemo = _namespace == demoNamespace;
+    if (_accountLoaded && !wasDemo) {
       await saveNow();
       await saveCartNow();
+    }
+    if (wasDemo) {
+      // Throw the demo session away so nothing of it is left in memory.
+      _loadDefaults(withDemoCatalogue: false);
+      _setProfile(const StoreProfile());
     }
     _accountLoaded = false;
     _namespace = LocalStore.localNamespace;
@@ -248,7 +292,7 @@ class AppData with WidgetsBindingObserver {
 
   /// Schedules a save shortly; repeated calls are merged into one write.
   void saveSoon() {
-    if (!_accountLoaded) return;
+    if (!_accountLoaded || !_persistent) return;
     _debounce?.cancel();
     _debounce = Timer(const Duration(milliseconds: 400), () {
       saveNow();
@@ -257,7 +301,9 @@ class AppData with WidgetsBindingObserver {
 
   /// Writes every record that changed since the last save.
   Future<void> saveNow({bool force = false}) async {
-    if (!_accountLoaded || !LocalStore.instance.isReady) return;
+    if (!_accountLoaded || !_persistent || !LocalStore.instance.isReady) {
+      return;
+    }
     _debounce?.cancel();
     if (_saving) {
       _saveAgain = true;
@@ -441,13 +487,13 @@ class AppData with WidgetsBindingObserver {
 
   /// Saves the current cart shortly (merged with other quick changes).
   void saveCartSoon() {
-    if (!_accountLoaded) return;
+    if (!_accountLoaded || !_persistent) return;
     _cartDebounce?.cancel();
     _cartDebounce = Timer(const Duration(milliseconds: 300), saveCartNow);
   }
 
   Future<void> saveCartNow() async {
-    if (!_accountLoaded || !LocalStore.instance.isReady) return;
+    if (!_accountLoaded || !_persistent || !LocalStore.instance.isReady) return;
     _cartDebounce?.cancel();
     try {
       await LocalStore.instance.writeCart(_namespace, {
@@ -475,6 +521,7 @@ class AppData with WidgetsBindingObserver {
   Future<void> saveStoreProfile(StoreProfile profile) async {
     final StoreProfile stamped = profile.copyWith(updatedAt: DateTime.now());
     _setProfile(stamped);
+    if (!_persistent) return; // demo: in memory only
     await LocalStore.instance.writeStoreProfile(_namespace, stamped.toJson());
     saveSoon(); // currency may have changed
 
@@ -491,6 +538,7 @@ class AppData with WidgetsBindingObserver {
   /// Applies a profile that came from the cloud, keeping a local copy.
   Future<void> applyRemoteProfile(StoreProfile profile) async {
     _setProfile(profile);
+    if (!_persistent) return;
     await LocalStore.instance.writeStoreProfile(_namespace, profile.toJson());
   }
 

@@ -107,9 +107,12 @@ class _StoreProfileSetupScreenState extends State<StoreProfileSetupScreen> {
       );
       Navigator.of(context).pop(true);
     } else {
-      Navigator.of(
-        context,
-      ).pushNamedAndRemoveUntil(AppRoutes.home, (_) => false);
+      // A new store not yet linked to an account goes on to cloud backup;
+      // a signed-in account is already backed up and opens straight away.
+      Navigator.of(context).pushNamedAndRemoveUntil(
+        AppFlow.instance.routeAfterAccountLoaded(),
+        (_) => false,
+      );
     }
   }
 

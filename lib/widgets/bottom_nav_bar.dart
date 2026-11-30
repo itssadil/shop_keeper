@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:shopkeeper/screens/cashbook_screen.dart';
 import 'package:shopkeeper/services/app_data.dart';
+import 'package:shopkeeper/services/app_flow.dart';
 import 'package:shopkeeper/screens/history_screen.dart';
 import 'package:shopkeeper/screens/home_screen.dart';
 import 'package:shopkeeper/screens/products_screen.dart';
@@ -96,7 +97,14 @@ class _BottomNavBarState extends State<BottomNavBar> {
           ],
         ),
       ),
-      body: _buildCurrentScreen(),
+      body: AppFlow.instance.isDemo
+          ? Column(
+              children: [
+                const _DemoBanner(),
+                Expanded(child: _buildCurrentScreen()),
+              ],
+            )
+          : _buildCurrentScreen(),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _selectedIndex,
         onDestinationSelected: _onItemTapped,
@@ -127,6 +135,56 @@ class _BottomNavBarState extends State<BottomNavBar> {
             label: 'Profile',
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Shown on every tab in demo mode: nothing here is saved.
+class _DemoBanner extends StatelessWidget {
+  const _DemoBanner();
+
+  Future<void> _leave(BuildContext context, {required bool setUpStore}) async {
+    final NavigatorState nav = Navigator.of(context);
+    final String route = setUpStore
+        ? await AppFlow.instance.startNewStore()
+        : await AppFlow.instance.exitDemo();
+    nav.pushNamedAndRemoveUntil(route, (_) => false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.pal;
+    return Material(
+      color: p.warning.withValues(alpha: 0.14),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 6, 6, 6),
+        child: Row(
+          children: [
+            Icon(Icons.science_outlined, size: 18, color: p.warning),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Demo mode · changes reset when you leave',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: p.textPrimary,
+                ),
+              ),
+            ),
+            TextButton(
+              onPressed: () => _leave(context, setUpStore: false),
+              child: const Text('Exit demo'),
+            ),
+            TextButton(
+              onPressed: () => _leave(context, setUpStore: true),
+              child: const Text('Set up my store'),
+            ),
+          ],
+        ),
       ),
     );
   }

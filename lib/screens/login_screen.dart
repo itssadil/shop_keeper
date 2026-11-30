@@ -5,7 +5,8 @@ import 'package:shopkeeper/services/firebase_service.dart';
 import 'package:shopkeeper/theme/app_theme.dart';
 import 'package:shopkeeper/theme/app_widgets.dart';
 
-/// Sign in with Google (Firebase Auth), or keep using the app offline.
+/// Welcome screen: sign in to an existing store, set up a new one, or try
+/// the demo first.
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
 
@@ -43,6 +44,47 @@ class _LoginScreenState extends State<LoginScreen> {
     if (mounted) setState(() => _error = null);
   }
 
+  Widget _option({
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    required VoidCallback? onTap,
+    bool primary = false,
+  }) {
+    final p = context.pal;
+    return SurfaceCard(
+      onTap: onTap,
+      padding: const EdgeInsets.all(14),
+      child: Row(
+        children: [
+          IconBadge(icon, size: 42, selected: primary),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 15,
+                    color: onTap == null ? p.textMuted : p.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  subtitle,
+                  style: TextStyle(fontSize: 12, color: p.textMuted),
+                ),
+              ],
+            ),
+          ),
+          Icon(Icons.chevron_right_rounded, color: p.textMuted),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = context.pal;
@@ -54,127 +96,121 @@ class _LoginScreenState extends State<LoginScreen> {
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(20),
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 420),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const Center(
-                    child: IconBadge(
-                      Icons.point_of_sale_rounded,
-                      size: 64,
-                      selected: true,
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  Text(
-                    'Welcome to Shopkeeper',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 24,
-                      fontWeight: FontWeight.w800,
-                      color: p.textPrimary,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'Sign in to back up your shop and use it on other devices.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 13, color: p.textMuted),
-                  ),
-                  const SizedBox(height: 24),
-                  SurfaceCard(
-                    padding: const EdgeInsets.all(20),
-                    child: ValueListenableBuilder<FirebaseStatus>(
-                      valueListenable: FirebaseService.instance.status,
-                      builder: (context, status, _) {
-                        final bool canSignIn = status.isReady && googleSupported;
-                        return Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            ElevatedButton.icon(
-                              onPressed: _busy || !canSignIn
-                                  ? null
-                                  : () => _run(
-                                      () => AppFlow.instance.signInWithGoogle(),
-                                    ),
-                              icon: _busy
-                                  ? const SizedBox(
-                                      width: 18,
-                                      height: 18,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                      ),
-                                    )
-                                  : const Icon(Icons.login_rounded),
-                              label: const Text('Sign in with Google'),
-                            ),
-                            if (!googleSupported) ...[
-                              const SizedBox(height: 10),
-                              Text(
-                                'Google Sign-In is available in the Android '
-                                'and web versions of the app.',
-                                textAlign: TextAlign.center,
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: p.textMuted,
-                                ),
+              constraints: const BoxConstraints(maxWidth: 440),
+              child: ValueListenableBuilder<FirebaseStatus>(
+                valueListenable: FirebaseService.instance.status,
+                builder: (context, status, _) {
+                  final bool canSignIn = status.isReady && googleSupported;
+                  return Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const Center(
+                        child: IconBadge(
+                          Icons.point_of_sale_rounded,
+                          size: 64,
+                          selected: true,
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      Text(
+                        'Welcome to Shopkeeper',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 24,
+                          fontWeight: FontWeight.w800,
+                          color: p.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'POS & cash book for your shop, backed up and in sync '
+                        'on all your devices.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(fontSize: 13, color: p.textMuted),
+                      ),
+                      const SizedBox(height: 24),
+                      _option(
+                        icon: Icons.login_rounded,
+                        title: 'Sign in with Google',
+                        subtitle: googleSupported
+                            ? 'Open your store on this device, or start one '
+                                  'linked to your account.'
+                            : 'Available in the Android and web apps.',
+                        primary: true,
+                        onTap: _busy || !canSignIn
+                            ? null
+                            : () => _run(
+                                () => AppFlow.instance.signInWithGoogle(),
                               ),
-                            ] else if (!status.isReady) ...[
-                              const SizedBox(height: 10),
-                              Text(
-                                status.userConfigError ??
-                                    status.message ??
-                                    'Firebase is not connected.',
-                                textAlign: TextAlign.center,
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: status.userConfigError != null
-                                      ? p.danger
-                                      : p.warning,
-                                ),
-                              ),
-                            ],
-                            if (_error != null) ...[
-                              const SizedBox(height: 10),
-                              Text(
-                                _error!,
-                                textAlign: TextAlign.center,
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: p.danger,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ],
-                            const SizedBox(height: 12),
-                            OutlinedButton.icon(
-                              onPressed: _busy ? null : _openFirebaseSettings,
-                              icon: const Icon(Icons.settings_rounded),
-                              label: Text(
-                                status.source == FirebaseSource.userConfig
-                                    ? 'Firebase settings (${status.projectId})'
-                                    : 'Set up Firebase',
-                              ),
-                            ),
-                          ],
-                        );
-                      },
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  TextButton(
-                    onPressed: _busy
-                        ? null
-                        : () => _run(() => AppFlow.instance.continueOffline()),
-                    child: const Text('Continue without an account'),
-                  ),
-                  Text(
-                    'Offline data is saved on this device only.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 11, color: p.textMuted),
-                  ),
-                ],
+                      ),
+                      const SizedBox(height: 10),
+                      _option(
+                        icon: Icons.storefront_rounded,
+                        title: 'Set up a new store',
+                        subtitle: googleSupported
+                            ? 'Enter your shop details, then back it up to '
+                                  'the cloud.'
+                            : 'Enter your shop details; data stays on this '
+                                  'device.',
+                        onTap: _busy
+                            ? null
+                            : () => _run(() => AppFlow.instance.startNewStore()),
+                      ),
+                      const SizedBox(height: 10),
+                      _option(
+                        icon: Icons.play_circle_outline_rounded,
+                        title: 'Try the demo',
+                        subtitle: 'Explore with sample products and sales. '
+                            'Nothing is saved; it resets when you leave.',
+                        onTap: _busy
+                            ? null
+                            : () => _run(() => AppFlow.instance.startDemo()),
+                      ),
+                      if (googleSupported && !status.isReady) ...[
+                        const SizedBox(height: 12),
+                        Text(
+                          status.userConfigError ??
+                              status.message ??
+                              'Firebase is not connected.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: status.userConfigError != null
+                                ? p.danger
+                                : p.warning,
+                          ),
+                        ),
+                      ],
+                      if (_busy) ...[
+                        const SizedBox(height: 16),
+                        const Center(child: CircularProgressIndicator()),
+                      ],
+                      if (_error != null) ...[
+                        const SizedBox(height: 12),
+                        Text(
+                          _error!,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: p.danger,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 16),
+                      TextButton.icon(
+                        onPressed: _busy ? null : _openFirebaseSettings,
+                        icon: const Icon(Icons.settings_rounded, size: 18),
+                        label: Text(
+                          status.source == FirebaseSource.userConfig
+                              ? 'Firebase settings (${status.projectId})'
+                              : 'Use my own Firebase project',
+                        ),
+                      ),
+                    ],
+                  );
+                },
               ),
             ),
           ),
