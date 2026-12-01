@@ -1,10 +1,52 @@
 import 'package:flutter/foundation.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
+import 'package:shopkeeper/members/membership.dart';
 import 'package:shopkeeper/printing/escpos_receipt.dart';
 
-/// What goes on a membership card: the shop's name, the member and the
-/// card number (also its barcode).
+/// Colours of a tier's card (fixed, so a card looks the same in light and
+/// dark mode): a gradient and the text colour on it.
+@immutable
+class CardColours {
+  const CardColours(this.top, this.bottom, this.text, this.muted);
+  final int top;
+  final int bottom;
+  final int text;
+  final int muted;
+
+  static CardColours of(MemberTier tier) => switch (tier) {
+    MemberTier.blue => const CardColours(
+      0xFF2457D6,
+      0xFF0E2266,
+      0xFFFFFFFF,
+      0xFFC9D6FF,
+    ),
+    MemberTier.bronze => const CardColours(
+      0xFFC07A3E,
+      0xFF6B3A16,
+      0xFFFFFFFF,
+      0xFFF6D9BF,
+    ),
+    MemberTier.gold => const CardColours(
+      0xFFF6D365,
+      0xFFB8860B,
+      0xFF2E2200,
+      0xFF5A4200,
+    ),
+  };
+}
+
+/// What goes on a membership card:
+///
+///     [STORE NAME]                 GOLD CARD
+///     -------------------------------------
+///                 Shopkeeper
+///     -------------------------------------
+///     [member name]
+///     +880**********67
+///     -------------------------------------
+///       |||| || |||| (barcode) || ||||
+///             m-84920878320947
 @immutable
 class MemberCardInfo {
   const MemberCardInfo({
@@ -12,34 +54,43 @@ class MemberCardInfo {
     required this.memberName,
     required this.cardNumber,
     this.contact = '',
+    this.tier = MemberTier.blue,
   });
 
   final String storeName;
   final String memberName;
   final String cardNumber;
 
-  /// Masked phone or email ("•••• 0123"), or empty.
+  /// Masked phone or email ("+880**********67"), or empty.
   final String contact;
+  final MemberTier tier;
 
-  static const String badge = 'MEMBERSHIP CARD';
+  /// The app's name in the middle of every card.
+  static const String brand = 'Shopkeeper';
 
-  /// The card number in groups for reading ("m-0278 2839 8290").
-  String get formattedNumber {
-    final String n = cardNumber.trim();
-    final int dash = n.indexOf('-');
-    final String prefix = dash == -1 ? '' : n.substring(0, dash + 1);
-    final String digits = dash == -1 ? n : n.substring(dash + 1);
-    final List<String> groups = [
-      for (int i = 0; i < digits.length; i += 4)
-        digits.substring(i, i + 4 > digits.length ? digits.length : i + 4),
-    ];
-    return '$prefix${groups.join(' ')}';
+  /// "BLUE CARD", "BRONZE CARD", "GOLD CARD".
+  String get tierTitle => '${tier.label.toUpperCase()} CARD';
+
+  CardColours get colours => CardColours.of(tier);
+
+  /// A phone with only its first 4 and last 2 characters shown
+  /// ("+8801712345667" → "+880********67"); an email with its first letter
+  /// and domain ("a***@mail.com").
+  static String maskContact(String contact) {
+    final String c = contact.trim();
+    final int at = c.indexOf('@');
+    if (at > 0) return '${c[0]}***${c.substring(at)}';
+    final String phone = c.replaceAll(RegExp(r'[^0-9+]'), '');
+    if (phone.length <= 6) return phone;
+    return '${phone.substring(0, 4)}'
+        '${'*' * (phone.length - 6)}'
+        '${phone.substring(phone.length - 2)}';
   }
 }
 
 /// A barcode label: a product, discount or membership card's barcode with
 /// its name (and price, for products) above it. With [card] set it prints
-/// as a branded membership card instead.
+/// as a membership card instead.
 @immutable
 class BarcodeLabel {
   const BarcodeLabel({
@@ -73,106 +124,114 @@ String _pdfSafe(String s) => s
     .replaceAll('—', '-')
     .replaceAll('•', '*');
 
-/// Card colours (fixed, so the card looks the same in light and dark mode).
-const PdfColor _cardBlue = PdfColor.fromInt(0xFF18389A);
-const PdfColor _cardBlueDeep = PdfColor.fromInt(0xFF0E2266);
-const PdfColor _cardGold = PdfColor.fromInt(0xFFF2C14E);
-
-/// Credit-card size (85.6 × 54 mm, like a Clubcard or Nectar card).
+/// Credit-card size (85.6 × 54 mm).
 const PdfPageFormat memberCardFormat = PdfPageFormat(
   85.6 * PdfPageFormat.mm,
   54 * PdfPageFormat.mm,
   marginAll: 0,
 );
 
-pw.Widget _pdfMemberCard(MemberCardInfo c) => pw.Container(
-  decoration: pw.BoxDecoration(
-    borderRadius: pw.BorderRadius.circular(10),
-    gradient: const pw.LinearGradient(
-      colors: [_cardBlue, _cardBlueDeep],
-      begin: pw.Alignment.topLeft,
-      end: pw.Alignment.bottomRight,
+pw.Widget _pdfMemberCard(MemberCardInfo c) {
+  final CardColours k = c.colours;
+  final PdfColor text = PdfColor.fromInt(k.text);
+  final PdfColor muted = PdfColor.fromInt(k.muted);
+  pw.Widget rule() => pw.Container(
+    height: 0.6,
+    margin: const pw.EdgeInsets.symmetric(vertical: 3),
+    color: muted,
+  );
+  return pw.Container(
+    decoration: pw.BoxDecoration(
+      borderRadius: pw.BorderRadius.circular(10),
+      gradient: pw.LinearGradient(
+        colors: [PdfColor.fromInt(k.top), PdfColor.fromInt(k.bottom)],
+        begin: pw.Alignment.topLeft,
+        end: pw.Alignment.bottomRight,
+      ),
     ),
-  ),
-  padding: const pw.EdgeInsets.fromLTRB(12, 9, 12, 8),
-  child: pw.Column(
-    crossAxisAlignment: pw.CrossAxisAlignment.stretch,
-    children: [
-      pw.Row(
-        children: [
-          pw.Expanded(
-            child: pw.Text(
-              _pdfSafe(c.storeName.toUpperCase()),
-              maxLines: 1,
-              style: pw.TextStyle(
-                color: PdfColors.white,
-                fontSize: 13,
-                fontWeight: pw.FontWeight.bold,
-              ),
-            ),
-          ),
-          pw.Container(
-            padding: const pw.EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-            decoration: pw.BoxDecoration(
-              color: _cardGold,
-              borderRadius: pw.BorderRadius.circular(6),
-            ),
-            child: pw.Text(
-              'MEMBER',
-              style: pw.TextStyle(
-                fontSize: 6.5,
-                fontWeight: pw.FontWeight.bold,
-                color: _cardBlueDeep,
-              ),
-            ),
-          ),
-        ],
-      ),
-      pw.Text(
-        MemberCardInfo.badge,
-        style: const pw.TextStyle(color: _cardGold, fontSize: 6.5),
-      ),
-      pw.Spacer(),
-      pw.Text(
-        _pdfSafe(c.memberName),
-        maxLines: 1,
-        style: pw.TextStyle(
-          color: PdfColors.white,
-          fontSize: 10,
-          fontWeight: pw.FontWeight.bold,
-        ),
-      ),
-      if (c.contact.isNotEmpty)
-        pw.Text(
-          _pdfSafe(c.contact),
-          style: const pw.TextStyle(color: PdfColors.grey300, fontSize: 6.5),
-        ),
-      pw.SizedBox(height: 4),
-      pw.Container(
-        padding: const pw.EdgeInsets.fromLTRB(6, 4, 6, 2),
-        decoration: pw.BoxDecoration(
-          color: PdfColors.white,
-          borderRadius: pw.BorderRadius.circular(5),
-        ),
-        child: pw.Column(
+    padding: const pw.EdgeInsets.fromLTRB(11, 8, 11, 7),
+    child: pw.Column(
+      crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+      children: [
+        pw.Row(
           children: [
-            pw.BarcodeWidget(
-              barcode: pw.Barcode.code128(),
-              data: c.cardNumber,
-              height: 22,
-              drawText: false,
+            pw.Expanded(
+              child: pw.Text(
+                _pdfSafe(c.storeName.toUpperCase()),
+                maxLines: 1,
+                style: pw.TextStyle(
+                  color: text,
+                  fontSize: 10.5,
+                  fontWeight: pw.FontWeight.bold,
+                ),
+              ),
             ),
-            pw.SizedBox(height: 1.5),
             pw.Text(
-              c.formattedNumber,
-              style: const pw.TextStyle(fontSize: 7, letterSpacing: 0.6),
+              c.tierTitle,
+              style: pw.TextStyle(
+                color: text,
+                fontSize: 7.5,
+                fontWeight: pw.FontWeight.bold,
+                letterSpacing: 0.8,
+              ),
             ),
           ],
         ),
-      ),
-    ],
-  ),
-);
+        rule(),
+        pw.Center(
+          child: pw.Text(
+            MemberCardInfo.brand,
+            style: pw.TextStyle(
+              color: text,
+              fontSize: 8,
+              fontStyle: pw.FontStyle.italic,
+              fontWeight: pw.FontWeight.bold,
+            ),
+          ),
+        ),
+        rule(),
+        pw.Text(
+          _pdfSafe(c.memberName),
+          maxLines: 1,
+          style: pw.TextStyle(
+            color: text,
+            fontSize: 9,
+            fontWeight: pw.FontWeight.bold,
+          ),
+        ),
+        if (c.contact.isNotEmpty)
+          pw.Text(
+            _pdfSafe(c.contact),
+            style: pw.TextStyle(color: muted, fontSize: 6.5),
+          ),
+        rule(),
+        pw.Spacer(),
+        pw.Container(
+          padding: const pw.EdgeInsets.fromLTRB(6, 3, 6, 1.5),
+          decoration: pw.BoxDecoration(
+            color: PdfColors.white,
+            borderRadius: pw.BorderRadius.circular(4),
+          ),
+          child: pw.Column(
+            children: [
+              pw.BarcodeWidget(
+                barcode: pw.Barcode.code128(),
+                data: c.cardNumber,
+                height: 17,
+                drawText: false,
+              ),
+              pw.SizedBox(height: 1),
+              pw.Text(
+                c.cardNumber,
+                style: const pw.TextStyle(fontSize: 6.5, letterSpacing: 0.6),
+              ),
+            ],
+          ),
+        ),
+      ],
+    ),
+  );
+}
 
 pw.Widget _pdfLabel(BarcodeLabel label) => pw.Column(
   crossAxisAlignment: pw.CrossAxisAlignment.center,
@@ -230,6 +289,29 @@ Future<Uint8List> buildPdfLabels(
   return doc.save();
 }
 
+/// [left] and [right] on one line of [width] characters.
+String _leftRight(String left, String right, int width) {
+  final int room = width - right.length - 1;
+  final String l = left.length > room ? left.substring(0, room) : left;
+  return '$l${' ' * (width - l.length - right.length)}$right';
+}
+
+/// The card's text lines for a thermal printer (the barcode goes between
+/// the last two rules).
+List<String> memberCardTicketLines(MemberCardInfo c, PaperWidth paper) {
+  final int w = paper.columns;
+  return [
+    '=' * w,
+    _leftRight(c.storeName.toUpperCase(), c.tierTitle, w),
+    '-' * w,
+    MemberCardInfo.brand,
+    '-' * w,
+    c.memberName,
+    if (c.contact.isNotEmpty) c.contact,
+    '-' * w,
+  ];
+}
+
 /// The same labels for a thermal printer (ESC/POS), cut after each one.
 Uint8List buildEscPosLabels(
   BarcodeLabel label, {
@@ -238,26 +320,29 @@ Uint8List buildEscPosLabels(
 }) {
   final EscPosBuilder p = EscPosBuilder();
   final MemberCardInfo? card = label.card;
-  final String rule = '-' * paper.columns;
   for (int i = 0; i < copies.clamp(1, BarcodeLabel.maxCopies); i++) {
-    p.alignCenter();
     if (card != null) {
-      p.text(rule);
+      final List<String> lines = memberCardTicketLines(card, paper);
+      p.alignLeft();
+      p.text(lines[0]);
       p.bold(true);
-      p.large(true);
-      p.text(card.storeName.toUpperCase());
-      p.large(false);
-      p.text(MemberCardInfo.badge);
+      p.text(lines[1]);
       p.bold(false);
-      p.text(rule);
+      p.text(lines[2]);
+      p.alignCenter();
       p.bold(true);
-      p.text(card.memberName);
+      p.text(lines[3]); // Shopkeeper
       p.bold(false);
-      if (card.contact.isNotEmpty) p.text(card.contact.replaceAll('•', '*'));
-      p.feed();
-      p.barcode128(card.cardNumber);
-      p.text(rule);
+      p.alignLeft();
+      for (final String l in lines.skip(4)) {
+        p.text(l);
+      }
+      p.alignCenter();
+      p.barcode128(card.cardNumber); // with the number printed below it
+      p.alignLeft();
+      p.text('=' * paper.columns);
     } else {
+      p.alignCenter();
       p.bold(true);
       p.text(label.name);
       p.bold(false);

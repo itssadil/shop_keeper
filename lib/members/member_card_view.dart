@@ -15,7 +15,8 @@ MemberCardInfo memberCardInfo(Map member, {String? storeName}) {
     cardNumber: member['barcode']?.toString() ?? '',
     contact: ways.isEmpty
         ? ''
-        : Membership.mask(Membership.addressOf(member, ways.first), ways.first),
+        : MemberCardInfo.maskContact(Membership.addressOf(member, ways.first)),
+    tier: Membership.tierOf(member),
   );
 }
 
@@ -32,26 +33,41 @@ Future<void> showMemberCardSheet(BuildContext context, Map member) {
 
 /// A loyalty card on screen (credit-card proportions): the shop's name and
 /// a membership badge on top, the member, then the barcode and its number.
+/// A membership card on screen (credit-card proportions), coloured by tier:
+///
+///     [STORE NAME]                 GOLD CARD
+///     -------------------------------------
+///                 Shopkeeper
+///     -------------------------------------
+///     [member name]
+///     +880**********67
+///     -------------------------------------
+///       |||| || |||| (barcode) || ||||
+///             m-84920878320947
 class MemberCardView extends StatelessWidget {
   const MemberCardView({super.key, required this.card});
 
   final MemberCardInfo card;
 
-  static const Color _blue = Color(0xFF18389A);
-  static const Color _deep = Color(0xFF0E2266);
-  static const Color _gold = Color(0xFFF2C14E);
-
   @override
   Widget build(BuildContext context) {
+    final CardColours k = card.colours;
+    final Color text = Color(k.text);
+    final Color muted = Color(k.muted);
+    Widget rule() => Container(
+      height: 1,
+      margin: const EdgeInsets.symmetric(vertical: 5),
+      color: muted.withValues(alpha: 0.7),
+    );
     return AspectRatio(
       aspectRatio: 85.6 / 54,
       child: Container(
-        key: const Key('member-card'),
+        key: Key('member-card-${card.tier.name}'),
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(16),
-          gradient: const LinearGradient(
-            colors: [_blue, _deep],
+          gradient: LinearGradient(
+            colors: [Color(k.top), Color(k.bottom)],
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
           ),
@@ -64,6 +80,7 @@ class MemberCardView extends StatelessWidget {
           ],
         ),
         child: Column(
+          key: const Key('member-card'),
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Row(
@@ -74,58 +91,61 @@ class MemberCardView extends StatelessWidget {
                     key: const Key('member-card-store'),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 18,
+                    style: TextStyle(
+                      color: text,
+                      fontSize: 16,
                       fontWeight: FontWeight.w800,
-                      letterSpacing: 0.8,
+                      letterSpacing: 0.6,
                     ),
                   ),
                 ),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 3,
-                  ),
-                  decoration: BoxDecoration(
-                    color: _gold,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: const Text(
-                    'MEMBER',
-                    style: TextStyle(
-                      color: _deep,
-                      fontSize: 10,
-                      fontWeight: FontWeight.w800,
-                    ),
+                Text(
+                  card.tierTitle,
+                  key: const Key('member-card-tier'),
+                  style: TextStyle(
+                    color: text,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 1.2,
                   ),
                 ),
               ],
             ),
-            const Text(
-              MemberCardInfo.badge,
-              style: TextStyle(color: _gold, fontSize: 10, letterSpacing: 1.2),
+            rule(),
+            Center(
+              child: Text(
+                MemberCardInfo.brand,
+                key: const Key('member-card-brand'),
+                style: TextStyle(
+                  color: text,
+                  fontSize: 13,
+                  fontStyle: FontStyle.italic,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
             ),
-            const Spacer(),
+            rule(),
             Text(
               card.memberName,
               key: const Key('member-card-name'),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 15,
+              style: TextStyle(
+                color: text,
+                fontSize: 14,
                 fontWeight: FontWeight.w700,
               ),
             ),
             if (card.contact.isNotEmpty)
               Text(
                 card.contact,
-                style: const TextStyle(color: Color(0xFFC9D2F0), fontSize: 11),
+                key: const Key('member-card-contact'),
+                style: TextStyle(color: muted, fontSize: 11),
               ),
-            const SizedBox(height: 6),
+            rule(),
+            const Spacer(),
             Container(
-              padding: const EdgeInsets.fromLTRB(10, 6, 10, 4),
+              padding: const EdgeInsets.fromLTRB(10, 5, 10, 3),
               decoration: BoxDecoration(
                 color: Colors.white,
                 borderRadius: BorderRadius.circular(8),
@@ -133,7 +153,7 @@ class MemberCardView extends StatelessWidget {
               child: Column(
                 children: [
                   SizedBox(
-                    height: 34,
+                    height: 28,
                     child: BarcodeWidget(
                       barcode: Barcode.code128(),
                       data: card.cardNumber,
@@ -144,13 +164,12 @@ class MemberCardView extends StatelessWidget {
                       ),
                     ),
                   ),
-                  const SizedBox(height: 2),
                   Text(
-                    card.formattedNumber,
+                    card.cardNumber,
                     key: const Key('member-card-number'),
                     style: const TextStyle(
                       color: Colors.black,
-                      fontSize: 12,
+                      fontSize: 11,
                       letterSpacing: 1,
                       fontFeatures: [FontFeature.tabularFigures()],
                     ),

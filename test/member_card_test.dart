@@ -1,16 +1,19 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shopkeeper/members/member_card_view.dart';
+import 'package:shopkeeper/members/membership.dart';
 import 'package:shopkeeper/printing/barcode_label.dart';
+import 'package:shopkeeper/printing/escpos_receipt.dart';
 import 'package:shopkeeper/services/store_profile.dart';
 import 'package:shopkeeper/theme/app_theme.dart';
 
-Map<String, dynamic> ann() => {
+Map<String, dynamic> ann({String tier = 'gold'}) => {
   'memberId': 'id-1',
-  'barcode': 'm-027828398290',
+  'barcode': 'm-84920878320947',
   'name': 'Ann Lee',
-  'phone': '07700 900123',
+  'phone': '+880 1712-345667',
   'email': 'ann@example.com',
+  'tier': tier,
 };
 
 void main() {
@@ -18,68 +21,96 @@ void main() {
     StoreProfileState.notifier.value = const StoreProfile(name: 'Sonia Store');
   });
 
-  test('card details use the shop name, member and grouped number', () {
+  test('card details: shop, tier, member, masked phone, number', () {
     final MemberCardInfo card = memberCardInfo(ann());
     expect(card.storeName, 'Sonia Store');
+    expect(card.tier, MemberTier.gold);
+    expect(card.tierTitle, 'GOLD CARD');
     expect(card.memberName, 'Ann Lee');
-    expect(card.cardNumber, 'm-027828398290');
-    expect(card.formattedNumber, 'm-0278 2839 8290');
-    expect(card.contact, '•••• 0123');
+    expect(card.contact, '+880********67');
+    expect(card.cardNumber, 'm-84920878320947');
+    expect(MemberCardInfo.maskContact('ann@example.com'), 'a***@example.com');
+    expect(memberCardInfo(ann(tier: 'bronze')).tierTitle, 'BRONZE CARD');
+    expect(memberCardInfo({...ann()}..remove('tier')).tierTitle, 'BLUE CARD');
   });
 
-  test(
-    'a card prints as a card-size PDF and a branded thermal ticket',
-    () async {
-      final BarcodeLabel label = BarcodeLabel(
-        name: 'Ann Lee',
-        barcode: 'm-027828398290',
-        card: memberCardInfo(ann()),
-      );
-      final bytes = await buildPdfLabels(label, copies: 2);
-      final String pdf = String.fromCharCodes(bytes);
-      expect(pdf, startsWith('%PDF-'));
-      // Two credit-card-size pages (85.6 x 54 mm = 242.6 x 153.1 pt).
-      expect(
-        RegExp(r'/MediaBox ?\[0 0 242\.6\d* 153\.0\d*').allMatches(pdf).length,
-        2,
-      );
+  test('each tier has its own colours', () {
+    final Set<int> tops = {
+      for (final MemberTier t in MemberTier.values) CardColours.of(t).top,
+    };
+    expect(tops, hasLength(3));
+  });
 
-      final String ticket = String.fromCharCodes(buildEscPosLabels(label));
-      expect(ticket, contains('SONIA STORE'));
-      expect(ticket, contains(MemberCardInfo.badge));
-      expect(ticket, contains('Ann Lee'));
-      expect(ticket, contains('m-027828398290'));
-      expect(ticket, contains('**** 0123'));
-    },
-  );
+  test('thermal card follows the layout line by line', () {
+    final MemberCardInfo card = memberCardInfo(ann());
+    final List<String> lines = memberCardTicketLines(card, PaperWidth.mm58);
+    expect(lines, [
+      '=' * 32,
+      'SONIA STORE            GOLD CARD',
+      '-' * 32,
+      'Shopkeeper',
+      '-' * 32,
+      'Ann Lee',
+      '+880********67',
+      '-' * 32,
+    ]);
+    final String ticket = String.fromCharCodes(
+      buildEscPosLabels(
+        BarcodeLabel(name: 'Ann Lee', barcode: card.cardNumber, card: card),
+        paper: PaperWidth.mm58,
+      ),
+    );
+    for (final String l in lines) {
+      expect(ticket, contains(l));
+    }
+    expect(ticket, contains('m-84920878320947'));
+  });
 
-  testWidgets('member card sheet shows the branded card', (tester) async {
-    tester.view.physicalSize = const Size(700, 1600);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: AppTheme.light(),
-        home: Scaffold(
-          body: Builder(
-            builder: (context) => ElevatedButton(
-              onPressed: () => showMemberCardSheet(context, ann()),
-              child: const Text('open'),
+  test('PDF card: one credit-card-size page per copy', () async {
+    final MemberCardInfo card = memberCardInfo(ann());
+    final bytes = await buildPdfLabels(
+      BarcodeLabel(name: 'Ann Lee', barcode: card.cardNumber, card: card),
+      copies: 2,
+    );
+    final String pdf = String.fromCharCodes(bytes);
+    expect(pdf, startsWith('%PDF-'));
+    expect(
+      RegExp(r'/MediaBox ?\[0 0 242\.6\d* 153\.0\d*').allMatches(pdf).length,
+      2,
+    );
+  });
+
+  for (final MemberTier tier in MemberTier.values) {
+    testWidgets('${tier.label} card on screen', (tester) async {
+      tester.view.physicalSize = const Size(360, 780);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light(),
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => ElevatedButton(
+                onPressed: () =>
+                    showMemberCardSheet(context, ann(tier: tier.name)),
+                child: const Text('open'),
+              ),
             ),
           ),
         ),
-      ),
-    );
-    await tester.tap(find.text('open'));
-    await tester.pumpAndSettle();
-    expect(find.text('Membership card'), findsOneWidget);
-    expect(find.byKey(const Key('member-card')), findsOneWidget);
-    expect(find.text('SONIA STORE'), findsOneWidget);
-    expect(find.text(MemberCardInfo.badge), findsOneWidget);
-    expect(find.text('Ann Lee'), findsOneWidget);
-    expect(find.text('m-0278 2839 8290'), findsOneWidget);
-    expect(find.text('Number of cards'), findsOneWidget);
-    expect(find.text('Print 1'), findsOneWidget);
-  });
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      expect(find.text('Membership card'), findsOneWidget);
+      expect(find.byKey(Key('member-card-${tier.name}')), findsOneWidget);
+      expect(find.text('SONIA STORE'), findsOneWidget);
+      expect(find.text('${tier.label.toUpperCase()} CARD'), findsOneWidget);
+      expect(find.text('Shopkeeper'), findsOneWidget);
+      expect(find.text('Ann Lee'), findsOneWidget);
+      expect(find.text('+880********67'), findsOneWidget);
+      expect(find.text('m-84920878320947'), findsOneWidget);
+      expect(find.text('Print 1'), findsOneWidget);
+    });
+  }
 }
