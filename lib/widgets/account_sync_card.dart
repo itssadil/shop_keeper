@@ -140,7 +140,7 @@ class _AccountSyncCardState extends State<AccountSyncCard> {
               runSpacing: 8,
               children: [
                 ElevatedButton.icon(
-                  onPressed: _busy
+                  onPressed: _busy || !AppFlow.instance.canLinkToCloud
                       ? null
                       : () => _runAndRoute(
                           () => AppFlow.instance.startNewStore(),

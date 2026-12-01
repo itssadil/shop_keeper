@@ -149,11 +149,13 @@ class _LoginScreenState extends State<LoginScreen> {
                         icon: Icons.storefront_rounded,
                         title: 'Set up a new store',
                         subtitle: googleSupported
-                            ? 'Enter your shop details, then back it up to '
-                                  'the cloud.'
-                            : 'Enter your shop details; data stays on this '
-                                  'device.',
-                        onTap: _busy
+                            ? 'Store details, then Firebase, then sign in '
+                                  'with Google to finish.'
+                            : 'Needs Google sign-in: set up your store in '
+                                  'the Android or web app.',
+                        // Setup can only be finished by signing in, so it
+                        // isn't offered where Google sign-in doesn't work.
+                        onTap: _busy || !googleSupported
                             ? null
                             : () => _run(() => AppFlow.instance.startNewStore()),
                       ),

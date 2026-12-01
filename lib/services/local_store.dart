@@ -17,6 +17,19 @@ enum SessionMode {
   demo,
 }
 
+/// New-store setup, in the only order it can be completed:
+/// store details → Firebase setup → Google sign-in.
+enum OnboardingStep {
+  /// Enter the shop's details (name, address, tax, currency…).
+  storeDetails,
+
+  /// Choose and confirm the Firebase project (built-in or your own).
+  firebase,
+
+  /// Sign in with Google; this links the store and finishes setup.
+  signIn,
+}
+
 /// Thin wrapper around [SharedPreferences].
 ///
 /// Shop data is kept per account ("namespace"): `local` for offline use, or
@@ -36,6 +49,11 @@ class LocalStore {
   SharedPreferences? _prefs;
 
   bool get isReady => _prefs != null;
+
+  /// Tests: forget the cached preferences so the next [init] picks up
+  /// `SharedPreferences.setMockInitialValues`.
+  @visibleForTesting
+  void debugReset() => _prefs = null;
 
   Future<void> init() async {
     _prefs ??= await SharedPreferences.getInstance();
@@ -151,7 +169,6 @@ class LocalStore {
       _p.setString(_deviceNameKey, name.trim());
 
   static const String _sessionModeKey = 'session.mode';
-  static const String _cloudSkippedKey = 'session.cloudSetupSkipped';
 
   /// How the app was last used when nobody is signed in. Older versions
   /// stored only "offline mode", which becomes [SessionMode.local].
@@ -173,12 +190,20 @@ class LocalStore {
     await _p.remove(_offlineModeKey);
   }
 
-  /// The owner chose to keep a store on this device only (where cloud
-  /// sign-in isn't available).
-  bool get cloudSetupSkipped => _prefs?.getBool(_cloudSkippedKey) ?? false;
+  static const String _onboardingStepKey = 'onboarding.step';
 
-  Future<void> setCloudSetupSkipped(bool value) =>
-      _p.setBool(_cloudSkippedKey, value);
+  /// Which step of new-store setup to show next (survives restarts, so an
+  /// unfinished setup resumes where it stopped).
+  OnboardingStep get onboardingStep {
+    final String? raw = _prefs?.getString(_onboardingStepKey);
+    return OnboardingStep.values.firstWhere(
+      (s) => s.name == raw,
+      orElse: () => OnboardingStep.storeDetails,
+    );
+  }
+
+  Future<void> setOnboardingStep(OnboardingStep step) =>
+      _p.setString(_onboardingStepKey, step.name);
 
   String? get themeMode => _prefs?.getString(_themeModeKey);
 

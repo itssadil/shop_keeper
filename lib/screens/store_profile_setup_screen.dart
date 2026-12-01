@@ -9,6 +9,7 @@ import 'package:shopkeeper/theme/app_widgets.dart';
 import 'package:shopkeeper/utils/currencies.dart';
 import 'package:shopkeeper/utils/custom_texts.dart';
 import 'package:shopkeeper/widgets/clearable_text_field.dart';
+import 'package:shopkeeper/widgets/setup_steps.dart';
 
 /// First-run store setup, also used later to edit the store details
 /// (pass `isEditing: true`, e.g. from the profile page).
@@ -40,8 +41,9 @@ class _StoreProfileSetupScreenState extends State<StoreProfileSetupScreen> {
   void initState() {
     super.initState();
     final StoreProfile profile = StoreProfileState.current;
-    // On first setup, start with empty shop fields rather than the demo shop.
-    final bool fresh = !profile.setupComplete;
+    // A brand-new store starts with empty shop fields; a saved draft (coming
+    // back from a later setup step, or after a restart) keeps what was typed.
+    final bool fresh = !profile.setupComplete && profile.updatedAt == null;
     String pick(String value) => fresh ? '' : value;
 
     _name = TextEditingController(text: pick(profile.name));
@@ -94,26 +96,25 @@ class _StoreProfileSetupScreenState extends State<StoreProfileSetupScreen> {
       taxPercent: double.tryParse(_tax.text.trim()) ?? 0.0,
       defaultDiscountPercent: double.tryParse(_discount.text.trim()) ?? 0.0,
       currencyCode: _selectedCurrency,
-      setupComplete: true,
     );
 
-    await AppData.instance.saveStoreProfile(updated);
-    if (!mounted) return;
-    setState(() => _saving = false);
-
-    if (widget.isEditing && Navigator.of(context).canPop()) {
+    if (widget.isEditing) {
+      await AppData.instance.saveStoreProfile(updated);
+      if (!mounted) return;
+      setState(() => _saving = false);
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Store details saved.')),
       );
-      Navigator.of(context).pop(true);
-    } else {
-      // A new store not yet linked to an account goes on to cloud backup;
-      // a signed-in account is already backed up and opens straight away.
-      Navigator.of(context).pushNamedAndRemoveUntil(
-        AppFlow.instance.routeAfterAccountLoaded(),
-        (_) => false,
-      );
+      if (Navigator.of(context).canPop()) Navigator.of(context).pop(true);
+      return;
     }
+
+    // New store: the details are saved as a draft and Firebase setup comes
+    // next. Only a signed-in account finishes setup here.
+    final String route = await AppFlow.instance.saveStoreDetails(updated);
+    if (!mounted) return;
+    setState(() => _saving = false);
+    Navigator.of(context).pushNamedAndRemoveUntil(route, (_) => false);
   }
 
   Future<void> _backToSignIn() async {
@@ -145,6 +146,10 @@ class _StoreProfileSetupScreenState extends State<StoreProfileSetupScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    if (!widget.isEditing && signedInEmail == null) ...[
+                      const SetupSteps(current: 1),
+                      const SizedBox(height: 14),
+                    ],
                     if (!widget.isEditing) ...[
                       Text(
                         'These details appear on receipts and across the app. '
@@ -356,7 +361,13 @@ class _StoreProfileSetupScreenState extends State<StoreProfileSetupScreen> {
                               height: 18,
                               child: CircularProgressIndicator(strokeWidth: 2),
                             )
-                          : Text(widget.isEditing ? 'Save changes' : 'Finish setup'),
+                          : Text(
+                              widget.isEditing
+                                  ? 'Save changes'
+                                  : signedInEmail != null
+                                  ? 'Finish setup'
+                                  : 'Continue to Firebase setup',
+                            ),
                     ),
                     if (!widget.isEditing)
                       TextButton(

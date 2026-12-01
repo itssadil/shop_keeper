@@ -178,8 +178,8 @@ flutter build windows --release --dart-define-from-file=firebase_config.json
 ```
 
 The first build downloads the Firebase C++ SDK and SQLite, so it takes a
-while. Google Sign-In is not available on Windows, so the desktop app runs in
-offline mode (data stays on that PC; no cloud sync).
+while. Google Sign-In is not available on Windows, so a new store can't be
+set up there (setup ends with Google sign-in); the demo works.
 
 ---
 
@@ -228,9 +228,24 @@ The welcome screen offers:
 
 | Option | What happens |
 |---|---|
-| **Sign in with Google** | Opens the account's store (synced from the cloud). A new account goes to store setup first. |
-| **Set up a new store** | Store setup → **Back up your store** (required): sign in with Google (the app's Firebase project) or use your own Firebase project. The store then moves into that account and syncs to every device signed in to it (web and Android). On Windows, where Google sign-in isn't available, the store can be kept on that PC only. |
+| **Sign in with Google** | Opens the account's existing store (synced from the cloud). An account without a store fills in its store details first. |
+| **Set up a new store** | Three steps, in this order: **1 Store details** → **2 Firebase** (the built-in Shopkeeper cloud, or your own Firebase project) → **3 Sign in with Google**. The store then lives in that account and syncs to every device signed in to it (web and Android). Not offered on Windows, where Google sign-in isn't available. |
 | **Try the demo** | A sample store with products, discounts and three sales. Nothing is saved anywhere: restarting the app or tapping **Exit demo** resets it to the original demo, and nothing from the demo reaches a real store. |
+
+**Setup guardrails**
+
+- The store is only marked as set up after step 3: a Google sign-in that
+  succeeded, with the account's cloud data checked. Saving the details in
+  step 1 keeps them as a draft.
+- Step 2 can't be continued until Firebase is connected; step 3 can't be
+  used until steps 1 and 2 are done.
+- If the Google account already has a store, that store opens and the
+  draft is not uploaded (nothing in the cloud is overwritten).
+- If sign-in is cancelled or the cloud can't be reached, the user is signed
+  out again and stays on step 3 with the details kept.
+- Closing the app mid-setup resumes at the same step.
+- The main app opens only for the demo or a signed-in, set-up store; any
+  other way in goes back through the splash to the right step.
 
 ## 8. Where data is stored on the device
 

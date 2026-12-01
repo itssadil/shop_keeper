@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
-import 'package:shopkeeper/screens/cloud_setup_screen.dart';
 import 'package:shopkeeper/screens/firebase_settings_screen.dart';
 import 'package:shopkeeper/screens/login_screen.dart';
 import 'package:shopkeeper/screens/printer_settings_screen.dart';
+import 'package:shopkeeper/screens/setup_firebase_screen.dart';
+import 'package:shopkeeper/screens/setup_sign_in_screen.dart';
 import 'package:shopkeeper/screens/splash_screen.dart';
 import 'package:shopkeeper/screens/store_profile_setup_screen.dart';
 import 'package:shopkeeper/services/app_flow.dart';
@@ -36,10 +37,16 @@ class App extends StatelessWidget {
           ],
           routes: {
             AppRoutes.splash: (context) => const SplashScreen(),
-            AppRoutes.home: (context) => const BottomNavBar(),
+            // Guard: home opens only for the demo or a signed-in, set-up
+            // store. Anything else goes back through the splash, which
+            // sends the user to the right setup step.
+            AppRoutes.home: (context) => AppFlow.instance.canOpenHome
+                ? const BottomNavBar()
+                : const SplashScreen(),
             AppRoutes.login: (context) => const LoginScreen(),
             AppRoutes.setup: (context) => const StoreProfileSetupScreen(),
-            AppRoutes.cloudSetup: (context) => const CloudSetupScreen(),
+            AppRoutes.setupFirebase: (context) => const SetupFirebaseScreen(),
+            AppRoutes.setupSignIn: (context) => const SetupSignInScreen(),
             AppRoutes.firebaseSettings: (context) =>
                 const FirebaseSettingsScreen(),
             AppRoutes.printerSettings: (context) =>

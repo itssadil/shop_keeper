@@ -18,8 +18,16 @@ class AppRoutes {
   AppRoutes._();
   static const String splash = '/splash';
   static const String login = '/login';
+
+  /// New-store setup, step 1 of 3: store details.
   static const String setup = '/register';
-  static const String cloudSetup = '/cloud-setup';
+
+  /// New-store setup, step 2 of 3: Firebase project.
+  static const String setupFirebase = '/setup/firebase';
+
+  /// New-store setup, step 3 of 3: Google sign-in (finishes setup).
+  static const String setupSignIn = '/setup/sign-in';
+
   static const String home = '/home';
   static const String firebaseSettings = '/firebase-settings';
   static const String printerSettings = '/printer-settings';
@@ -28,14 +36,21 @@ class AppRoutes {
 /// Decides where the app goes and runs sign-in, store setup and demo mode,
 /// so the splash, welcome, setup and profile screens all follow one flow:
 ///
-///     splash ─┬─ signed in ──────────────→ (store set up? home : setup)
-///             ├─ demo ───────────────────→ fresh demo → home
-///             ├─ new store, not linked ──→ cloud setup (back up the store)
-///             └─ otherwise ──────────────→ welcome
-///
-///     welcome ─┬─ Sign in with Google → store setup if new → home
-///              ├─ Set up a new store → store setup → cloud setup → home
+///     welcome ─┬─ Set up a new store:
+///              │     1 store details → 2 Firebase setup → 3 Google sign-in
+///              │     → home  (the store is only "set up" after step 3)
+///              ├─ Sign in with Google (existing store) → home
+///              │     (an account without a store fills in its details first)
 ///              └─ Try the demo → demo (nothing saved; resets every time)
+///
+/// Guardrails:
+/// - a store is marked set up ([StoreProfile.setupComplete]) only after a
+///   verified Google sign-in: by [finishNewStoreSetup], or by a signed-in
+///   account saving its details;
+/// - each step checks the ones before it, and the step reached is saved,
+///   so a restart resumes there;
+/// - home opens only for the demo or a signed-in, set-up store
+///   ([canOpenHome]).
 class AppFlow {
   AppFlow._();
   static final AppFlow instance = AppFlow._();
@@ -45,6 +60,15 @@ class AppFlow {
   static const Duration profileWait = Duration(seconds: 12);
 
   bool _started = false;
+
+  /// Test hooks: replace Google sign-in, the signed-in user and the
+  /// Firebase status.
+  @visibleForTesting
+  Future<User> Function()? debugSignIn;
+  @visibleForTesting
+  User? debugUser;
+  @visibleForTesting
+  bool? debugFirebaseReady;
 
   /// Everything the app needs before the first real screen. Never throws.
   Future<void> start() async {
@@ -60,15 +84,37 @@ class AppFlow {
 
   bool get isDemo => AppData.instance.namespace == AppData.demoNamespace;
 
-  /// True when the device can link a store to the cloud (Google sign-in
-  /// works here). On Windows it can't, so device-only use is allowed.
-  bool get canLinkToCloud => AuthService.instance.isGoogleSignInSupported;
+  User? get currentUser => debugUser ?? AuthService.instance.currentUser;
+
+  /// True when Google sign-in works on this device (web, Android, iOS).
+  /// Without it a new store can't be finished here.
+  bool get canLinkToCloud =>
+      debugSignIn != null || AuthService.instance.isGoogleSignInSupported;
+
+  /// Firebase is running with either the built-in or the owner's project.
+  bool get firebaseReady =>
+      debugFirebaseReady ?? FirebaseService.instance.status.value.isReady;
+
+  /// The store currently loaded belongs to the signed-in Google account.
+  bool get _signedInAccountLoaded {
+    final User? user = currentUser;
+    return user != null &&
+        AppData.instance.isAccountLoaded &&
+        AppData.instance.namespace == user.uid;
+  }
+
+  /// The main app may open only for the demo or a signed-in, set-up store.
+  bool get canOpenHome {
+    if (!AppData.instance.isAccountLoaded) return false;
+    if (isDemo) return true;
+    return _signedInAccountLoaded && StoreProfileState.current.setupComplete;
+  }
 
   /// Loads the right account and returns the route to open.
   Future<String> resolveStartRoute() async {
     await start();
 
-    final User? user = AuthService.instance.currentUser;
+    final User? user = currentUser;
     if (user != null) {
       await LocalStore.instance.setSessionMode(SessionMode.none);
       await _openSignedInAccount(user);
@@ -80,6 +126,7 @@ class AppFlow {
         // Restarting the app always starts the demo again from scratch.
         return startDemo();
       case SessionMode.local:
+        // A new store part-way through setup: resume at its step.
         await AppData.instance.useAccount(LocalStore.localNamespace);
         return routeAfterAccountLoaded();
       case SessionMode.none:
@@ -87,41 +134,48 @@ class AppFlow {
     }
   }
 
-  /// Where to go once an account's data is loaded:
-  /// store setup → (not linked to the cloud yet? cloud setup) → home.
+  /// Where to go once an account's data is loaded.
   String routeAfterAccountLoaded() {
-    if (!StoreProfileState.current.setupComplete) return AppRoutes.setup;
-    if (needsCloudSetup) return AppRoutes.cloudSetup;
-    return AppRoutes.home;
+    if (isDemo) return AppRoutes.home;
+    if (currentUser != null) {
+      // Signed in: Firebase and Google are already verified, so only the
+      // store details can be missing.
+      return StoreProfileState.current.setupComplete
+          ? AppRoutes.home
+          : AppRoutes.setup;
+    }
+    // Not signed in: a new store that isn't finished yet.
+    return routeForStep(reachableStep);
   }
 
-  /// A real store that isn't backed up yet (and could be).
-  bool get needsCloudSetup =>
-      !isDemo &&
-      AuthService.instance.currentUser == null &&
-      canLinkToCloud &&
-      !LocalStore.instance.cloudSetupSkipped;
-
-  // ---------------------------------------------------------------------------
-  // Real stores
-  // ---------------------------------------------------------------------------
-
-  /// Google sign-in followed by loading that account's data. Coming from a
-  /// new store (set up on this device), the store moves into the account.
-  /// Throws [AuthFailure] with a message for the screen.
-  Future<String> signInWithGoogle({bool forceAccountPicker = false}) async {
-    await start();
-    if (isDemo) await _leaveDemo();
-    final User user = await AuthService.instance.signInWithGoogle(
-      forceAccountPicker: forceAccountPicker,
-    );
-    await LocalStore.instance.setSessionMode(SessionMode.none);
-    await _openSignedInAccount(user, waitForProfile: true);
-    return routeAfterAccountLoaded();
+  /// The saved setup step, moved back when an earlier step isn't done
+  /// (the details were never saved, or Firebase stopped working).
+  OnboardingStep get reachableStep {
+    final OnboardingStep saved = LocalStore.instance.onboardingStep;
+    if (!hasStoreDetails) return OnboardingStep.storeDetails;
+    if (saved == OnboardingStep.signIn && !firebaseReady) {
+      return OnboardingStep.firebase;
+    }
+    return saved;
   }
 
-  /// Starts a brand-new store on this device: store setup comes next, then
-  /// linking it to the cloud.
+  static String routeForStep(OnboardingStep step) => switch (step) {
+    OnboardingStep.storeDetails => AppRoutes.setup,
+    OnboardingStep.firebase => AppRoutes.setupFirebase,
+    OnboardingStep.signIn => AppRoutes.setupSignIn,
+  };
+
+  /// Step 1 has been saved at least once.
+  bool get hasStoreDetails =>
+      AppData.instance.isAccountLoaded &&
+      StoreProfileState.current.name.trim().isNotEmpty &&
+      StoreProfileState.current.updatedAt != null;
+
+  // ---------------------------------------------------------------------------
+  // New store setup: details → Firebase → Google sign-in
+  // ---------------------------------------------------------------------------
+
+  /// Starts (or resumes) setting up a brand-new store on this device.
   Future<String> startNewStore() async {
     await start();
     if (isDemo) await _leaveDemo();
@@ -130,10 +184,136 @@ class AppFlow {
     return routeAfterAccountLoaded();
   }
 
-  /// Keeps the store on this device only (only offered where cloud sign-in
-  /// isn't available, e.g. Windows).
-  Future<String> skipCloudSetup() async {
-    await LocalStore.instance.setCloudSetupSkipped(true);
+  /// Step 1 done: saves the store details.
+  ///
+  /// Signed in, this finishes setup (Firebase and Google are verified).
+  /// Otherwise the details are kept as a draft (the store is NOT set up
+  /// yet) and Firebase setup comes next.
+  Future<String> saveStoreDetails(StoreProfile details) async {
+    if (_signedInAccountLoaded) {
+      await AppData.instance.saveStoreProfile(
+        details.copyWith(setupComplete: true),
+      );
+      return routeAfterAccountLoaded();
+    }
+    await AppData.instance.saveStoreProfile(
+      details.copyWith(setupComplete: false),
+    );
+    return goToStep(OnboardingStep.firebase);
+  }
+
+  /// Step 2 done: Firebase must be running (built-in or own project).
+  /// Throws [AuthFailure] when it isn't.
+  Future<String> confirmFirebaseSetup() async {
+    if (!hasStoreDetails) return goToStep(OnboardingStep.storeDetails);
+    if (!firebaseReady) {
+      throw const AuthFailure(
+        'Firebase is not connected yet. Choose the built-in project or '
+        'enter your own Firebase settings first.',
+      );
+    }
+    return goToStep(OnboardingStep.signIn);
+  }
+
+  /// Goes back (or on) to [step] of the setup.
+  Future<String> goToStep(OnboardingStep step) async {
+    await LocalStore.instance.setOnboardingStep(step);
+    return routeForStep(step);
+  }
+
+  /// Step 3: Google sign-in, which finishes the setup.
+  ///
+  /// The store is marked set up only after the sign-in succeeded and the
+  /// account's cloud data was checked. If that Google account already has
+  /// a store, that store opens instead (nothing is overwritten). On any
+  /// failure the user is signed out again and stays on this step.
+  /// Throws [AuthFailure] with a message for the screen.
+  Future<String> finishNewStoreSetup() async {
+    await start();
+    if (!hasStoreDetails) {
+      throw const AuthFailure('Enter your store details first (step 1).');
+    }
+    if (!firebaseReady) {
+      throw const AuthFailure('Finish Firebase setup first (step 2).');
+    }
+    if (!canLinkToCloud) {
+      throw const AuthFailure(
+        'Google sign-in is not available on this device. Set up the store '
+        'in the Android or web app.',
+      );
+    }
+    final StoreProfile draft = StoreProfileState.current;
+
+    final User user =
+        await (debugSignIn ?? AuthService.instance.signInWithGoogle)();
+    if (debugSignIn != null) debugUser = user;
+    if (user.isAnonymous) {
+      await _undoSignIn();
+      throw const AuthFailure('Sign in with a Google account to continue.');
+    }
+
+    try {
+      await _openSignedInAccount(user, waitForProfile: true);
+    } catch (_) {
+      await _undoSignIn();
+      rethrow;
+    }
+    if (!CloudSync.instance.profileLoaded) {
+      // Without the cloud profile we can't tell whether this account
+      // already has a store, so don't risk overwriting it.
+      await _undoSignIn();
+      throw const AuthFailure(
+        'Signed in, but your cloud store could not be checked. Check the '
+        'internet connection and try again.',
+      );
+    }
+
+    if (!StoreProfileState.current.setupComplete) {
+      // New account: this store becomes the account's store.
+      await AppData.instance.saveStoreProfile(
+        draft.copyWith(setupComplete: true),
+      );
+    }
+    await LocalStore.instance.setSessionMode(SessionMode.none);
+    await LocalStore.instance.setOnboardingStep(OnboardingStep.storeDetails);
+    return routeAfterAccountLoaded();
+  }
+
+  /// Back to the unfinished store on this device, signed out.
+  Future<void> _undoSignIn() async {
+    await AppData.instance.closeAccount();
+    await CloudSync.instance.stop();
+    await _authSignOut();
+    await AppData.instance.useAccount(LocalStore.localNamespace);
+  }
+
+  Future<void> _authSignOut() async {
+    if (debugUser != null) {
+      debugUser = null;
+    } else if (AuthService.instance.currentUser != null) {
+      await AuthService.instance.signOut();
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Existing stores
+  // ---------------------------------------------------------------------------
+
+  /// Google sign-in for an existing store (welcome screen, switch account).
+  /// Throws [AuthFailure] with a message for the screen.
+  Future<String> signInWithGoogle({bool forceAccountPicker = false}) async {
+    await start();
+    if (isDemo) await _leaveDemo();
+    // Never carry a half-finished new store into another account: that
+    // only happens through step 3 of the setup.
+    if (AppData.instance.namespace == LocalStore.localNamespace) {
+      await AppData.instance.closeAccount();
+    }
+    final User user = await AuthService.instance.signInWithGoogle(
+      forceAccountPicker: forceAccountPicker,
+    );
+    await LocalStore.instance.setSessionMode(SessionMode.none);
+    await _openSignedInAccount(user, waitForProfile: true);
     return routeAfterAccountLoaded();
   }
 
@@ -146,7 +326,7 @@ class AppFlow {
     // Saving uploads any last changes; then stop listening for this account.
     await AppData.instance.closeAccount();
     await CloudSync.instance.stop();
-    await AuthService.instance.signOut();
+    await _authSignOut();
     await LocalStore.instance.setSessionMode(SessionMode.none);
   }
 
@@ -189,10 +369,6 @@ class AppFlow {
       // A store set up on this device moves into the account.
       adoptCurrentIfEmpty: comingFromLocalStore,
     );
-    if (comingFromLocalStore) {
-      // The store now lives in the account; the device-only copy is done.
-      await LocalStore.instance.setCloudSetupSkipped(false);
-    }
 
     unawaited(
       CloudSync.instance.syncAfterSignIn(user).catchError((Object e, st) {

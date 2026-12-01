@@ -1,11 +1,16 @@
+import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_auth_mocks/firebase_auth_mocks.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shopkeeper/cashbook/cash_book.dart';
-import 'package:shopkeeper/screens/cloud_setup_screen.dart';
+import 'package:shopkeeper/screens/setup_firebase_screen.dart';
 import 'package:shopkeeper/screens/store_profile_setup_screen.dart';
 import 'package:shopkeeper/services/app_data.dart';
 import 'package:shopkeeper/services/app_flow.dart';
+import 'package:shopkeeper/services/auth_service.dart';
+import 'package:shopkeeper/services/cloud_sync.dart';
 import 'package:shopkeeper/services/json_codec.dart';
 import 'package:shopkeeper/services/local_store.dart';
 import 'package:shopkeeper/services/store_profile.dart';
@@ -30,9 +35,11 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   sqfliteFfiInit();
   late ShopStore store;
+  final AppFlow flow = AppFlow.instance;
 
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
+    LocalStore.instance.debugReset();
     await LocalStore.instance.init();
     store = SqliteShopStore(
       path: inMemoryDatabasePath,
@@ -41,15 +48,24 @@ void main() {
     ShopStore.instance = store;
     await AppData.instance.closeAccount();
     await LocalStore.instance.setSessionMode(SessionMode.none);
-    await LocalStore.instance.setCloudSetupSkipped(false);
+    await LocalStore.instance.setOnboardingStep(OnboardingStep.storeDetails);
   });
 
-  tearDown(() => AppData.instance.disposeForTest());
+  tearDown(() async {
+    await CloudSync.instance.stop();
+    CloudSync.instance.debugFirestore = null;
+    CloudSync.instance.debugUser = null;
+    flow.debugSignIn = null;
+    flow.debugUser = null;
+    flow.debugFirebaseReady = null;
+    AppData.instance.disposeForTest();
+  });
 
   group('Demo mode', () {
     test('starts with sample data and never saves anything', () async {
-      expect(await AppFlow.instance.startDemo(), AppRoutes.home);
-      expect(AppFlow.instance.isDemo, isTrue);
+      expect(await flow.startDemo(), AppRoutes.home);
+      expect(flow.isDemo, isTrue);
+      expect(flow.canOpenHome, isTrue);
       expect(Products.products, isNotEmpty);
       expect(History.historyNotifier.value, hasLength(3));
       expect(StoreProfileState.current.name, 'Demo Corner Shop');
@@ -78,7 +94,7 @@ void main() {
     });
 
     test('restarting the app resets the demo to the original', () async {
-      await AppFlow.instance.startDemo();
+      await flow.startDemo();
       final String original = demoSnapshot();
 
       Products.products.clear();
@@ -88,83 +104,210 @@ void main() {
 
       // App restart while in demo mode: the splash resolves the start route.
       await AppData.instance.closeAccount();
-      final String route = await AppFlow.instance.resolveStartRoute();
+      final String route = await flow.resolveStartRoute();
       expect(route, AppRoutes.home);
-      expect(AppFlow.instance.isDemo, isTrue);
+      expect(flow.isDemo, isTrue);
       expect(demoSnapshot(), original);
     });
 
     test('leaving the demo leaves nothing behind for a real store', () async {
-      await AppFlow.instance.startDemo();
+      await flow.startDemo();
       CashBook.instance.openShift(10);
 
-      expect(await AppFlow.instance.exitDemo(), AppRoutes.login);
+      expect(await flow.exitDemo(), AppRoutes.login);
       expect(LocalStore.instance.sessionMode, SessionMode.none);
       expect(Products.products, isEmpty);
       expect(History.historyNotifier.value, isEmpty);
       expect(CashBook.instance.entries.value, isEmpty);
 
       // A real store set up afterwards starts empty, not with demo data.
-      expect(await AppFlow.instance.startNewStore(), AppRoutes.setup);
+      expect(await flow.startNewStore(), AppRoutes.setup);
       expect(Products.products, isEmpty);
       expect(History.historyNotifier.value, isEmpty);
       expect(StoreProfileState.current.setupComplete, isFalse);
     });
   });
 
-  group('New store onboarding', () {
-    test('store setup is followed by cloud setup until linked', () async {
-      expect(await AppFlow.instance.startNewStore(), AppRoutes.setup);
-      await AppData.instance.saveStoreProfile(
+  group('New store: details, then Firebase, then Google sign-in', () {
+    setUp(() => flow.debugFirebaseReady = true);
+
+    /// Steps 1 and 2 done; the sign-in step is next.
+    Future<void> reachSignInStep({String name = 'Real Shop'}) async {
+      await flow.startNewStore();
+      await flow.saveStoreDetails(StoreProfile(name: name, taxPercent: 5));
+      expect(await flow.confirmFirebaseSetup(), AppRoutes.setupSignIn);
+    }
+
+    test('store details alone never finish the setup', () async {
+      expect(await flow.startNewStore(), AppRoutes.setup);
+      // Even if the screen asked for it, the draft is not "set up".
+      final String next = await flow.saveStoreDetails(
         const StoreProfile(name: 'Real Shop', setupComplete: true),
       );
-      // Not signed in yet, on a platform where sign-in works.
-      expect(AppFlow.instance.routeAfterAccountLoaded(), AppRoutes.cloudSetup);
+      expect(next, AppRoutes.setupFirebase);
+      expect(StoreProfileState.current.setupComplete, isFalse);
+      expect(flow.canOpenHome, isFalse);
 
-      // Restarting before linking comes back to the same step.
+      // A restart resumes at the Firebase step with the details kept.
       await AppData.instance.closeAccount();
-      expect(await AppFlow.instance.resolveStartRoute(), AppRoutes.cloudSetup);
+      expect(await flow.resolveStartRoute(), AppRoutes.setupFirebase);
       expect(StoreProfileState.current.name, 'Real Shop');
     });
 
-    test('device-only stores (no sign-in available) can skip', () async {
-      await AppFlow.instance.startNewStore();
-      await AppData.instance.saveStoreProfile(
-        const StoreProfile(name: 'Desk Shop', setupComplete: true),
+    test('the Firebase step needs a running Firebase project', () async {
+      await flow.startNewStore();
+      await flow.saveStoreDetails(const StoreProfile(name: 'Real Shop'));
+
+      flow.debugFirebaseReady = false;
+      await expectLater(
+        flow.confirmFirebaseSetup(),
+        throwsA(isA<AuthFailure>()),
       );
-      expect(await AppFlow.instance.skipCloudSetup(), AppRoutes.home);
+      expect(flow.routeAfterAccountLoaded(), AppRoutes.setupFirebase);
+
+      flow.debugFirebaseReady = true;
+      expect(await flow.confirmFirebaseSetup(), AppRoutes.setupSignIn);
+      await AppData.instance.closeAccount();
+      expect(await flow.resolveStartRoute(), AppRoutes.setupSignIn);
+
+      // If Firebase stops working (e.g. own config removed), go back a step.
+      flow.debugFirebaseReady = false;
+      expect(flow.routeAfterAccountLoaded(), AppRoutes.setupFirebase);
     });
 
-    testWidgets('finishing store setup opens the cloud backup step', (
+    test('steps cannot be skipped', () async {
+      await flow.startNewStore();
+      // A saved step without saved details falls back to step 1.
+      await LocalStore.instance.setOnboardingStep(OnboardingStep.signIn);
+      expect(flow.routeAfterAccountLoaded(), AppRoutes.setup);
+      expect(await flow.confirmFirebaseSetup(), AppRoutes.setup);
+      flow.debugSignIn = () async => MockUser(uid: 'nope');
+      await expectLater(
+        flow.finishNewStoreSetup(),
+        throwsA(isA<AuthFailure>()),
+      );
+      expect(flow.currentUser, isNull);
+
+      // Without Firebase, sign-in is refused too.
+      await flow.saveStoreDetails(const StoreProfile(name: 'Real Shop'));
+      flow.debugFirebaseReady = false;
+      await expectLater(
+        flow.finishNewStoreSetup(),
+        throwsA(isA<AuthFailure>()),
+      );
+      expect(flow.currentUser, isNull);
+      expect(StoreProfileState.current.setupComplete, isFalse);
+    });
+
+    test('Google sign-in finishes the setup and links the store', () async {
+      final FakeFirebaseFirestore db = FakeFirebaseFirestore();
+      final User user = MockUser(uid: 'owner-1', email: 'owner@example.com');
+      CloudSync.instance.debugFirestore = db;
+      CloudSync.instance.debugUser = user;
+      flow.debugSignIn = () async => user;
+
+      await reachSignInStep();
+      expect(flow.canOpenHome, isFalse);
+
+      expect(await flow.finishNewStoreSetup(), AppRoutes.home);
+      expect(AppData.instance.namespace, 'owner-1');
+      expect(StoreProfileState.current.name, 'Real Shop');
+      expect(StoreProfileState.current.taxPercent, 5);
+      expect(StoreProfileState.current.setupComplete, isTrue);
+      expect(flow.canOpenHome, isTrue);
+      expect(LocalStore.instance.sessionMode, SessionMode.none);
+      expect(LocalStore.instance.onboardingStep, OnboardingStep.storeDetails);
+
+      final cloud = (await db.collection('users').doc('owner-1').get()).data();
+      expect(cloud?['storeSetupComplete'], isTrue);
+      expect((cloud?['storeProfile'] as Map)['name'], 'Real Shop');
+    });
+
+    test('an account that already has a store opens that store', () async {
+      final FakeFirebaseFirestore db = FakeFirebaseFirestore();
+      await db.collection('users').doc('owner-2').set({
+        'storeProfile': StoreProfile(
+          name: 'Cloud Shop',
+          setupComplete: true,
+          updatedAt: DateTime(2026, 6, 1),
+        ).toJson(),
+        'storeSetupComplete': true,
+      });
+      final User user = MockUser(uid: 'owner-2', email: 'owner@example.com');
+      CloudSync.instance.debugFirestore = db;
+      CloudSync.instance.debugUser = user;
+      flow.debugSignIn = () async => user;
+
+      await reachSignInStep(name: 'Draft Shop');
+      expect(await flow.finishNewStoreSetup(), AppRoutes.home);
+      expect(StoreProfileState.current.name, 'Cloud Shop');
+      final cloud = (await db.collection('users').doc('owner-2').get()).data();
+      expect((cloud?['storeProfile'] as Map)['name'], 'Cloud Shop');
+    });
+
+    test('a cancelled sign-in leaves the store unfinished', () async {
+      flow.debugSignIn = () async =>
+          throw const AuthFailure('Cancelled', cancelled: true);
+      await reachSignInStep();
+
+      await expectLater(
+        flow.finishNewStoreSetup(),
+        throwsA(isA<AuthFailure>()),
+      );
+      expect(AppData.instance.namespace, LocalStore.localNamespace);
+      expect(StoreProfileState.current.setupComplete, isFalse);
+      expect(flow.canOpenHome, isFalse);
+      expect(flow.routeAfterAccountLoaded(), AppRoutes.setupSignIn);
+    });
+
+    test('if the cloud cannot be checked, sign-in is undone', () async {
+      // No Firestore: the account's store can't be checked.
+      flow.debugSignIn = () async => MockUser(uid: 'owner-3');
+      await reachSignInStep();
+
+      await expectLater(
+        flow.finishNewStoreSetup(),
+        throwsA(isA<AuthFailure>()),
+      );
+      expect(flow.currentUser, isNull);
+      expect(AppData.instance.namespace, LocalStore.localNamespace);
+      expect(StoreProfileState.current.name, 'Real Shop');
+      expect(StoreProfileState.current.setupComplete, isFalse);
+      expect(flow.routeAfterAccountLoaded(), AppRoutes.setupSignIn);
+    });
+
+    testWidgets('step 1 continues to the Firebase step, not home', (
       tester,
     ) async {
-      await tester.runAsync(() => AppFlow.instance.startNewStore());
+      await tester.runAsync(() => flow.startNewStore());
       await tester.pumpWidget(
         MaterialApp(
           theme: AppTheme.light(),
           routes: {
             '/': (_) => const StoreProfileSetupScreen(),
-            AppRoutes.cloudSetup: (_) => const CloudSetupScreen(),
+            AppRoutes.setupFirebase: (_) => const SetupFirebaseScreen(),
             AppRoutes.home: (_) => const Scaffold(body: Text('HOME')),
           },
         ),
       );
+      expect(find.text('Step 1 of 3'), findsOneWidget);
+      expect(find.text('Finish setup'), findsNothing);
       await tester.enterText(
         find.widgetWithText(TextFormField, 'Store name *'),
         'Corner Shop',
       );
-      final Finder finish = find.text('Finish setup');
-      await tester.ensureVisible(finish);
+      final Finder next = find.text('Continue to Firebase setup');
+      await tester.ensureVisible(next);
       await tester.runAsync(() async {
-        await tester.tap(finish);
+        await tester.tap(next);
         await Future<void>.delayed(const Duration(milliseconds: 300));
       });
       await tester.pumpAndSettle();
 
-      expect(find.text('Back up your store'), findsOneWidget);
-      expect(find.text('"Corner Shop" is set up'), findsOneWidget);
-      expect(find.text('Sign in with Google'), findsOneWidget);
-      expect(find.text('Use my own Firebase project'), findsOneWidget);
+      expect(find.text('HOME'), findsNothing);
+      expect(find.text('Step 2 of 3'), findsOneWidget);
+      expect(find.text('Connect to Firebase'), findsOneWidget);
+      expect(StoreProfileState.current.setupComplete, isFalse);
     });
   });
 }

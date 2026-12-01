@@ -197,8 +197,15 @@ class CloudSync {
   /// between store setup and home; the rest syncs in the background.
   Future<void> get profileReady => _profileReady.future;
 
+  /// True once [profileReady] completed with the cloud store profile really
+  /// downloaded and merged (false when offline or it timed out). New-store
+  /// setup needs this before it can mark a store as set up.
+  bool get profileLoaded => _profileLoaded;
+  bool _profileLoaded = false;
+
   Future<void> syncAfterSignIn(User user) async {
     _profileReady = Completer<void>();
+    _profileLoaded = false;
     try {
       await _syncAfterSignIn(user);
     } finally {
@@ -222,6 +229,7 @@ class CloudSync {
             .get()
             .timeout(_timeout);
         await _mergeProfile(profileDoc, user);
+        _profileLoaded = true;
       } finally {
         if (!_profileReady.isCompleted) _profileReady.complete();
       }

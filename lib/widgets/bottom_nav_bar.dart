@@ -179,10 +179,11 @@ class _DemoBanner extends StatelessWidget {
               onPressed: () => _leave(context, setUpStore: false),
               child: const Text('Exit demo'),
             ),
-            TextButton(
-              onPressed: () => _leave(context, setUpStore: true),
-              child: const Text('Set up my store'),
-            ),
+            if (AppFlow.instance.canLinkToCloud)
+              TextButton(
+                onPressed: () => _leave(context, setUpStore: true),
+                child: const Text('Set up my store'),
+              ),
           ],
         ),
       ),
