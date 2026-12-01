@@ -1,6 +1,7 @@
 import 'dart:math';
 
 import 'package:shopkeeper/services/json_codec.dart';
+import 'package:shopkeeper/services/store_profile.dart';
 import 'package:shopkeeper/utils/product_pricing_helper.dart';
 
 /// Pure merge rules for multi-device sync, kept free of Firestore so they can
@@ -162,8 +163,10 @@ class SyncLogic {
     final String date = '${two(at.day)}${two(at.month)}${two(at.year % 100)}';
     final String time = '${two(at.hour)}${two(at.minute)}';
     final String seq = sequence.toString().padLeft(4, '0');
+    // The shop prefix is at most two letters or digits.
+    final String shop = StoreProfile.cleanPrefix(prefix);
     return (
-      receiptNumber: '$prefix$date-$code-$seq',
+      receiptNumber: '$shop$date-$code-$seq',
       receiptBarcode: '$date$time$code$seq',
       saleId: '${at.millisecondsSinceEpoch}-$code',
     );

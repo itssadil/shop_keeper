@@ -46,8 +46,22 @@ class StoreProfile {
   /// Tax as a fraction, e.g. 0.075.
   double get taxRate => taxPercent / 100.0;
 
-  /// Two or three capital letters taken from [name], used when the owner
-  /// leaves the receipt prefix empty.
+  /// The shop prefix (on receipt numbers and barcodes) is at most this many
+  /// letters or digits.
+  static const int maxPrefixLength = 2;
+
+  /// [raw] as a valid shop prefix: letters and digits only, upper case, at
+  /// most [maxPrefixLength] characters. Empty when nothing usable is left.
+  static String cleanPrefix(String raw) {
+    final String clean = raw.toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]'), '');
+    return clean.length > maxPrefixLength
+        ? clean.substring(0, maxPrefixLength)
+        : clean;
+  }
+
+  /// Two capital letters taken from [name], used when the owner leaves the
+  /// shop prefix empty: the first letters of the first two words, or the
+  /// first two letters of a one-word name.
   static String prefixFromName(String name) {
     final List<String> words = name
         .replaceAll(RegExp("['’]"), '') // "Nuraiza's" is one word
@@ -56,8 +70,11 @@ class StoreProfile {
         .where((w) => w.isNotEmpty)
         .toList();
     if (words.isEmpty) return 'SK';
-    final String letters = words.take(3).map((w) => w[0]).join();
-    return letters.toUpperCase();
+    final String letters = words.length == 1
+        ? words.single
+        : words.take(maxPrefixLength).map((w) => w[0]).join();
+    final String prefix = cleanPrefix(letters);
+    return prefix.isEmpty ? 'SK' : prefix;
   }
 
   StoreProfile copyWith({
@@ -131,7 +148,9 @@ class StoreProfile {
     final dynamic rawUpdated = json['updatedAt'];
     return StoreProfile(
       name: str('name', d.name),
-      receiptPrefix: str('receiptPrefix', d.receiptPrefix),
+      receiptPrefix: cleanPrefix(str('receiptPrefix', d.receiptPrefix)).isEmpty
+          ? d.receiptPrefix
+          : cleanPrefix(str('receiptPrefix', d.receiptPrefix)),
       address: str('address', d.address),
       phone: str('phone', d.phone),
       email: str('email', d.email),

@@ -36,7 +36,8 @@ class CustomTexts {
   // Store details come from the saved store profile (see StoreProfileState),
   // so receipts, headers and the profile page all show what the owner set up.
   static String get storeName => StoreProfileState.current.name;
-  static String get storeNamePrefix => StoreProfileState.current.receiptPrefix;
+  static String get storeNamePrefix =>
+      StoreProfile.cleanPrefix(StoreProfileState.current.receiptPrefix);
   static String get storeAddress => StoreProfileState.current.address;
   static String get storePhoneNumber => StoreProfileState.current.phone;
   static String get storeVatNo => StoreProfileState.current.vatNumber;
