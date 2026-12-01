@@ -322,7 +322,13 @@ class PaymentMethods {
   }
 
   static void _save(List<PaymentMethod> list) {
-    load(list, DateTime.now().toUtc());
+    // Always newer than the last change, even within one clock tick (the
+    // newest change wins when devices sync).
+    DateTime stamp = DateTime.now().toUtc();
+    if (!stamp.isAfter(_updatedAt)) {
+      stamp = _updatedAt.add(const Duration(microseconds: 1));
+    }
+    load(list, stamp);
     onChanged?.call();
   }
 }
