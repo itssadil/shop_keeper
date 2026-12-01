@@ -38,9 +38,13 @@ class _FakeSender implements MemberCodeSender {
   final List<(MemberChannel, String, String)> sent = [];
 
   @override
-  Future<String?> send(MemberChannel c, String address, String code) async {
+  Future<CodeDelivery> send(
+    MemberChannel c,
+    String address,
+    String code,
+  ) async {
     sent.add((c, address, code));
-    return null;
+    return const CodeDelivery.queued();
   }
 }
 
