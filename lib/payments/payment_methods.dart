@@ -207,6 +207,47 @@ class PaymentMethods {
     _save([...all, PaymentMethod(id: id, name: clean)]);
   }
 
+  /// Applies a picker's choice in one change: exactly the methods named in
+  /// [selected] are on. Existing methods keep their place (a turned-off one
+  /// is turned back on, never added twice); new names are added at the end;
+  /// existing methods not selected are turned off (not deleted). At least
+  /// one method must be selected.
+  static void applySelection(Iterable<String> selected) {
+    final List<String> picked = [];
+    for (final String raw in selected) {
+      final String name = raw.trim();
+      if (name.isEmpty) continue;
+      if (name.length > 30) {
+        throw const PaymentMethodException('Use at most 30 characters.');
+      }
+      if (picked.any((p) => p.toLowerCase() == name.toLowerCase())) continue;
+      picked.add(name);
+    }
+    if (picked.isEmpty) {
+      throw const PaymentMethodException(
+        'Keep at least one payment method turned on for checkout.',
+      );
+    }
+    bool isPicked(String name) =>
+        picked.any((p) => p.toLowerCase() == name.toLowerCase());
+
+    final List<PaymentMethod> next = [
+      for (final PaymentMethod m in all) m.copyWith(enabled: isPicked(m.name)),
+    ];
+    for (final String name in picked) {
+      if (next.any((m) => m.name.toLowerCase() == name.toLowerCase())) {
+        continue;
+      }
+      String id = PaymentMethod.idFor(name);
+      if (id.isEmpty || next.any((m) => m.id == id)) {
+        id = '${id.isEmpty ? 'method' : id}-${next.length}';
+      }
+      next.add(PaymentMethod(id: id, name: name));
+    }
+    if (listEquals(next, all)) return; // nothing changed
+    _save(next);
+  }
+
   static void rename(String id, String name) {
     final String clean = name.trim();
     if (clean.isEmpty) {

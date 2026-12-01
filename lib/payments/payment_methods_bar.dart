@@ -33,12 +33,13 @@ class PaymentMethodsBar extends StatelessWidget {
   }
 
   Future<void> _add(BuildContext context) async {
-    final String? name = await showDialog<String>(
+    // Applied only when the picker is saved.
+    final List<String>? selected = await showDialog<List<String>>(
       context: context,
       builder: (_) => const AddPaymentMethodDialog(),
     );
-    if (name == null || !context.mounted) return;
-    _run(context, () => PaymentMethods.add(name));
+    if (selected == null || !context.mounted) return;
+    _run(context, () => PaymentMethods.applySelection(selected));
   }
 
   /// Options for one method: on/off at checkout, rename, delete.
@@ -228,8 +229,10 @@ class PaymentMethodsBar extends StatelessWidget {
   }
 }
 
-/// "Add new method": the choices in a column, each with its icon and name,
-/// and a field for any other name. Returns the chosen name.
+/// "Add new method": every choice in a two-column grid (icon above name).
+/// Tap to select or unselect several; the store's methods that are on start
+/// selected. Nothing changes until **Save**, which returns the selected
+/// names (null when cancelled).
 class AddPaymentMethodDialog extends StatefulWidget {
   const AddPaymentMethodDialog({super.key});
 
@@ -238,61 +241,227 @@ class AddPaymentMethodDialog extends StatefulWidget {
 }
 
 class _AddPaymentMethodDialogState extends State<AddPaymentMethodDialog> {
-  final TextEditingController _name = TextEditingController();
+  final TextEditingController _other = TextEditingController();
+
+  /// Every choice shown: the presets, then the store's other methods, then
+  /// names typed here.
+  late final List<String> _choices = [
+    ...PaymentMethods.presets,
+    for (final PaymentMethod m in PaymentMethods.all)
+      if (!_has(PaymentMethods.presets, m.name)) m.name,
+  ];
+
+  /// Selected now: starts with the methods that are on.
+  late final List<String> _selected = [
+    for (final PaymentMethod m in PaymentMethods.all)
+      if (m.enabled) m.name,
+  ];
+
+  bool _showOther = false;
+  String? _otherError;
+
+  static bool _has(List<String> list, String name) =>
+      list.any((n) => n.toLowerCase() == name.toLowerCase());
+
+  PaymentMethod? _existing(String name) {
+    for (final PaymentMethod m in PaymentMethods.all) {
+      if (m.name.toLowerCase() == name.toLowerCase()) return m;
+    }
+    return null;
+  }
+
+  void _toggle(String name) {
+    setState(() {
+      if (_has(_selected, name)) {
+        _selected.removeWhere((n) => n.toLowerCase() == name.toLowerCase());
+      } else {
+        _selected.add(name);
+      }
+    });
+  }
+
+  void _addOther() {
+    final String name = _other.text.trim();
+    setState(() {
+      if (name.isEmpty) {
+        _otherError = 'Enter a name.';
+        return;
+      }
+      if (name.length > 30) {
+        _otherError = 'Use at most 30 characters.';
+        return;
+      }
+      _otherError = null;
+      if (!_has(_choices, name)) _choices.add(name);
+      if (!_has(_selected, name)) _selected.add(name);
+      _other.clear();
+    });
+  }
+
+  Widget _cell(String name) {
+    final p = context.pal;
+    final bool selected = _has(_selected, name);
+    final PaymentMethod? existing = _existing(name);
+    // Turned off in the store and picked again: it will be turned back on.
+    final bool turnsBackOn = selected && existing != null && !existing.enabled;
+    final bool isNew = selected && existing == null;
+    return Semantics(
+      selected: selected,
+      button: true,
+      child: Material(
+        key: ValueKey('choice-$name'),
+        color: selected ? p.primary.withValues(alpha: 0.10) : p.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: BorderSide(
+            color: selected ? p.primary : p.border,
+            width: selected ? 1.6 : 1,
+          ),
+        ),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: () => _toggle(name),
+          child: Stack(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(8, 14, 8, 10),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  // Full cell width, so icon and label are centred whether
+                  // or not the cell is selected.
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Icon(
+                      PaymentMethodsBar.iconFor(name),
+                      size: 26,
+                      color: selected ? p.primary : p.textMuted,
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      name,
+                      textAlign: TextAlign.center,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: selected
+                            ? FontWeight.w700
+                            : FontWeight.w500,
+                        color: p.textPrimary,
+                      ),
+                    ),
+                    if (turnsBackOn || isNew)
+                      Text(
+                        turnsBackOn ? 'Turns back on' : 'New',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(fontSize: 10, color: p.primary),
+                      ),
+                  ],
+                ),
+              ),
+              if (selected)
+                Positioned(
+                  top: 6,
+                  right: 6,
+                  child: Icon(
+                    Icons.check_circle_rounded,
+                    size: 18,
+                    color: p.primary,
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final p = context.pal;
-    final Map<String, PaymentMethod> existing = {
-      for (final PaymentMethod m in PaymentMethods.all) m.name.toLowerCase(): m,
-    };
     return AlertDialog(
       title: const Text('Add new method'),
-      contentPadding: const EdgeInsets.fromLTRB(8, 12, 8, 0),
+      contentPadding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
       content: SizedBox(
-        width: 360,
+        width: 380,
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              for (final String preset in PaymentMethods.presets)
-                Builder(
-                  builder: (_) {
-                    final PaymentMethod? have = existing[preset.toLowerCase()];
-                    final bool added = have != null && have.enabled;
-                    return ListTile(
-                      key: ValueKey('preset-$preset'),
-                      leading: Icon(
-                        PaymentMethodsBar.iconFor(preset),
-                        color: added ? p.textMuted : p.primary,
-                      ),
-                      title: Text(preset),
-                      subtitle: added
-                          ? const Text('Already added')
-                          : (have != null ? const Text('Off: turn on') : null),
-                      trailing: added
-                          ? Icon(Icons.check_rounded, color: p.success)
-                          : Icon(Icons.add_rounded, color: p.primary),
-                      enabled: !added,
-                      onTap: () => Navigator.pop(context, preset),
-                    );
-                  },
-                ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-                child: TextField(
-                  controller: _name,
-                  maxLength: 30,
-                  textCapitalization: TextCapitalization.words,
-                  decoration: const InputDecoration(
-                    labelText: 'Other method',
-                    hintText: 'e.g. Store credit',
-                    prefixIcon: Icon(Icons.edit_outlined),
-                  ),
-                  onSubmitted: (v) => Navigator.pop(context, v),
+              // Summary of everything selected.
+              Text(
+                'Selected (${_selected.length})',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: p.textMuted,
                 ),
               ),
+              const SizedBox(height: 4),
+              Text(
+                _selected.isEmpty ? 'None: select at least one' : _selected.join(', '),
+                key: const ValueKey('selected-summary'),
+                style: TextStyle(
+                  fontSize: 13,
+                  color: _selected.isEmpty ? p.danger : p.textPrimary,
+                ),
+              ),
+              const SizedBox(height: 12),
+              // Two columns: [icon/label] [icon/label] per row.
+              for (int i = 0; i < _choices.length; i += 2)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(child: _cell(_choices[i])),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: i + 1 < _choices.length
+                            ? _cell(_choices[i + 1])
+                            : const SizedBox.shrink(),
+                      ),
+                    ],
+                  ),
+                ),
+              if (!_showOther)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    onPressed: () => setState(() => _showOther = true),
+                    icon: const Icon(Icons.edit_outlined, size: 18),
+                    label: const Text('Other method'),
+                  ),
+                )
+              else
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _other,
+                        autofocus: true,
+                        maxLength: 30,
+                        textCapitalization: TextCapitalization.words,
+                        decoration: InputDecoration(
+                          labelText: 'Other method',
+                          hintText: 'e.g. Store credit',
+                          errorText: _otherError,
+                        ),
+                        onSubmitted: (_) => _addOther(),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: OutlinedButton(
+                        onPressed: _addOther,
+                        child: const Text('Add'),
+                      ),
+                    ),
+                  ],
+                ),
             ],
           ),
         ),
@@ -303,8 +472,10 @@ class _AddPaymentMethodDialogState extends State<AddPaymentMethodDialog> {
           child: const Text('Cancel'),
         ),
         ElevatedButton(
-          onPressed: () => Navigator.pop(context, _name.text),
-          child: const Text('Add'),
+          onPressed: _selected.isEmpty
+              ? null
+              : () => Navigator.pop(context, List<String>.of(_selected)),
+          child: const Text('Save'),
         ),
       ],
     );
@@ -312,7 +483,7 @@ class _AddPaymentMethodDialogState extends State<AddPaymentMethodDialog> {
 
   @override
   void dispose() {
-    _name.dispose();
+    _other.dispose();
     super.dispose();
   }
 }

@@ -85,6 +85,26 @@ void main() {
       expect(PaymentMethods.methods, ['Cash']);
     });
 
+    test('a picker selection is applied in one change', () {
+      PaymentMethods.setEnabled('card', false);
+      final DateTime before = PaymentMethods.updatedAt;
+      PaymentMethods.applySelection(['Cash', 'card', 'Cheque', 'CHEQUE']);
+      // Card back on (same entry), Cheque added once.
+      expect(PaymentMethods.methods, ['Cash', 'Card', 'Cheque']);
+      expect(PaymentMethods.all, hasLength(3));
+      expect(PaymentMethods.updatedAt.isAfter(before), isTrue);
+
+      // Leaving one out turns it off (kept for later).
+      PaymentMethods.applySelection(['Cheque']);
+      expect(PaymentMethods.methods, ['Cheque']);
+      expect(PaymentMethods.all, hasLength(3));
+
+      expect(
+        () => PaymentMethods.applySelection(const []),
+        throwsA(isA<PaymentMethodException>()),
+      );
+    });
+
     test('the list survives encode/decode', () {
       PaymentMethods.add('Mobile Wallet');
       PaymentMethods.setEnabled('card', false);
@@ -252,49 +272,159 @@ void main() {
       expect(add.dx, greaterThan(card.dx));
     });
 
-    testWidgets('Profile: "Add new method" lists choices in a column with '
-        'icons', (tester) async {
+    Future<void> openPicker(WidgetTester tester) async {
+      await tester.tap(find.text('Add new method'));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> tapChoice(WidgetTester tester, String name) async {
+      final Finder cell = find.byKey(ValueKey('choice-$name'));
+      await tester.ensureVisible(cell);
+      await tester.tap(cell);
+      await tester.pump();
+    }
+
+    bool shownSelected(WidgetTester tester, String name) => find
+        .descendant(
+          of: find.byKey(ValueKey('choice-$name')),
+          matching: find.byIcon(Icons.check_circle_rounded),
+        )
+        .evaluate()
+        .isNotEmpty;
+
+    String summary(WidgetTester tester) =>
+        tester.widget<Text>(find.byKey(const ValueKey('selected-summary'))).data!;
+
+    testWidgets('Picker: choices in a 2-column grid, icon above label', (
+      tester,
+    ) async {
       await pump(tester, const PaymentMethodsBar());
-      await tester.tap(find.text('Add new method'));
-      await tester.pumpAndSettle();
+      await openPicker(tester);
 
-      // One row per choice, stacked vertically, each with its icon.
-      final List<double> ys = [
-        for (final String preset in ['Contactless', 'Bank Transfer', 'Mobile Wallet'])
-          tester.getCenter(find.byKey(ValueKey('preset-$preset'))).dy,
-      ];
-      expect(ys[1], greaterThan(ys[0]));
-      expect(ys[2], greaterThan(ys[1]));
-      expect(
-        find.descendant(
-          of: find.byKey(const ValueKey('preset-Contactless')),
-          matching: find.byIcon(Icons.contactless_outlined),
-        ),
-        findsOneWidget,
-      );
-      // Methods the store already has are marked, not offered twice.
-      expect(
-        find.descendant(
-          of: find.byKey(const ValueKey('preset-Cash')),
-          matching: find.text('Already added'),
-        ),
-        findsOneWidget,
-      );
+      Offset at(String name) =>
+          tester.getCenter(find.byKey(ValueKey('choice-$name')));
+      // Row 1: Cash | Card, row 2: Contactless | Bank Transfer.
+      expect(at('Card').dy, at('Cash').dy);
+      expect(at('Card').dx, greaterThan(at('Cash').dx));
+      expect(at('Contactless').dx, at('Cash').dx);
+      expect(at('Contactless').dy, greaterThan(at('Cash').dy));
+      expect(at('Bank Transfer').dx, at('Card').dx);
+      expect(at('Bank Transfer').dy, at('Contactless').dy);
 
-      await tester.tap(find.byKey(const ValueKey('preset-Contactless')));
+      // In each cell the icon sits above the label.
+      final Finder cell = find.byKey(const ValueKey('choice-Contactless'));
+      final double iconY = tester
+          .getCenter(
+            find.descendant(
+              of: cell,
+              matching: find.byIcon(Icons.contactless_outlined),
+            ),
+          )
+          .dy;
+      final double labelY = tester
+          .getCenter(find.descendant(of: cell, matching: find.text('Contactless')))
+          .dy;
+      expect(iconY, lessThan(labelY));
+
+      // The custom option is tucked away until asked for.
+      expect(find.byType(TextField), findsNothing);
+      expect(find.text('Other method'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Picker: select several, see them, apply only on Save', (
+      tester,
+    ) async {
+      await pump(tester, const PaymentMethodsBar());
+      await openPicker(tester);
+
+      // The store's methods that are on start selected.
+      expect(summary(tester), 'Cash, Card');
+      expect(shownSelected(tester, 'Cash'), isTrue);
+      expect(shownSelected(tester, 'Contactless'), isFalse);
+
+      await tapChoice(tester, 'Contactless');
+      await tapChoice(tester, 'Mobile Wallet');
+      expect(find.text('Add new method'), findsWidgets, reason: 'still open');
+      expect(summary(tester), 'Cash, Card, Contactless, Mobile Wallet');
+      expect(find.text('Selected (4)'), findsOneWidget);
+      expect(shownSelected(tester, 'Contactless'), isTrue);
+      expect(shownSelected(tester, 'Mobile Wallet'), isTrue);
+      // Nothing is applied before Save.
+      expect(PaymentMethods.methods, ['Cash', 'Card']);
+
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Save'));
       await tester.pumpAndSettle();
-      expect(PaymentMethods.methods, ['Cash', 'Card', 'Contactless']);
-      // The row updates straight away.
+      expect(
+        PaymentMethods.methods,
+        ['Cash', 'Card', 'Contactless', 'Mobile Wallet'],
+      );
+      // The chip row shows them straight away.
       expect(find.byKey(const ValueKey('method-contactless')), findsOneWidget);
+      expect(find.byKey(const ValueKey('method-mobile-wallet')), findsOneWidget);
+    });
 
-      // Any other name.
-      await tester.tap(find.text('Add new method'));
+    testWidgets('Picker: Cancel changes nothing', (tester) async {
+      await pump(tester, const PaymentMethodsBar());
+      await openPicker(tester);
+      await tapChoice(tester, 'Cheque');
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(PaymentMethods.methods, ['Cash', 'Card']);
+      expect(PaymentMethods.updatedAt, PaymentMethods.unsetStamp);
+    });
+
+    testWidgets('Picker: a turned-off method is turned back on, not added '
+        'twice', (tester) async {
+      PaymentMethods.setEnabled('card', false);
+      await pump(tester, const PaymentMethodsBar());
+      await openPicker(tester);
+      expect(shownSelected(tester, 'Card'), isFalse);
+
+      await tapChoice(tester, 'Card');
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('choice-Card')),
+          matching: find.text('Turns back on'),
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Save'));
+      await tester.pumpAndSettle();
+      expect(PaymentMethods.methods, ['Cash', 'Card']);
+      expect(PaymentMethods.all, hasLength(2));
+    });
+
+    testWidgets('Picker: at least one method must stay selected', (
+      tester,
+    ) async {
+      await pump(tester, const PaymentMethodsBar());
+      await openPicker(tester);
+      await tapChoice(tester, 'Cash');
+      await tapChoice(tester, 'Card');
+      expect(summary(tester), 'None: select at least one');
+      final ElevatedButton save = tester.widget<ElevatedButton>(
+        find.widgetWithText(ElevatedButton, 'Save'),
+      );
+      expect(save.onPressed, isNull);
+    });
+
+    testWidgets('Picker: another method by name joins the grid, selected', (
+      tester,
+    ) async {
+      await pump(tester, const PaymentMethodsBar());
+      await openPicker(tester);
+      await tester.tap(find.text('Other method'));
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), 'Store credit');
-      await tester.tap(find.widgetWithText(ElevatedButton, 'Add'));
+      await tester.tap(find.widgetWithText(OutlinedButton, 'Add'));
+      await tester.pump();
+      expect(shownSelected(tester, 'Store credit'), isTrue);
+      expect(summary(tester), contains('Store credit'));
+
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Save'));
       await tester.pumpAndSettle();
-      expect(PaymentMethods.methods, contains('Store credit'));
-      expect(tester.takeException(), isNull);
+      expect(PaymentMethods.methods, ['Cash', 'Card', 'Store credit']);
     });
 
     testWidgets('Profile: tap a method to turn it off; the last one stays on', (
@@ -306,8 +436,11 @@ void main() {
       await tester.tap(find.text('Turn off at checkout'));
       await tester.pumpAndSettle();
       expect(PaymentMethods.methods, ['Cash']);
-      expect(find.byKey(const ValueKey('method-card')), findsOneWidget,
-          reason: 'turned off, still listed');
+      expect(
+        find.byKey(const ValueKey('method-card')),
+        findsOneWidget,
+        reason: 'turned off, still listed',
+      );
 
       await tester.tap(find.byKey(const ValueKey('method-cash')));
       await tester.pumpAndSettle();
@@ -318,15 +451,6 @@ void main() {
         findsOneWidget,
       );
       expect(PaymentMethods.methods, ['Cash']);
-
-      // A turned-off method can be added again: it is turned back on.
-      await tester.tap(find.text('Add new method'));
-      await tester.pumpAndSettle();
-      expect(find.text('Off: turn on'), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('preset-Card')));
-      await tester.pumpAndSettle();
-      expect(PaymentMethods.methods, ['Cash', 'Card']);
-      expect(PaymentMethods.all, hasLength(2), reason: 'no duplicate');
     });
 
     testWidgets('Checkout offers only the methods that are on, live', (
