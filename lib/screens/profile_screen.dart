@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:shopkeeper/payments/payment_methods_card.dart';
+import 'package:shopkeeper/payments/payment_methods_bar.dart';
 import 'package:shopkeeper/printing/printer_settings.dart';
 import 'package:shopkeeper/services/app_data.dart';
 import 'package:shopkeeper/services/app_flow.dart';
@@ -620,6 +620,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
               _settingTile('Shop prefix', CustomTexts.storeNamePrefix),
             ],
           ),
+          const SizedBox(height: 14),
+          const PaymentMethodsBar(),
         ],
       ),
     );
@@ -816,8 +818,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
               _sectionTitle('Store settings'),
               const SizedBox(height: 10),
               _buildStoreSettings(),
-              const SizedBox(height: 10),
-              const PaymentMethodsCard(),
               const SizedBox(height: 10),
               _buildPrinterTile(),
               const SizedBox(height: 10),
