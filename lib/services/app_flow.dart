@@ -405,6 +405,14 @@ class AppFlow {
     return AppRoutes.home;
   }
 
+  /// After the owner changed this device's store database settings while
+  /// signed in: keep them with the account (e.g. Android's own settings
+  /// overriding the web fallback).
+  Future<void> rememberThisDeviceStoreDatabase() async {
+    final User? user = currentUser;
+    if (user != null) await _rememberStoreDatabase(user);
+  }
+
   /// Saves this platform's store database settings with the account, so the
   /// shop's other devices connect on their own.
   Future<void> _rememberStoreDatabase(User user) async {

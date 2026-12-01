@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:shopkeeper/models/firebase_user_config.dart';
 import 'package:shopkeeper/services/app_flow.dart';
 import 'package:shopkeeper/services/firebase_service.dart';
+import 'package:shopkeeper/services/shopkeeper_accounts.dart';
 import 'package:shopkeeper/services/shopkeeper_firebase_config.dart';
 import 'package:shopkeeper/theme/app_theme.dart';
 import 'package:shopkeeper/theme/app_widgets.dart';
@@ -120,6 +121,10 @@ class _FirebaseSettingsScreenState extends State<FirebaseSettingsScreen> {
                 'You can now sign in with Google.'
           : null;
     });
+    if (error == null) {
+      await AppFlow.instance.rememberThisDeviceStoreDatabase();
+      if (!mounted) return;
+    }
     // Opened from a setup or sign-in step: carry on there.
     if (error == null && Navigator.of(context).canPop()) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -331,6 +336,21 @@ class _FirebaseSettingsScreenState extends State<FirebaseSettingsScreen> {
                       const SizedBox(height: 4),
                       Text(
                         status.message!,
+                        style: TextStyle(fontSize: 12, color: p.textMuted),
+                      ),
+                    ],
+                    if (ready &&
+                        !kIsWeb &&
+                        (AppFlow.instance.account?.usesWebFallback(
+                              ShopkeeperAccounts.platformKey,
+                            ) ??
+                            false)) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        'Using your store\'s Web app settings. Save this '
+                        'device\'s own app settings below to use those '
+                        'instead.',
+                        key: const Key('web-fallback-note'),
                         style: TextStyle(fontSize: 12, color: p.textMuted),
                       ),
                     ],

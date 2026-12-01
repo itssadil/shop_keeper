@@ -46,14 +46,30 @@ class ShopkeeperAccount {
       storeDatabaseFor(ShopkeeperAccounts.platformKey);
 
   /// The store database settings for [platform] ("web", "android",
-  /// "windows", …). Desktop apps use the store project's Web app, so a
-  /// desktop without its own entry uses the web one.
+  /// "windows", …). A platform's own saved settings win; otherwise Android
+  /// and the desktop apps use the store project's Web app settings, so a
+  /// new device connects on its own after sign-in.
   FirebaseUserConfig? storeDatabaseFor(String platform) {
     final FirebaseUserConfig? own = storeDatabases[platform];
     if (own != null) return own;
-    const Set<String> desktop = {'windows', 'macos', 'linux'};
-    return desktop.contains(platform) ? storeDatabases['web'] : null;
+    return webFallbackPlatforms.contains(platform)
+        ? storeDatabases['web']
+        : null;
   }
+
+  /// Platforms that can use the web store database settings.
+  static const Set<String> webFallbackPlatforms = {
+    'android',
+    'windows',
+    'macos',
+    'linux',
+  };
+
+  /// True when [platform] has no settings of its own and uses the web ones.
+  bool usesWebFallback(String platform) =>
+      storeDatabases[platform] == null &&
+      webFallbackPlatforms.contains(platform) &&
+      storeDatabases['web'] != null;
 
   factory ShopkeeperAccount.fromData(String uid, Map<String, dynamic> data) {
     final dynamic rawProfile = data['storeProfile'];

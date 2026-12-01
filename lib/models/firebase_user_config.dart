@@ -89,7 +89,11 @@ class FirebaseUserConfig {
                 : (os == TargetPlatform.iOS || os == TargetPlatform.macOS)
                 ? 'ios'
                 : 'web');
-      if (appPlatform != expected) {
+      // Android can also run on the project's Web app settings (the
+      // fallback when only web settings were saved for the store).
+      final bool androidOnWeb =
+          !web && os == TargetPlatform.android && appPlatform == 'web';
+      if (appPlatform != expected && !androidOnWeb) {
         errors.add('This App ID is for a "$appPlatform" app, but this device '
             'needs the "$expected" app from your Firebase project.');
       }

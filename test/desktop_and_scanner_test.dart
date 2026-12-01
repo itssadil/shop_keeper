@@ -213,7 +213,8 @@ void main() {
         storeDatabases: {'web': web},
       );
       expect(onlyWeb.storeDatabaseFor('windows'), web);
-      expect(onlyWeb.storeDatabaseFor('android'), isNull);
+      expect(onlyWeb.storeDatabaseFor('android'), web);
+      expect(onlyWeb.storeDatabaseFor('ios'), isNull);
       const ShopkeeperAccount both = ShopkeeperAccount(
         uid: 'u',
         profile: StoreProfile(),
