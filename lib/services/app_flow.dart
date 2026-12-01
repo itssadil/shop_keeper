@@ -12,6 +12,7 @@ import 'package:shopkeeper/services/error_reporter.dart';
 import 'package:shopkeeper/services/firebase_service.dart';
 import 'package:shopkeeper/services/local_store.dart';
 import 'package:shopkeeper/services/store_profile.dart';
+import 'package:shopkeeper/tills/till_service.dart';
 
 /// Named routes used across the app.
 class AppRoutes {
@@ -284,11 +285,17 @@ class AppFlow {
 
   Future<String> _completeSetup(StoreProfile draft) async {
     if (!StoreProfileState.current.setupComplete) {
-      // New account: this store becomes the account's store.
+      // New account: this store becomes the account's store, with its
+      // first till (a store always has at least one).
       await AppData.instance.saveStoreProfile(
-        draft.copyWith(setupComplete: true),
+        draft.copyWith(
+          setupComplete: true,
+          tills: draft.tills.isEmpty ? [TillService.firstTill()] : null,
+        ),
       );
     }
+    // This device uses the first till when it needs no PIN.
+    await TillService.instance.ensureReady();
     await LocalStore.instance.setSessionMode(SessionMode.none);
     await LocalStore.instance.setOnboardingStep(OnboardingStep.storeDetails);
     return routeAfterAccountLoaded();

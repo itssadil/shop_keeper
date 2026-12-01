@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:shopkeeper/tills/till.dart';
 
 /// The shop's own details, shown in headers, receipts and the profile page.
 ///
@@ -19,6 +20,7 @@ class StoreProfile {
     this.currencyCode = 'GBP',
     this.setupComplete = false,
     this.updatedAt,
+    this.tills = const [],
   });
 
   final String name;
@@ -37,6 +39,10 @@ class StoreProfile {
   /// True once the owner has saved the store setup form.
   final bool setupComplete;
   final DateTime? updatedAt;
+
+  /// The store's tills (at least one once the store is set up). Kept in
+  /// the profile so every device of the shop sees the same tills.
+  final List<Till> tills;
 
   /// Tax as a fraction, e.g. 0.075.
   double get taxRate => taxPercent / 100.0;
@@ -68,6 +74,7 @@ class StoreProfile {
     String? currencyCode,
     bool? setupComplete,
     DateTime? updatedAt,
+    List<Till>? tills,
   }) {
     return StoreProfile(
       name: name ?? this.name,
@@ -83,6 +90,7 @@ class StoreProfile {
       currencyCode: currencyCode ?? this.currencyCode,
       setupComplete: setupComplete ?? this.setupComplete,
       updatedAt: updatedAt ?? this.updatedAt,
+      tills: tills ?? this.tills,
     );
   }
 
@@ -99,6 +107,7 @@ class StoreProfile {
     'currencyCode': currencyCode,
     'setupComplete': setupComplete,
     'updatedAt': updatedAt?.toIso8601String(),
+    'tills': [for (final Till t in tills) t.toJson()],
   };
 
   factory StoreProfile.fromJson(Map<String, dynamic> json) {
@@ -137,6 +146,10 @@ class StoreProfile {
       updatedAt: rawUpdated is DateTime
           ? rawUpdated
           : DateTime.tryParse(rawUpdated?.toString() ?? ''),
+      tills: [
+        for (final dynamic t in (json['tills'] as List?) ?? const [])
+          ?Till.fromJson(t),
+      ],
     );
   }
 }

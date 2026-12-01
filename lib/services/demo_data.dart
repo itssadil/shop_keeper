@@ -1,4 +1,5 @@
 import 'package:shopkeeper/services/store_profile.dart';
+import 'package:shopkeeper/tills/till.dart';
 import 'package:shopkeeper/utils/product_pricing_helper.dart';
 
 /// The demo store: always built from the same original ("OG") data, so
@@ -24,6 +25,7 @@ class DemoStore {
     defaultDiscountPercent: 0,
     currencyCode: 'GBP',
     setupComplete: true,
+    tills: [Till(id: 'demo-till', name: 'Demo till')],
   );
 
   final StoreProfile profile;

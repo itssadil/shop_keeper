@@ -31,6 +31,7 @@ dependencies:
   path: ^1.9.1
   firebase_app_check: ^0.5.2
   firebase_crashlytics: ^6.1.0
+  crypto: ^3.0.6
 dev_dependencies:
   flutter_test:
     sdk: flutter

@@ -229,10 +229,18 @@ class ReceiptData {
 
     final List rawItems =
         (sale['originalItems'] ?? sale['items']) as List? ?? const [];
+    // Cart discounts are rows among the items; older sales may only list
+    // them in discountsList.
+    final List discountRows = rawItems.any(ProductPricingHelper.isDiscountRow)
+        ? const []
+        : [
+            for (final d in (sale['discountsList'] as List?) ?? const [])
+              if (d is Map) {...d, 'type': 'discount'},
+          ];
 
     final List<ReceiptItem> items = [];
     final List<ReceiptRow> appliedDiscounts = [];
-    for (final raw in rawItems) {
+    for (final raw in [...rawItems, ...discountRows]) {
       if (raw is! Map) continue;
       if (ProductPricingHelper.isDiscountRow(raw)) {
         final String name = raw['name']?.toString() ?? 'Discount';

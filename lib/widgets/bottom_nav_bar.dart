@@ -8,6 +8,8 @@ import 'package:shopkeeper/screens/products_screen.dart';
 import 'package:shopkeeper/screens/profile_screen.dart';
 import 'package:shopkeeper/services/store_profile.dart';
 import 'package:shopkeeper/theme/app_theme.dart';
+import 'package:shopkeeper/tills/till_dialogs.dart';
+import 'package:shopkeeper/tills/till_service.dart';
 
 class BottomNavBar extends StatefulWidget {
   const BottomNavBar({super.key});
@@ -30,6 +32,15 @@ class _BottomNavBarState extends State<BottomNavBar> {
     super.initState();
     // Another till changed products, sales or the cash book: refresh.
     AppData.instance.remoteChanges.addListener(_onRemoteChange);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _checkTill());
+  }
+
+  /// Every device works as one of the store's tills: make sure the store
+  /// has one, and ask this device to pick its till when it hasn't yet.
+  Future<void> _checkTill() async {
+    await TillService.instance.ensureReady();
+    if (!mounted || !TillService.instance.needsChoice) return;
+    await showTillPicker(context, required: true);
   }
 
   @override

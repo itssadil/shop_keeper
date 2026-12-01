@@ -17,6 +17,7 @@ import 'package:shopkeeper/services/store_profile.dart';
 import 'package:shopkeeper/storage/shop_store.dart';
 import 'package:shopkeeper/storage/sqlite_shop_store.dart';
 import 'package:shopkeeper/theme/app_theme.dart';
+import 'package:shopkeeper/tills/till_service.dart';
 import 'package:shopkeeper/utils/lists.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -214,6 +215,9 @@ void main() {
       expect(StoreProfileState.current.name, 'Real Shop');
       expect(StoreProfileState.current.taxPercent, 5);
       expect(StoreProfileState.current.setupComplete, isTrue);
+      // A new store starts with one till, used by this device.
+      expect(StoreProfileState.current.tills, hasLength(1));
+      expect(TillService.instance.activeTill?.name, 'Till 1');
       expect(flow.canOpenHome, isTrue);
       expect(LocalStore.instance.sessionMode, SessionMode.none);
       expect(LocalStore.instance.onboardingStep, OnboardingStep.storeDetails);

@@ -290,6 +290,31 @@ class CloudSync {
   }
 
   void _listen(FirebaseFirestore db, String uid) {
+    // The store profile (details and tills): a newer one from another
+    // device replaces this device's copy straight away.
+    _subs.add(
+      db.collection('users').doc(uid).snapshots().listen(
+        (doc) {
+          if (_uid != uid || doc.metadata.hasPendingWrites) return;
+          final dynamic raw = doc.data()?['storeProfile'];
+          if (raw is! Map) return;
+          final StoreProfile remote = StoreProfile.fromJson(
+            Map<String, dynamic>.from(raw),
+          );
+          final StoreProfile local = StoreProfileState.current;
+          final bool newer = (remote.updatedAt ?? DateTime(2000)).isAfter(
+            local.updatedAt ?? DateTime(2000),
+          );
+          if (!remote.setupComplete || !newer) return;
+          AppData.instance.applyRemoteProfile(remote).then((_) {
+            AppData.instance.notifyRemoteChange();
+          });
+        },
+        onError: (Object e) {
+          lastError.value = 'Live sync stopped: ${_describe(e)}';
+        },
+      ),
+    );
     for (final String name in _collections) {
       final Query<Map<String, dynamic>> query = _state.marks[name] == null
           ? _col(db, uid, name)

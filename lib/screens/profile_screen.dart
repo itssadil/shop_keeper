@@ -3,12 +3,12 @@ import 'package:shopkeeper/printing/printer_settings.dart';
 import 'package:shopkeeper/services/app_data.dart';
 import 'package:shopkeeper/services/app_flow.dart';
 import 'package:shopkeeper/services/error_reporter.dart';
-import 'package:shopkeeper/services/local_store.dart';
 import 'package:shopkeeper/services/store_profile.dart';
 import 'package:shopkeeper/utils/amounts.dart';
 import 'package:shopkeeper/widgets/account_sync_card.dart';
 import 'package:shopkeeper/utils/currencies.dart';
 import 'package:shopkeeper/theme/app_theme.dart';
+import 'package:shopkeeper/tills/tills_card.dart';
 import 'package:shopkeeper/utils/custom_texts.dart';
 import 'package:shopkeeper/utils/lists.dart';
 import 'package:shopkeeper/widgets/todays_sales_value_text.dart';
@@ -518,41 +518,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
-  Future<void> _editTillName() async {
-    final TextEditingController ctrl = TextEditingController(
-      text: LocalStore.instance.deviceName,
-    );
-    final String? name = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Till name'),
-        content: TextField(
-          controller: ctrl,
-          autofocus: true,
-          maxLength: 30,
-          decoration: const InputDecoration(
-            hintText: 'e.g. Till 1, Front counter',
-            helperText: 'Shown on cash book reports for this device.',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(ctx, ctrl.text),
-            child: const Text('Save'),
-          ),
-        ],
-      ),
-    );
-    ctrl.dispose();
-    if (name == null) return;
-    await LocalStore.instance.setDeviceName(name);
-    if (mounted) setState(() {});
-  }
-
   Future<void> _showErrorLog() async {
     await showDialog<void>(
       context: context,
@@ -623,20 +588,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
         ),
         trailing: const Icon(Icons.chevron_right_rounded),
         onTap: _showErrorLog,
-      ),
-    );
-  }
-
-  Widget _buildTillTile() {
-    final String name = LocalStore.instance.deviceName;
-    return _surfaceCard(
-      padding: EdgeInsets.zero,
-      child: ListTile(
-        leading: Icon(Icons.point_of_sale_rounded, color: _primary),
-        title: const Text('Till name'),
-        subtitle: Text(name.isEmpty ? 'Not set (tap to name this device)' : name),
-        trailing: const Icon(Icons.edit_outlined),
-        onTap: _editTillName,
       ),
     );
   }
@@ -913,7 +864,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               const SizedBox(height: 10),
               _buildPrinterTile(),
               const SizedBox(height: 10),
-              _buildTillTile(),
+              const TillsCard(),
               const SizedBox(height: 10),
               _buildErrorLogTile(),
             ],

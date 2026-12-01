@@ -168,6 +168,15 @@ class LocalStore {
   Future<void> setDeviceName(String name) =>
       _p.setString(_deviceNameKey, name.trim());
 
+  static String _activeTillKey(String ns) => 'device.$ns.activeTill';
+
+  /// The till this device works as, per store (set in Profile → Tills).
+  String activeTillId(String ns) => _prefs?.getString(_activeTillKey(ns)) ?? '';
+
+  Future<void> setActiveTillId(String ns, String id) => id.isEmpty
+      ? _p.remove(_activeTillKey(ns))
+      : _p.setString(_activeTillKey(ns), id);
+
   static const String _sessionModeKey = 'session.mode';
 
   /// How the app was last used when nobody is signed in. Older versions

@@ -15,6 +15,7 @@ import 'package:shopkeeper/services/app_data.dart';
 import 'package:shopkeeper/widgets/cart_search_bar.dart';
 import 'package:shopkeeper/widgets/cart_summary_card.dart';
 import 'package:shopkeeper/widgets/empty_cart_placeholder.dart';
+import 'package:shopkeeper/tills/till_service.dart';
 import 'package:shopkeeper/widgets/inline_barcode_scanner_box.dart';
 import 'package:shopkeeper/widgets/print_receipt_widget.dart';
 import 'package:shopkeeper/widgets/show_products.dart';
@@ -237,7 +238,9 @@ class _HomeScreenState extends State<HomeScreen> {
       'taxRate': Amounts.defaultTax,
       // The till that took the money (for its cash drawer and receipt ids).
       'deviceId': LocalStore.instance.deviceId,
-      'deviceName': LocalStore.instance.deviceName,
+      'deviceName': TillService.instance.activeTillName,
+      'tillId': TillService.instance.activeTill?.id ?? '',
+      'tillName': TillService.instance.activeTillName,
       'grandTotal': _grandTotal,
       'amountTendered': amountTendered,
       'paymentMethod': paymentMethod,
