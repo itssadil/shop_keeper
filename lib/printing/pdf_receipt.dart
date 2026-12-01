@@ -46,14 +46,24 @@ Future<Uint8List> buildPdfReceipt(
     style: style(size: size, bold: bold, color: color),
   );
 
+  PdfColor tone(ReceiptTone t) => switch (t) {
+    ReceiptTone.normal => PdfColors.black,
+    ReceiptTone.muted => PdfColors.grey700,
+    ReceiptTone.discount => PdfColors.green800,
+    ReceiptTone.free => PdfColors.blue900,
+    ReceiptTone.refund => PdfColors.red700,
+  };
+
   pw.Widget row(ReceiptRow r, {double? size}) => pw.Row(
     crossAxisAlignment: pw.CrossAxisAlignment.start,
     children: [
       pw.Expanded(
-        child: text(r.label, size: size, bold: r.bold),
+        child: text(r.label, size: size, bold: r.bold, color: tone(r.tone)),
       ),
-      pw.SizedBox(width: 4),
-      text(r.value, size: size, bold: r.bold),
+      if (r.value.isNotEmpty) ...[
+        pw.SizedBox(width: 4),
+        text(r.value, size: size, bold: r.bold, color: tone(r.tone)),
+      ],
     ],
   );
 
@@ -147,8 +157,21 @@ Future<Uint8List> buildPdfReceipt(
           for (final ReceiptRow p in r.payment) row(p),
           for (final ReceiptSection s in r.sections) ...[
             rule(),
-            text(s.title, bold: true),
-            for (final String l in s.lines) text(l, size: base - 1),
+            pw.Row(
+              children: [
+                pw.Expanded(
+                  child: text(
+                    s.title,
+                    size: base - 0.5,
+                    bold: true,
+                    color: tone(s.tone),
+                  ),
+                ),
+                if (s.subtitle.isNotEmpty)
+                  text(s.subtitle, size: base - 1.5, color: PdfColors.grey700),
+              ],
+            ),
+            for (final ReceiptRow l in s.rows) row(l, size: base - 1),
           ],
           rule(),
           for (final String f in r.footerLines)

@@ -239,10 +239,14 @@ Uint8List buildEscPosReceipt(ReceiptData r, PaperWidth paper) {
   for (final ReceiptSection s in r.sections) {
     p.text(t.rule());
     p.bold(true);
-    p.text(s.title);
+    (s.subtitle.isEmpty ? t.wrap(s.title) : t.row(s.title, s.subtitle))
+        .forEach(p.text);
     p.bold(false);
-    for (final String line in s.lines) {
-      t.wrap(line).forEach(p.text);
+    for (final ReceiptRow row in s.rows) {
+      if (row.bold) p.bold(true);
+      (row.value.isEmpty ? t.wrap(row.label) : t.row(row.label, row.value))
+          .forEach(p.text);
+      if (row.bold) p.bold(false);
     }
   }
 

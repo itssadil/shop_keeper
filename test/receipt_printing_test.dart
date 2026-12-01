@@ -1,10 +1,12 @@
 import 'dart:typed_data';
 
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shopkeeper/printing/escpos_receipt.dart';
 import 'package:shopkeeper/printing/pdf_receipt.dart';
 import 'package:shopkeeper/printing/receipt_data.dart';
 import 'package:shopkeeper/services/store_profile.dart';
+import 'package:shopkeeper/widgets/receipt_view.dart';
 
 Map<String, dynamic> _sale() => {
   'receiptNumber': 'TCS301126-0001',
@@ -118,5 +120,123 @@ void main() {
     final Uint8List pdf = await buildPdfReceipt(data);
     expect(String.fromCharCodes(pdf.sublist(0, 5)), '%PDF-');
     expect(pdf.length, greaterThan(1000));
+  });
+
+  group('Screen, PDF and printer show the same receipt', () {
+    final ReceiptData full = ReceiptData.fromSale(
+      {
+        ..._sale(),
+        'deviceName': 'Till 2',
+        'refundHistory': [
+          {
+            'date': DateTime(2026, 12, 1, 9),
+            'items': [
+              {'name': 'Mug', 'price': 4.0, 'quantity': 1},
+            ],
+            'refundAmount': 4.8,
+          },
+        ],
+        'replacementHistory': [
+          {
+            'date': DateTime(2026, 12, 1, 10),
+            'receiptNumber': 'R-2',
+            'oldItems': [
+              {'name': 'Cap S', 'price': 10.0, 'quantity': 1},
+            ],
+            'newItems': [
+              {'name': 'Cap L', 'price': 12.0, 'quantity': 1},
+            ],
+            'oldAmount': 10.0,
+            'newAmount': 12.0,
+          },
+        ],
+      },
+      profile: _store,
+      currencySymbol: '£',
+    );
+
+    test('the receipt carries every detail of the sale', () {
+      final String all = full.plainLines.join('\n');
+      for (final String expected in [
+        'Till Till 2',
+        '@ 120.00 - 15% (102.00 ea)',
+        'Disc (-15%) -36.00',
+        'Discount 20 Applied',
+        'VAT (7.5%) 13.80',
+        'PARTIAL REFUND #1 01/12/2026 09:00',
+        'Mug (x1) £4.00',
+        'Refunded £4.80',
+        'REPLACEMENT #1 - R-2',
+        'Returned: Cap S (x1) £10.00',
+        'New: Cap L (x1) £12.00',
+        'Balance due £2.00',
+      ]) {
+        expect(all, contains(expected));
+      }
+    });
+
+    test('the thermal printout contains every line', () {
+      // Long names wrap and columns are padded on paper, so compare the
+      // printed words in order.
+      List<String> words(String s) => s
+          .split(RegExp(r'\s+'))
+          .where((w) => w.isNotEmpty)
+          .toList();
+      final List<String> printed = words(
+        String.fromCharCodes(buildEscPosReceipt(full, PaperWidth.mm58))
+            .replaceAll(RegExp(r'[\x00-\x09\x0B-\x1F]'), ' '),
+      );
+      // Lines come out in the same order; within a line, an item's quantity
+      // and total print before the wrapped rest of its name.
+      int lineStart = 0;
+      for (final String line in full.plainLines) {
+        if (line == full.barcode) continue; // printed as a barcode
+        int furthest = lineStart;
+        for (final String w in words(line)) {
+          final String expected = String.fromCharCodes(EscPosBuilder.encode(w));
+          final int found = printed.indexWhere(
+            (p) => p.contains(expected),
+            lineStart,
+          );
+          expect(found, greaterThanOrEqualTo(0), reason: '"$w" of "$line"');
+          if (found > furthest) furthest = found;
+        }
+        lineStart = furthest;
+      }
+    });
+
+    testWidgets('the on-screen receipt shows every line', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(child: ReceiptView(data: full)),
+          ),
+        ),
+      );
+      final String shown = tester
+          .widgetList<Text>(find.byType(Text))
+          .map((t) => t.data ?? '')
+          .join('\n');
+      for (final ReceiptRow r in [
+        ...full.meta,
+        ...full.totals,
+        full.grandTotal,
+        ...full.payment,
+        for (final ReceiptItem i in full.items) ...i.notes,
+        for (final ReceiptSection s in full.sections) ...s.rows,
+      ]) {
+        expect(shown, contains(r.label.trim()));
+        expect(shown, contains(r.value));
+      }
+      for (final ReceiptSection s in full.sections) {
+        expect(shown, contains(s.title));
+        expect(shown, contains(s.subtitle));
+      }
+    });
+
+    test('the PDF is built from the same receipt', () async {
+      final Uint8List pdf = await buildPdfReceipt(full);
+      expect(String.fromCharCodes(pdf.sublist(0, 5)), '%PDF-');
+    });
   });
 }

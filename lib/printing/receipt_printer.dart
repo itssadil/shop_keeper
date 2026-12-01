@@ -36,17 +36,29 @@ class ReceiptPrinter {
     double? amountTendered,
     String fallbackPaymentMethod = 'Cash',
   }) async {
-    final PrinterSettings s = settings ?? PrinterSettingsStore.current;
-    final ReceiptData data = ReceiptData.fromSale(
-      sale,
-      amountTendered: amountTendered,
-      fallbackPaymentMethod: fallbackPaymentMethod,
+    return printReceipt(
+      ReceiptData.fromSale(
+        sale,
+        amountTendered: amountTendered,
+        fallbackPaymentMethod: fallbackPaymentMethod,
+      ),
+      jobName: sale['receiptNumber']?.toString() ?? 'receipt',
+      settings: settings,
     );
-    final String name = sale['receiptNumber']?.toString() ?? 'receipt';
+  }
+
+  /// Prints an already built receipt (the one shown on screen), with the
+  /// number of copies from Printer settings. Never throws.
+  Future<PrintResult> printReceipt(
+    ReceiptData data, {
+    String jobName = 'receipt',
+    PrinterSettings? settings,
+  }) async {
+    final PrinterSettings s = settings ?? PrinterSettingsStore.current;
     try {
       switch (s.mode) {
         case PrinterMode.system:
-          return await _printSystem(data, s, name);
+          return await _printSystem(data, s, jobName);
         case PrinterMode.bluetooth:
           return await _printBluetooth(buildEscPosReceipt(data, s.paper), s);
         case PrinterMode.network:
@@ -128,17 +140,12 @@ class ReceiptPrinter {
         : const PrintResult.failed('Printing was cancelled.');
   }
 
-  /// Lets the user save or share the receipt as a PDF file.
-  Future<void> shareSalePdf(Map sale) async {
+  /// Lets the user save or share [data] (the receipt shown on screen) as a
+  /// PDF file.
+  Future<void> sharePdf(ReceiptData data, {String fileName = 'receipt'}) async {
     final PrinterSettings s = PrinterSettingsStore.current;
-    final Uint8List pdf = await buildPdfReceipt(
-      ReceiptData.fromSale(sale),
-      paper: s.paper,
-    );
-    await Printing.sharePdf(
-      bytes: pdf,
-      filename: 'receipt-${sale['receiptNumber'] ?? 'sale'}.pdf',
-    );
+    final Uint8List pdf = await buildPdfReceipt(data, paper: s.paper);
+    await Printing.sharePdf(bytes: pdf, filename: '$fileName.pdf');
   }
 
   Future<PrintResult> _printBluetooth(

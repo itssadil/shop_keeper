@@ -11,7 +11,7 @@ import 'package:shopkeeper/theme/app_theme.dart';
 import 'package:shopkeeper/theme/app_widgets.dart';
 import 'package:shopkeeper/utils/currencies.dart';
 import 'package:shopkeeper/utils/lists.dart';
-import 'package:shopkeeper/widgets/receipt_data_view.dart';
+import 'package:shopkeeper/widgets/receipt_view.dart';
 
 /// Cash book: open/close shifts, cash in/out, expenses, end-of-day report.
 class CashbookScreen extends StatefulWidget {
@@ -243,7 +243,7 @@ class _CashbookScreenState extends State<CashbookScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         contentPadding: const EdgeInsets.all(10),
-        content: SingleChildScrollView(child: ReceiptDataView(data: data)),
+        content: SingleChildScrollView(child: ReceiptView(data: data)),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),

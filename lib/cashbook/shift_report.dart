@@ -23,14 +23,14 @@ ReceiptData buildShiftReport(
   ];
 
   final List<ReceiptSection> sections = [
-    ReceiptSection('SALES', [
+    ReceiptSection.lines('SALES', [
       'Sales: ${s.saleCount}   Refunds: ${s.refundCount}   Voids: ${s.voidCount}',
       'Gross takings: ${money(s.totalSales)}',
       'Refunded / voided: ${money(-s.totalRefunds)}',
       'Discounts given: ${money(s.discounts)}',
       'Tax collected: ${money(s.tax)}',
     ]),
-    ReceiptSection('CASH DRAWER', [
+    ReceiptSection.lines('CASH DRAWER', [
       'Opening float: ${money(s.openingFloat)}',
       'Cash takings (net): ${money(s.netFor('Cash'))}',
       'Cash in: ${money(s.cashIn)}',
@@ -38,7 +38,7 @@ ReceiptData buildShiftReport(
       'Expenses: ${money(-s.expenses)}',
     ]),
     if (s.expensesByCategory.isNotEmpty)
-      ReceiptSection('EXPENSES', [
+      ReceiptSection.lines('EXPENSES', [
         for (final e in s.expensesByCategory.entries)
           '${e.key}: ${money(e.value)}',
       ]),
@@ -47,7 +47,7 @@ ReceiptData buildShiftReport(
           e.type != CashEntryType.shiftOpen &&
           e.type != CashEntryType.shiftClose,
     ))
-      ReceiptSection('CASH BOOK', [
+      ReceiptSection.lines('CASH BOOK', [
         for (final CashEntry e in s.entries)
           if (e.type != CashEntryType.shiftOpen &&
               e.type != CashEntryType.shiftClose)

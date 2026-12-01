@@ -4,12 +4,22 @@ import 'package:shopkeeper/utils/currencies.dart';
 import 'package:shopkeeper/utils/product_pricing_helper.dart';
 import 'package:shopkeeper/utils/product_promo_helper.dart';
 
+/// How a receipt line is emphasised. The screen and the PDF use colours;
+/// thermal printers print every tone in black.
+enum ReceiptTone { normal, muted, discount, free, refund }
+
 /// A label/value pair on the receipt ("Subtotal", "12.50").
 class ReceiptRow {
-  const ReceiptRow(this.label, this.value, {this.bold = false});
+  const ReceiptRow(
+    this.label,
+    this.value, {
+    this.bold = false,
+    this.tone = ReceiptTone.normal,
+  });
   final String label;
   final String value;
   final bool bold;
+  final ReceiptTone tone;
 }
 
 class ReceiptItem {
@@ -28,18 +38,32 @@ class ReceiptItem {
   final List<ReceiptRow> notes;
 }
 
-/// A titled block, used for refund and replacement history.
+/// A titled block: refund and replacement history, report sections.
 class ReceiptSection {
-  const ReceiptSection(this.title, this.lines);
+  const ReceiptSection(
+    this.title,
+    this.rows, {
+    this.subtitle = '',
+    this.tone = ReceiptTone.normal,
+  });
+
+  /// Plain lines, for report-style sections.
+  ReceiptSection.lines(String title, List<String> lines)
+    : this(title, [for (final String l in lines) ReceiptRow(l, '')]);
+
   final String title;
-  final List<String> lines;
+
+  /// Shown next to the title (e.g. the date of a refund).
+  final String subtitle;
+  final List<ReceiptRow> rows;
+  final ReceiptTone tone;
 }
 
 /// Everything printed on a receipt, independent of how it is printed.
 ///
-/// The on-screen preview, the PDF (system printer) and the ESC/POS output
-/// (thermal printer) are all built from this, so they always show the same
-/// numbers.
+/// The on-screen receipt ([ReceiptView]), the PDF (print dialog, save and
+/// share) and the ESC/POS output (thermal printers) are all drawn from one
+/// [ReceiptData], line by line in the same order, so they always match.
 class ReceiptData {
   const ReceiptData({
     required this.storeName,
@@ -73,6 +97,29 @@ class ReceiptData {
   /// Receipt barcode value (CODE128), or empty.
   final String barcode;
 
+  /// Every visible line as plain text, in order. Used to check that all
+  /// outputs carry the same content.
+  List<String> get plainLines => [
+    storeName.toUpperCase(),
+    ...headerLines,
+    ?seal,
+    for (final ReceiptRow r in meta) '${r.label} ${r.value}',
+    for (final ReceiptItem i in items) ...[
+      '${i.name} ${i.quantity} ${i.total}',
+      for (final ReceiptRow n in i.notes) '${n.label} ${n.value}'.trim(),
+    ],
+    for (final ReceiptRow r in appliedDiscounts) '${r.label} ${r.value}',
+    for (final ReceiptRow r in totals) '${r.label} ${r.value}',
+    '${grandTotal.label} ${grandTotal.value}',
+    for (final ReceiptRow r in payment) '${r.label} ${r.value}',
+    for (final ReceiptSection s in sections) ...[
+      '${s.title} ${s.subtitle}'.trim(),
+      for (final ReceiptRow r in s.rows) '${r.label} ${r.value}'.trim(),
+    ],
+    ...footerLines,
+    if (barcode.isNotEmpty) barcode,
+  ];
+
   static String _two(int n) => n.toString().padLeft(2, '0');
 
   static String formatDate(DateTime d) =>
@@ -92,20 +139,24 @@ class ReceiptData {
         : '${percent.toStringAsFixed(1)}%';
   }
 
-  /// Selling price minus the item's own discount (matches the preview).
-  static double _netUnit(Map item) {
+  static String _number(double v) =>
+      v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toString();
+
+  static double _discountValue(Map item) =>
+      ProductPricingHelper.toDouble(item['discount'] ?? item['discountValue']);
+
+  /// Selling price minus the item's own discount.
+  static double netUnit(Map item) {
     final double selling = ProductPricingHelper.toDouble(
       item['price'] ?? item['sellingPrice'],
     );
     final String type = item['discountType']?.toString() ?? '';
-    final double value = ProductPricingHelper.toDouble(
-      item['discount'] ?? item['discountValue'],
-    );
+    final double value = _discountValue(item);
     if (value > 0) {
       if (ProductPricingHelper.isPercentageType(type)) {
         return (selling - selling * (value / 100.0)).clamp(0.0, selling);
       }
-      return (selling - value).clamp(0.0, selling);
+      if (!_isFreeType(type)) return (selling - value).clamp(0.0, selling);
     }
     final double helper = ProductPricingHelper.unitFinalPrice(item);
     return helper > 0 ? helper : selling;
@@ -121,6 +172,10 @@ class ReceiptData {
       ? 'Returns within ${profile.returnDays} days with receipt.'
       : 'Returns accepted with receipt (no time limit).';
 
+  /// Builds the receipt for [sale].
+  ///
+  /// [amountTendered], [fallbackPaymentMethod], [cashier] and [tillName]
+  /// are only used when the sale doesn't record them itself.
   factory ReceiptData.fromSale(
     Map sale, {
     StoreProfile? profile,
@@ -128,6 +183,7 @@ class ReceiptData {
     String fallbackPaymentMethod = 'Cash',
     double? amountTendered,
     String cashier = '',
+    String tillName = '',
   }) {
     final StoreProfile store = profile ?? StoreProfileState.current;
     final String cur = currencySymbol ?? Currencies.selectedSymbol;
@@ -143,14 +199,33 @@ class ReceiptData {
     final bool voided =
         sale['isVoided'] == true || status == 'voided' || status == 'void';
 
-    final String receiptNumber =
-        (sale['receiptNumber']?.toString().trim().isNotEmpty ?? false)
-        ? sale['receiptNumber'].toString().trim()
-        : 'N/A';
+    final String barcode = sale['receiptBarcode']?.toString().trim() ?? '';
+    String firstNonEmpty(List<dynamic> values) {
+      for (final dynamic v in values) {
+        final String s = v?.toString().trim() ?? '';
+        if (s.isNotEmpty) return s;
+      }
+      return '';
+    }
+
+    final String receiptNumber = firstNonEmpty([
+      sale['originalReceiptNumber'],
+      sale['receiptNumber'],
+      if (barcode.isNotEmpty) '${store.receiptPrefix}$barcode',
+    ]);
     final DateTime completedAt =
         _parseDate(sale['originalDate']) ??
         _parseDate(sale['completedAt']) ??
         DateTime.now();
+    final String till = firstNonEmpty([
+      sale['cashier'],
+      [
+        if (cashier.isNotEmpty) cashier,
+        if (tillName.isNotEmpty) tillName,
+      ].join(' · '),
+      sale['tillName'],
+      sale['deviceName'],
+    ]);
 
     final List rawItems =
         (sale['originalItems'] ?? sale['items']) as List? ?? const [];
@@ -162,14 +237,14 @@ class ReceiptData {
       if (ProductPricingHelper.isDiscountRow(raw)) {
         final String name = raw['name']?.toString() ?? 'Discount';
         final String type = raw['discountType']?.toString() ?? 'amount';
-        final double value = ProductPricingHelper.toDouble(
-          raw['discount'] ?? raw['discountValue'],
-        );
+        final double value = _discountValue(raw);
         if (value <= 0) continue;
         final String suffix = ProductPricingHelper.isPercentageType(type)
-            ? ' (${value.toStringAsFixed(0)}%)'
+            ? ' (${_number(value)}%)'
             : '';
-        appliedDiscounts.add(ReceiptRow('$name$suffix', 'Applied'));
+        appliedDiscounts.add(
+          ReceiptRow('$name$suffix', 'Applied', tone: ReceiptTone.discount),
+        );
         continue;
       }
 
@@ -178,24 +253,42 @@ class ReceiptData {
       final double selling = ProductPricingHelper.toDouble(
         raw['price'] ?? raw['sellingPrice'],
       );
-      final double net = _netUnit(raw);
+      final double net = netUnit(raw);
       final double itemDiscount =
           (selling - net).clamp(0.0, selling).toDouble() * qty;
       final String type = raw['discountType']?.toString() ?? '';
-      final double discountValue = ProductPricingHelper.toDouble(
-        raw['discount'] ?? raw['discountValue'],
-      );
+      final double discountValue = _discountValue(raw);
+      final bool percent =
+          ProductPricingHelper.isPercentageType(type) && discountValue > 0;
 
       final List<ReceiptRow> notes = [];
-      if (qty > 1 || itemDiscount > 0) {
-        notes.add(ReceiptRow('  @ ${net.toStringAsFixed(2)} ea', ''));
-      }
       if (itemDiscount > 0) {
-        final String label =
-            ProductPricingHelper.isPercentageType(type) && discountValue > 0
-            ? '  Disc (-${discountValue.toStringAsFixed(0)}%)'
-            : '  Item disc';
-        notes.add(ReceiptRow(label, '-${itemDiscount.toStringAsFixed(2)}'));
+        final String off = percent
+            ? '${_number(discountValue)}%'
+            : (selling - net).toStringAsFixed(2);
+        notes.add(
+          ReceiptRow(
+            '  @ ${selling.toStringAsFixed(2)} - $off '
+                '(${net.toStringAsFixed(2)} ea)',
+            '',
+            tone: ReceiptTone.muted,
+          ),
+        );
+        notes.add(
+          ReceiptRow(
+            percent ? '  Disc (-${_number(discountValue)}%)' : '  Item disc',
+            '-${itemDiscount.toStringAsFixed(2)}',
+            tone: ReceiptTone.discount,
+          ),
+        );
+      } else if (qty > 1) {
+        notes.add(
+          ReceiptRow(
+            '  @ ${net.toStringAsFixed(2)} ea',
+            '',
+            tone: ReceiptTone.muted,
+          ),
+        );
       }
 
       final int freeCount = ProductPricingHelper.toInt(raw['freeCount']);
@@ -214,6 +307,7 @@ class ReceiptData {
           ReceiptRow(
             '  FREE: $freeName (x$freeQty)',
             freeValue > 0 ? 'FREE (${money(freeValue)})' : 'FREE',
+            tone: ReceiptTone.free,
           ),
         );
       }
@@ -249,50 +343,109 @@ class ReceiptData {
       fallback: Amounts.defaultTax,
     );
 
+    double lineValue(Map item) =>
+        netUnit(item) * ProductPricingHelper.safeQuantity(item);
+    double listValue(List list) =>
+        list.whereType<Map>().fold(0.0, (sum, i) => sum + lineValue(i));
+
     final List<ReceiptSection> sections = [];
     final List refunds = (sale['refundHistory'] as List?) ?? const [];
     for (int i = 0; i < refunds.length; i++) {
       final dynamic e = refunds[i];
       if (e is! Map) continue;
       final DateTime at = _parseDate(e['date']) ?? completedAt;
-      final List<String> lines = [formatDate(at)];
-      for (final it in (e['items'] as List?) ?? const []) {
-        if (it is Map) {
-          lines.add(
-            '${it['name'] ?? 'Item'} x${ProductPricingHelper.safeQuantity(it)}',
-          );
+      final List returned = (e['items'] as List?) ?? const [];
+      final double amount = e['refundAmount'] != null
+          ? ProductPricingHelper.toDouble(e['refundAmount'])
+          : listValue(returned);
+      sections.add(
+        ReceiptSection(
+          'PARTIAL REFUND #${i + 1}',
+          [
+            for (final it in returned)
+              if (it is Map)
+                ReceiptRow(
+                  '${it['name'] ?? 'Item'} '
+                      '(x${ProductPricingHelper.safeQuantity(it)})',
+                  money(lineValue(it)),
+                ),
+            ReceiptRow(
+              'Refunded',
+              money(amount),
+              bold: true,
+              tone: ReceiptTone.refund,
+            ),
+          ],
+          subtitle: formatDate(at),
+          tone: ReceiptTone.refund,
+        ),
+      );
+    }
+
+    final List<Map> replacements = [
+      for (final e in (sale['replacementHistory'] as List?) ?? const [])
+        if (e is Map) e,
+    ];
+    if (replacements.isEmpty) {
+      for (final e in (sale['receiptChain'] as List?) ?? const []) {
+        if (e is Map &&
+            (e['stage']?.toString() ?? '').startsWith('REPLACEMENT')) {
+          replacements.add(e);
         }
       }
-      lines.add(
-        'Refunded: ${money(ProductPricingHelper.toDouble(e['refundAmount']))}',
-      );
-      sections.add(ReceiptSection('PARTIAL REFUND #${i + 1}', lines));
     }
-    final List replacements = (sale['replacementHistory'] as List?) ?? const [];
     for (int i = 0; i < replacements.length; i++) {
-      final dynamic e = replacements[i];
-      if (e is! Map) continue;
+      final Map e = replacements[i];
       final DateTime at = _parseDate(e['date']) ?? completedAt;
-      final List<String> lines = [
-        '${e['receiptNumber'] ?? ''}  ${formatDate(at)}',
-      ];
-      for (final it in (e['oldItems'] as List?) ?? const []) {
-        if (it is Map) lines.add('Returned: ${it['name']} x${it['quantity']}');
-      }
-      for (final it in (e['newItems'] as List?) ?? const []) {
-        if (it is Map) lines.add('New: ${it['name']} x${it['quantity']}');
-      }
-      final double delta =
-          ProductPricingHelper.toDouble(e['newAmount']) -
-          ProductPricingHelper.toDouble(e['oldAmount']);
-      lines.add(
-        delta > 0.004
-            ? 'Balance due: ${money(delta)}'
-            : delta < -0.004
-            ? 'Refund due: ${money(-delta)}'
-            : 'Even exchange',
+      final List oldItems = (e['oldItems'] as List?) ?? const [];
+      final List newItems = (e['newItems'] as List?) ?? const [];
+      final double oldAmount = e['oldAmount'] != null
+          ? ProductPricingHelper.toDouble(e['oldAmount'])
+          : listValue(oldItems);
+      final double newAmount = e['newAmount'] != null
+          ? ProductPricingHelper.toDouble(e['newAmount'])
+          : listValue(newItems);
+      final double delta = newAmount - oldAmount;
+      final String owedBy = (e['owedBy']?.toString() ?? '').toLowerCase();
+      final bool customerPays =
+          owedBy == 'customer' || (owedBy.isEmpty && delta > 0.004);
+      final bool storeRefunds =
+          owedBy == 'me' || (owedBy.isEmpty && delta < -0.004);
+      final String receiptNo = e['receiptNumber']?.toString().trim() ?? '';
+      sections.add(
+        ReceiptSection(
+          'REPLACEMENT #${i + 1}${receiptNo.isEmpty ? '' : ' - $receiptNo'}',
+          [
+            for (final it in oldItems)
+              if (it is Map)
+                ReceiptRow(
+                  'Returned: ${it['name'] ?? 'Item'} '
+                      '(x${ProductPricingHelper.safeQuantity(it)})',
+                  money(lineValue(it)),
+                ),
+            for (final it in newItems)
+              if (it is Map)
+                ReceiptRow(
+                  'New: ${it['name'] ?? 'Item'} '
+                      '(x${ProductPricingHelper.safeQuantity(it)})',
+                  money(lineValue(it)),
+                ),
+            ReceiptRow('Returned value', money(oldAmount)),
+            ReceiptRow('New value', money(newAmount)),
+            customerPays
+                ? ReceiptRow('Balance due', money(delta.abs()), bold: true)
+                : storeRefunds
+                ? ReceiptRow(
+                    'Refund due',
+                    money(delta.abs()),
+                    bold: true,
+                    tone: ReceiptTone.refund,
+                  )
+                : ReceiptRow('Even exchange', money(0), bold: true),
+          ],
+          subtitle: formatDate(at),
+        ),
       );
-      sections.add(ReceiptSection('REPLACEMENT #${i + 1}', lines));
     }
 
     return ReceiptData(
@@ -307,19 +460,20 @@ class ReceiptData {
       ].where((l) => l.isNotEmpty).toList(),
       seal: voided ? 'VOIDED' : (refunded ? 'REFUNDED' : null),
       meta: [
-        ReceiptRow('Receipt', receiptNumber),
+        ReceiptRow('Receipt', receiptNumber.isEmpty ? 'N/A' : receiptNumber),
         ReceiptRow('Date', formatDate(completedAt)),
-        if (cashier.isNotEmpty)
-          ReceiptRow('Cashier', cashier)
-        else if ((sale['deviceName']?.toString() ?? '').isNotEmpty)
-          ReceiptRow('Till', sale['deviceName'].toString()),
+        if (till.isNotEmpty) ReceiptRow('Till', till),
       ],
       items: items,
       appliedDiscounts: appliedDiscounts,
       totals: [
         ReceiptRow('Subtotal', subtotal.toStringAsFixed(2)),
         if (discounts > 0)
-          ReceiptRow('Discounts', '-${discounts.toStringAsFixed(2)}'),
+          ReceiptRow(
+            'Discounts',
+            '-${discounts.toStringAsFixed(2)}',
+            tone: ReceiptTone.discount,
+          ),
         ReceiptRow('VAT (${_taxLabel(rate)})', tax.toStringAsFixed(2)),
       ],
       grandTotal: ReceiptRow('TOTAL', money(grand), bold: true),
@@ -337,7 +491,7 @@ class ReceiptData {
         'Thank you for shopping at',
         '${store.name}!',
       ],
-      barcode: sale['receiptBarcode']?.toString().trim() ?? '',
+      barcode: barcode,
     );
   }
 }
