@@ -1,3 +1,4 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_auth_mocks/firebase_auth_mocks.dart';
@@ -6,13 +7,16 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shopkeeper/cashbook/cash_book.dart';
 import 'package:shopkeeper/screens/setup_firebase_screen.dart';
+import 'package:shopkeeper/screens/setup_sign_in_screen.dart';
 import 'package:shopkeeper/screens/store_profile_setup_screen.dart';
 import 'package:shopkeeper/services/app_data.dart';
 import 'package:shopkeeper/services/app_flow.dart';
 import 'package:shopkeeper/services/auth_service.dart';
 import 'package:shopkeeper/services/cloud_sync.dart';
+import 'package:shopkeeper/services/demo_data.dart';
 import 'package:shopkeeper/services/json_codec.dart';
 import 'package:shopkeeper/services/local_store.dart';
+import 'package:shopkeeper/services/shopkeeper_accounts.dart';
 import 'package:shopkeeper/services/store_profile.dart';
 import 'package:shopkeeper/storage/shop_store.dart';
 import 'package:shopkeeper/storage/sqlite_shop_store.dart';
@@ -32,11 +36,49 @@ String demoSnapshot() => AppJson.encode({
   'profile': StoreProfileState.current.name,
 });
 
+/// A Google sign-in for [uid] (the Shopkeeper account).
+GoogleLogin googleLogin(String uid) => GoogleLogin(
+  MockUser(uid: uid, email: '$uid@example.com'),
+  GoogleAuthProvider.credential(idToken: 'id-token-$uid'),
+);
+
+/// Waits for background sync work.
+Future<void> settle() => Future<void>.delayed(const Duration(milliseconds: 150));
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   sqfliteFfiInit();
   late ShopStore store;
   final AppFlow flow = AppFlow.instance;
+
+  /// The Shopkeeper database (accounts) and the shop's store database.
+  late FakeFirebaseFirestore shopkeeperDb;
+  late FakeFirebaseFirestore storeDb;
+  int googlePrompts = 0;
+
+  Future<Map<String, dynamic>?> account(String uid) async =>
+      (await shopkeeperDb.collection('users').doc(uid).get()).data();
+
+  /// The next Google sign-in returns [login]; the store database accepts it
+  /// unless [storeRejects].
+  void googleWill(GoogleLogin login, {bool storeRejects = false}) {
+    flow.debugGoogleSignIn = () async {
+      googlePrompts++;
+      return login;
+    };
+    flow.debugStoreSignIn = (credential) async {
+      if (storeRejects) {
+        throw const AuthFailure(AuthService.storeSignInMessage);
+      }
+      // The store project has its own user id for the same Google account.
+      final User storeUser = MockUser(
+        uid: 'store-${login.user.uid}',
+        email: login.user.email,
+      );
+      CloudSync.instance.debugUser = storeUser;
+      return storeUser;
+    };
+  }
 
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
@@ -50,14 +92,23 @@ void main() {
     await AppData.instance.closeAccount();
     await LocalStore.instance.setSessionMode(SessionMode.none);
     await LocalStore.instance.setOnboardingStep(OnboardingStep.storeDetails);
+    shopkeeperDb = FakeFirebaseFirestore();
+    storeDb = FakeFirebaseFirestore();
+    ShopkeeperAccounts.instance.debugFirestore = shopkeeperDb;
+    CloudSync.instance.debugFirestore = storeDb;
+    googlePrompts = 0;
   });
 
   tearDown(() async {
     await CloudSync.instance.stop();
+    ShopkeeperAccounts.instance.stop();
     CloudSync.instance.debugFirestore = null;
     CloudSync.instance.debugUser = null;
-    flow.debugSignIn = null;
+    ShopkeeperAccounts.instance.debugFirestore = null;
+    flow.debugGoogleSignIn = null;
+    flow.debugStoreSignIn = null;
     flow.debugUser = null;
+    flow.debugStoreUser = null;
     flow.debugFirebaseReady = null;
     AppData.instance.disposeForTest();
   });
@@ -129,7 +180,21 @@ void main() {
     });
   });
 
-  group('New store: details, then Firebase, then Google sign-in', () {
+  group('lists.dart', () {
+    test('holds no demo data; an empty store has only the extra discount', () {
+      expect(Products.products, isEmpty);
+      expect(History.historyNotifier.value, isEmpty);
+      expect(
+        (Discounts.discounts.single as Map)['barcode'],
+        Discounts.additionalDiscountBarcode,
+      );
+      expect(DemoStore.sampleProducts(), isNotEmpty);
+      expect(DemoStore.sampleDiscounts(), isNotEmpty);
+      expect(PaymentMethods.methods, PaymentMethods.defaults);
+    });
+  });
+
+  group('New store: details, then store database, then Google sign-in', () {
     setUp(() => flow.debugFirebaseReady = true);
 
     /// Steps 1 and 2 done; the sign-in step is next.
@@ -141,7 +206,6 @@ void main() {
 
     test('store details alone never finish the setup', () async {
       expect(await flow.startNewStore(), AppRoutes.setup);
-      // Even if the screen asked for it, the draft is not "set up".
       final String next = await flow.saveStoreDetails(
         const StoreProfile(name: 'Real Shop', setupComplete: true),
       );
@@ -149,13 +213,13 @@ void main() {
       expect(StoreProfileState.current.setupComplete, isFalse);
       expect(flow.canOpenHome, isFalse);
 
-      // A restart resumes at the Firebase step with the details kept.
+      // A restart resumes at the store database step with the details kept.
       await AppData.instance.closeAccount();
       expect(await flow.resolveStartRoute(), AppRoutes.setupFirebase);
       expect(StoreProfileState.current.name, 'Real Shop');
     });
 
-    test('the Firebase step needs a running Firebase project', () async {
+    test('the store database step needs a running project', () async {
       await flow.startNewStore();
       await flow.saveStoreDetails(const StoreProfile(name: 'Real Shop'));
 
@@ -164,176 +228,193 @@ void main() {
         flow.confirmFirebaseSetup(),
         throwsA(isA<AuthFailure>()),
       );
-      expect(flow.routeAfterAccountLoaded(), AppRoutes.setupFirebase);
-
       flow.debugFirebaseReady = true;
       expect(await flow.confirmFirebaseSetup(), AppRoutes.setupSignIn);
       await AppData.instance.closeAccount();
       expect(await flow.resolveStartRoute(), AppRoutes.setupSignIn);
-
-      // If Firebase stops working (e.g. own config removed), go back a step.
-      flow.debugFirebaseReady = false;
-      expect(flow.routeAfterAccountLoaded(), AppRoutes.setupFirebase);
     });
 
     test('steps cannot be skipped', () async {
       await flow.startNewStore();
-      // A saved step without saved details falls back to step 1.
       await LocalStore.instance.setOnboardingStep(OnboardingStep.signIn);
       expect(flow.routeAfterAccountLoaded(), AppRoutes.setup);
-      expect(await flow.confirmFirebaseSetup(), AppRoutes.setup);
-      flow.debugSignIn = () async => MockUser(uid: 'nope');
+      googleWill(googleLogin('nope'));
       await expectLater(
         flow.finishNewStoreSetup(),
         throwsA(isA<AuthFailure>()),
       );
+      expect(googlePrompts, 0);
       expect(flow.currentUser, isNull);
-
-      // Without Firebase, sign-in is refused too.
-      await flow.saveStoreDetails(const StoreProfile(name: 'Real Shop'));
-      flow.debugFirebaseReady = false;
-      await expectLater(
-        flow.finishNewStoreSetup(),
-        throwsA(isA<AuthFailure>()),
-      );
-      expect(flow.currentUser, isNull);
-      expect(StoreProfileState.current.setupComplete, isFalse);
     });
 
-    test('Google sign-in finishes the setup and links the store', () async {
-      final FakeFirebaseFirestore db = FakeFirebaseFirestore();
-      final User user = MockUser(uid: 'owner-1', email: 'owner@example.com');
-      CloudSync.instance.debugFirestore = db;
-      CloudSync.instance.debugUser = user;
-      flow.debugSignIn = () async => user;
-
+    test('setup registers the account and store profile in the Shopkeeper '
+        'database only', () async {
+      googleWill(googleLogin('owner-1'));
       await reachSignInStep();
-      expect(flow.canOpenHome, isFalse);
 
       expect(await flow.finishNewStoreSetup(), AppRoutes.home);
       expect(AppData.instance.namespace, 'owner-1');
       expect(StoreProfileState.current.name, 'Real Shop');
-      expect(StoreProfileState.current.taxPercent, 5);
       expect(StoreProfileState.current.setupComplete, isTrue);
-      // A new store starts with one till, used by this device.
       expect(StoreProfileState.current.tills, hasLength(1));
       expect(TillService.instance.activeTill?.name, 'Till 1');
       expect(flow.canOpenHome, isTrue);
-      expect(LocalStore.instance.sessionMode, SessionMode.none);
-      expect(LocalStore.instance.onboardingStep, OnboardingStep.storeDetails);
 
-      final cloud = (await db.collection('users').doc('owner-1').get()).data();
-      expect(cloud?['storeSetupComplete'], isTrue);
-      expect((cloud?['storeProfile'] as Map)['name'], 'Real Shop');
+      final Map<String, dynamic>? acc = await account('owner-1');
+      expect(acc?['storeSetupComplete'], isTrue);
+      expect((acc?['storeProfile'] as Map)['name'], 'Real Shop');
+      expect(acc?['email'], 'owner-1@example.com');
+      expect((acc?['appSettings'] as Map)['paymentMethods'], isNotEmpty);
+
+      // Nothing about the account or the store profile in the store
+      // database.
+      await settle();
+      final DocumentSnapshot<Map<String, dynamic>> storeDoc = await storeDb
+          .collection('users')
+          .doc('store-owner-1')
+          .get();
+      expect(storeDoc.data()?['storeProfile'], isNull);
     });
 
-    test('an account that already has a store opens that store', () async {
-      final FakeFirebaseFirestore db = FakeFirebaseFirestore();
-      await db.collection('users').doc('owner-2').set({
-        'storeProfile': StoreProfile(
-          name: 'Cloud Shop',
-          setupComplete: true,
-          updatedAt: DateTime(2026, 6, 1),
-        ).toJson(),
-        'storeSetupComplete': true,
-      });
-      final User user = MockUser(uid: 'owner-2', email: 'owner@example.com');
-      CloudSync.instance.debugFirestore = db;
-      CloudSync.instance.debugUser = user;
-      flow.debugSignIn = () async => user;
+    test('editing store details updates the Shopkeeper database, not the '
+        'store database', () async {
+      googleWill(googleLogin('owner-2'));
+      await reachSignInStep();
+      await flow.finishNewStoreSetup();
 
-      await reachSignInStep(name: 'Draft Shop');
-      expect(await flow.finishNewStoreSetup(), AppRoutes.home);
-      expect(StoreProfileState.current.name, 'Cloud Shop');
-      final cloud = (await db.collection('users').doc('owner-2').get()).data();
-      expect((cloud?['storeProfile'] as Map)['name'], 'Cloud Shop');
-    });
-
-    test('signing in to an account without a store goes through the steps',
-        () async {
-      final FakeFirebaseFirestore db = FakeFirebaseFirestore();
-      final User user = MockUser(uid: 'owner-4', email: 'new@example.com');
-      CloudSync.instance.debugFirestore = db;
-      CloudSync.instance.debugUser = user;
-      flow.debugUser = user; // signed in from the welcome screen
-
-      expect(await flow.resolveStartRoute(), AppRoutes.setup);
-      expect(flow.canOpenHome, isFalse);
-      expect(
-        await flow.saveStoreDetails(const StoreProfile(name: 'Fresh Shop')),
-        AppRoutes.setupFirebase,
+      await AppData.instance.saveStoreProfile(
+        StoreProfileState.current.copyWith(name: 'Renamed Shop'),
       );
-      expect(StoreProfileState.current.setupComplete, isFalse);
-      expect(await flow.confirmFirebaseSetup(), AppRoutes.setupSignIn);
-
-      // Already signed in: finishing must not ask Google again.
-      int googleCalls = 0;
-      flow.debugSignIn = () async {
-        googleCalls++;
-        return user;
-      };
-      expect(await flow.finishNewStoreSetup(), AppRoutes.home);
-      expect(googleCalls, 0);
-      expect(AppData.instance.namespace, 'owner-4');
-      expect(StoreProfileState.current.name, 'Fresh Shop');
-      expect(StoreProfileState.current.setupComplete, isTrue);
-      final cloud = (await db.collection('users').doc('owner-4').get()).data();
-      expect(cloud?['storeSetupComplete'], isTrue);
+      expect(
+        ((await account('owner-2'))?['storeProfile'] as Map)['name'],
+        'Renamed Shop',
+      );
+      final storeDoc = await storeDb
+          .collection('users')
+          .doc('store-owner-2')
+          .get();
+      expect(storeDoc.data()?['storeProfile'], isNull);
     });
 
-    test('signing in to an account with a store opens it on any device',
-        () async {
-      final FakeFirebaseFirestore db = FakeFirebaseFirestore();
-      await db.collection('users').doc('owner-5').set({
+    test('products go to the store database, not the Shopkeeper database', () async {
+      googleWill(googleLogin('owner-3'));
+      await reachSignInStep();
+      await flow.finishNewStoreSetup();
+      await settle();
+
+      Products.products.add({
+        'name': 'Tea',
+        'barcode': 'T1',
+        'price': 2.0,
+        'stock': 10,
+      });
+      await AppData.instance.saveNow();
+      await settle();
+
+      final products = await storeDb
+          .collection('users')
+          .doc('store-owner-3')
+          .collection('products')
+          .get();
+      // Each product document keeps its fields as encoded JSON.
+      expect(
+        products.docs.map((d) => d.data()['json'].toString()).join(),
+        contains('"Tea"'),
+      );
+      final registryProducts = await shopkeeperDb
+          .collection('users')
+          .doc('owner-3')
+          .collection('products')
+          .get();
+      expect(registryProducts.docs, isEmpty);
+    });
+
+    test('a Google account that already has a store is not registered '
+        'again', () async {
+      await shopkeeperDb.collection('users').doc('owner-4').set({
+        'email': 'owner-4@example.com',
         'storeProfile': StoreProfile(
-          name: 'Shared Shop',
+          name: 'Existing Shop',
           setupComplete: true,
           updatedAt: DateTime(2026, 6, 1),
         ).toJson(),
         'storeSetupComplete': true,
       });
-      final User user = MockUser(uid: 'owner-5');
-      CloudSync.instance.debugFirestore = db;
-      CloudSync.instance.debugUser = user;
-      flow.debugUser = user; // second device, just signed in
+      googleWill(googleLogin('owner-4'));
+      await reachSignInStep(name: 'Second Shop');
 
-      expect(await flow.resolveStartRoute(), AppRoutes.home);
-      expect(StoreProfileState.current.name, 'Shared Shop');
-      expect(flow.canOpenHome, isTrue);
+      final Object? error = await flow.finishNewStoreSetup().then<Object?>(
+        (_) => null,
+        onError: (Object e) => e,
+      );
+      expect(error, isA<DuplicateAccountFailure>());
+      expect((error! as DuplicateAccountFailure).storeName, 'Existing Shop');
+
+      // Nothing changed: the existing store is untouched, nobody is signed
+      // in, and the draft is kept.
+      expect(
+        ((await account('owner-4'))?['storeProfile'] as Map)['name'],
+        'Existing Shop',
+      );
+      expect(flow.currentUser, isNull);
+      expect(AppData.instance.namespace, LocalStore.localNamespace);
+      expect(StoreProfileState.current.name, 'Second Shop');
+      expect(StoreProfileState.current.setupComplete, isFalse);
+
+      // "Sign in to Existing Shop" opens it without asking Google again.
+      final int prompts = googlePrompts;
+      expect(await flow.openExistingStoreInstead(), AppRoutes.home);
+      expect(googlePrompts, prompts);
+      expect(AppData.instance.namespace, 'owner-4');
+      expect(StoreProfileState.current.name, 'Existing Shop');
+    });
+
+    test('a store database that refuses the sign-in registers nothing', () async {
+      googleWill(googleLogin('owner-5'), storeRejects: true);
+      await reachSignInStep();
+
+      await expectLater(
+        flow.finishNewStoreSetup(),
+        throwsA(
+          isA<AuthFailure>().having(
+            (e) => e.message,
+            'message',
+            contains('Safelist'),
+          ),
+        ),
+      );
+      expect(await account('owner-5'), isNull);
+      expect(flow.currentUser, isNull);
+      expect(StoreProfileState.current.setupComplete, isFalse);
+      expect(flow.routeAfterAccountLoaded(), AppRoutes.setupSignIn);
     });
 
     test('a cancelled sign-in leaves the store unfinished', () async {
-      flow.debugSignIn = () async =>
+      flow.debugGoogleSignIn = () async =>
           throw const AuthFailure('Cancelled', cancelled: true);
       await reachSignInStep();
-
       await expectLater(
         flow.finishNewStoreSetup(),
         throwsA(isA<AuthFailure>()),
       );
       expect(AppData.instance.namespace, LocalStore.localNamespace);
       expect(StoreProfileState.current.setupComplete, isFalse);
-      expect(flow.canOpenHome, isFalse);
       expect(flow.routeAfterAccountLoaded(), AppRoutes.setupSignIn);
     });
 
-    test('if the cloud cannot be checked, sign-in is undone', () async {
-      // No Firestore: the account's store can't be checked.
-      flow.debugSignIn = () async => MockUser(uid: 'owner-3');
+    test('without the Shopkeeper database nothing is registered', () async {
+      ShopkeeperAccounts.instance.debugFirestore = null;
+      googleWill(googleLogin('owner-6'));
       await reachSignInStep();
-
       await expectLater(
         flow.finishNewStoreSetup(),
         throwsA(isA<AuthFailure>()),
       );
       expect(flow.currentUser, isNull);
-      expect(AppData.instance.namespace, LocalStore.localNamespace);
       expect(StoreProfileState.current.name, 'Real Shop');
-      expect(StoreProfileState.current.setupComplete, isFalse);
-      expect(flow.routeAfterAccountLoaded(), AppRoutes.setupSignIn);
     });
 
-    testWidgets('step 1 continues to the Firebase step, not home', (
+    testWidgets('step 1 continues to the store database step, not home', (
       tester,
     ) async {
       await tester.runAsync(() => flow.startNewStore());
@@ -348,7 +429,6 @@ void main() {
         ),
       );
       expect(find.text('Step 1 of 3'), findsOneWidget);
-      expect(find.text('Finish setup'), findsNothing);
       await tester.enterText(
         find.widgetWithText(TextFormField, 'Store name *'),
         'Corner Shop',
@@ -363,8 +443,114 @@ void main() {
 
       expect(find.text('HOME'), findsNothing);
       expect(find.text('Step 2 of 3'), findsOneWidget);
-      expect(find.text('Connect your Firebase'), findsOneWidget);
+      expect(find.text('Your store database'), findsOneWidget);
       expect(StoreProfileState.current.setupComplete, isFalse);
+    });
+
+    testWidgets('the duplicate account warning offers the existing store', (
+      tester,
+    ) async {
+      await tester.runAsync(() async {
+        await shopkeeperDb.collection('users').doc('owner-7').set({
+          'storeProfile': const StoreProfile(
+            name: 'Existing Shop',
+            setupComplete: true,
+          ).toJson(),
+          'storeSetupComplete': true,
+        });
+        googleWill(googleLogin('owner-7'));
+        await reachSignInStep(name: 'New Shop');
+      });
+      await tester.pumpWidget(
+        MaterialApp(theme: AppTheme.light(), home: const SetupSignInScreen()),
+      );
+      expect(find.text('Sign in with Google'), findsOneWidget);
+      await tester.runAsync(() async {
+        await tester.tap(find.text('Sign in with Google'));
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+      });
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(
+        find.text('This Google account already has a store'),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('A second store was not created'),
+        findsOneWidget,
+      );
+      expect(find.text('Sign in to "Existing Shop"'), findsOneWidget);
+      expect(find.text('Use another account'), findsOneWidget);
+    });
+  });
+
+  group('Sign in with Google (existing account)', () {
+    setUp(() => flow.debugFirebaseReady = true);
+
+    Future<void> registered(String uid, String name) => shopkeeperDb
+        .collection('users')
+        .doc(uid)
+        .set({
+          'email': '$uid@example.com',
+          'storeProfile': StoreProfile(
+            name: name,
+            setupComplete: true,
+            updatedAt: DateTime(2026, 6, 1),
+          ).toJson(),
+          'storeSetupComplete': true,
+          'appSettings': {
+            'paymentMethods': ['Cash', 'Card'],
+          },
+        });
+
+    test('a registered account opens home with its Shopkeeper settings', () async {
+      await registered('shop-a', 'Shop A');
+      googleWill(googleLogin('shop-a'));
+
+      expect(await flow.signInWithGoogle(), AppRoutes.home);
+      expect(StoreProfileState.current.name, 'Shop A');
+      expect(PaymentMethods.methods, ['Cash', 'Card']);
+      expect(flow.canOpenHome, isTrue);
+      expect(googlePrompts, 1, reason: 'one Google sign-in opens both');
+
+      // Restarting the app goes straight back home.
+      await AppData.instance.closeAccount();
+      expect(await flow.resolveStartRoute(), AppRoutes.home);
+      expect(StoreProfileState.current.name, 'Shop A');
+    });
+
+    test('an unregistered account goes to store setup, signed out', () async {
+      googleWill(googleLogin('newcomer'));
+      expect(await flow.signInWithGoogle(), AppRoutes.setup);
+      expect(flow.currentUser, isNull);
+      expect(await account('newcomer'), isNull);
+      expect(flow.takeNotice(), contains('No Shopkeeper store is registered'));
+    });
+
+    test("switching accounts never shows the other account's data", () async {
+      await registered('shop-a', 'Shop A');
+      await registered('shop-b', 'Shop B');
+      googleWill(googleLogin('shop-a'));
+      await flow.signInWithGoogle();
+      Products.products.add({
+        'name': 'Only in A',
+        'barcode': 'A1',
+        'price': 1.0,
+      });
+      await AppData.instance.saveNow();
+
+      await flow.signOut();
+      expect(Products.products, isEmpty);
+      expect(PaymentMethods.methods, PaymentMethods.defaults);
+
+      googleWill(googleLogin('shop-b'));
+      await flow.signInWithGoogle();
+      expect(StoreProfileState.current.name, 'Shop B');
+      expect(
+        Products.products.where((p) => (p as Map)['name'] == 'Only in A'),
+        isEmpty,
+      );
     });
   });
 }

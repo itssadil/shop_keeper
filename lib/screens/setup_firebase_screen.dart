@@ -19,7 +19,18 @@ class SetupFirebaseScreen extends StatefulWidget {
 
 class _SetupFirebaseScreenState extends State<SetupFirebaseScreen> {
   bool _busy = false;
-  String? _error;
+  // Why this step was shown (e.g. the store database refused the sign-in).
+  late String? _error = AppFlow.instance.takeNotice();
+
+  /// A signed-in account connecting its store database on this device,
+  /// rather than a new store being set up.
+  final bool _existing = AppFlow.instance.connectingExistingStore;
+
+  Future<void> _signOut() async {
+    await AppFlow.instance.signOut();
+    if (!mounted) return;
+    Navigator.of(context).pushNamedAndRemoveUntil(AppRoutes.login, (_) => false);
+  }
 
   Future<void> _run(Future<String> Function() action) async {
     if (_busy) return;
@@ -51,7 +62,9 @@ class _SetupFirebaseScreenState extends State<SetupFirebaseScreen> {
     return Scaffold(
       appBar: AppBar(
         automaticallyImplyLeading: false,
-        title: const Text('Connect your Firebase'),
+        title: Text(
+          _existing ? 'Connect your store database' : 'Your store database',
+        ),
       ),
       body: SafeArea(
         child: Center(
@@ -64,13 +77,22 @@ class _SetupFirebaseScreenState extends State<SetupFirebaseScreen> {
                 return ListView(
                   padding: const EdgeInsets.all(16),
                   children: [
-                    const SetupSteps(current: 2),
-                    const SizedBox(height: 16),
+                    if (!_existing) ...[
+                      const SetupSteps(current: 2),
+                      const SizedBox(height: 16),
+                    ],
                     Text(
-                      '"${StoreProfileState.current.name}" is stored in your '
-                      'own Firebase project. Connect every device of the shop '
-                      '(phone, tablet, browser) to the same project and sign '
-                      'in with the same Google account to share the store.',
+                      _existing
+                          ? '"${StoreProfileState.current.name}" keeps its '
+                                'products, sales and cash book in your store '
+                                'database. Connect this device to it once; '
+                                'the settings are then saved with your '
+                                'Shopkeeper account for your other devices.'
+                          : '"${StoreProfileState.current.name}" keeps its '
+                                'products, sales and cash book in your store '
+                                'database: your own Firebase project. Store '
+                                'details and tills are kept with your '
+                                'Shopkeeper account.',
                       style: TextStyle(color: p.textMuted),
                     ),
                     const SizedBox(height: 16),
@@ -138,7 +160,7 @@ class _SetupFirebaseScreenState extends State<SetupFirebaseScreen> {
                         onPressed: _busy
                             ? null
                             : () => _run(AppFlow.instance.confirmFirebaseSetup),
-                        child: const Text('Continue'),
+                        child: Text(_existing ? 'Connect and open my store' : 'Continue'),
                       )
                     else
                       ElevatedButton.icon(
@@ -146,16 +168,22 @@ class _SetupFirebaseScreenState extends State<SetupFirebaseScreen> {
                         icon: const Icon(Icons.settings_rounded),
                         label: const Text('Enter Firebase settings'),
                       ),
-                    TextButton(
-                      onPressed: _busy
-                          ? null
-                          : () => _run(
-                              () => AppFlow.instance.goToStep(
-                                OnboardingStep.storeDetails,
+                    if (_existing)
+                      TextButton(
+                        onPressed: _busy ? null : _signOut,
+                        child: const Text('Sign out'),
+                      )
+                    else
+                      TextButton(
+                        onPressed: _busy
+                            ? null
+                            : () => _run(
+                                () => AppFlow.instance.goToStep(
+                                  OnboardingStep.storeDetails,
+                                ),
                               ),
-                            ),
-                      child: const Text('Back to store details'),
-                    ),
+                        child: const Text('Back to store details'),
+                      ),
                   ],
                 );
               },

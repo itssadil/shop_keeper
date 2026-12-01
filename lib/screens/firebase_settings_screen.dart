@@ -4,25 +4,21 @@ import 'package:flutter/services.dart';
 import 'package:shopkeeper/models/firebase_user_config.dart';
 import 'package:shopkeeper/services/app_flow.dart';
 import 'package:shopkeeper/services/firebase_service.dart';
+import 'package:shopkeeper/services/shopkeeper_firebase_config.dart';
 import 'package:shopkeeper/theme/app_theme.dart';
 import 'package:shopkeeper/theme/app_widgets.dart';
 
-/// Lets the shop owner connect the app to their own Firebase project.
+/// Connects this device to the shop's store database: the owner's own
+/// Firebase project, where products, discounts, sales and the cash book are
+/// kept (the account itself lives in the Shopkeeper database).
 ///
 /// The values are saved on this device only and Firebase is restarted with
 /// them straight away. "Disconnect this device" forgets them again.
 class FirebaseSettingsScreen extends StatefulWidget {
   const FirebaseSettingsScreen({super.key});
 
-  /// What the owner registers as the Android app in their Firebase project
-  /// so Google sign-in works with this app's release build. Certificate
-  /// fingerprints are public (they are not the signing key).
+  /// The Android app the owner registers in their store project.
   static const String androidPackage = 'shop.shopkeeper.shopkeeper';
-  static const String releaseSha1 =
-      '0F:2C:F8:6A:DC:2B:E9:DE:C2:C2:F6:8C:34:A7:D4:53:5A:68:4B:8E';
-  static const String releaseSha256 =
-      '2D:85:FA:51:9C:60:BA:8D:14:E5:18:8C:08:73:4A:0F:3D:77:9B:C7:9C:8C:99:'
-      '3A:32:A7:CA:71:8D:CE:E5:32';
 
   @override
   State<FirebaseSettingsScreen> createState() => _FirebaseSettingsScreenState();
@@ -37,7 +33,6 @@ class _FirebaseSettingsScreenState extends State<FirebaseSettingsScreen> {
   final _authDomain = TextEditingController();
   final _storageBucket = TextEditingController();
   final _databaseUrl = TextEditingController();
-  final _webClientId = TextEditingController();
 
   bool _busy = false;
   bool _showOptional = false;
@@ -64,7 +59,6 @@ class _FirebaseSettingsScreenState extends State<FirebaseSettingsScreen> {
     _authDomain.text = c.authDomain;
     _storageBucket.text = c.storageBucket;
     _databaseUrl.text = c.databaseURL;
-    if (c.googleWebClientId.isNotEmpty) _webClientId.text = c.googleWebClientId;
   }
 
   FirebaseUserConfig get _config => FirebaseUserConfig(
@@ -75,7 +69,6 @@ class _FirebaseSettingsScreenState extends State<FirebaseSettingsScreen> {
     authDomain: _authDomain.text,
     storageBucket: _storageBucket.text,
     databaseURL: _databaseUrl.text,
-    googleWebClientId: _webClientId.text,
   );
 
   Future<void> _pasteSnippet() async {
@@ -236,8 +229,14 @@ class _FirebaseSettingsScreenState extends State<FirebaseSettingsScreen> {
           ),
           step(
             '2',
-            'Authentication → Sign-in method → enable Google. Note the Web '
-                'client ID under "Web SDK configuration".',
+            'Authentication → Sign-in method → Google: enable it, and under '
+                '"Safelist client IDs from external projects" add the '
+                'Shopkeeper client ID, so your Shopkeeper sign-in also opens '
+                'your store database.',
+            action: copyChip(
+              'Shopkeeper client ID',
+              ShopkeeperFirebaseConfig.googleWebClientId,
+            ),
           ),
           step(
             '3',
@@ -258,22 +257,18 @@ class _FirebaseSettingsScreenState extends State<FirebaseSettingsScreen> {
           step(
             '4',
             'Project settings → Your apps → add a Web app (for the browser) '
-                'and/or an Android app for the phone with this package name '
-                'and SHA fingerprints:',
-            action: Wrap(
-              spacing: 6,
-              children: [
-                copyChip('Package name', FirebaseSettingsScreen.androidPackage),
-                copyChip('SHA-1', FirebaseSettingsScreen.releaseSha1),
-                copyChip('SHA-256', FirebaseSettingsScreen.releaseSha256),
-              ],
+                'and/or an Android app for the phone with this package name:',
+            action: copyChip(
+              'Package name',
+              FirebaseSettingsScreen.androidPackage,
             ),
           ),
           step(
             '5',
             'Copy that app\'s "firebaseConfig" snippet, tap "Paste config '
-                'snippet" below, add the Web client ID and save. Do the same '
-                'on every device of the shop.',
+                'snippet" below and save. Your Shopkeeper account remembers '
+                'it, so other devices of the same platform connect on their '
+                'own when you sign in.',
           ),
         ],
       ),
@@ -361,7 +356,7 @@ class _FirebaseSettingsScreenState extends State<FirebaseSettingsScreen> {
     final p = context.pal;
     final bool hasSaved = FirebaseService.instance.savedUserConfig != null;
     return Scaffold(
-      appBar: AppBar(title: const Text('Firebase settings')),
+      appBar: AppBar(title: const Text('Store database')),
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
@@ -415,16 +410,6 @@ class _FirebaseSettingsScreenState extends State<FirebaseSettingsScreen> {
                           'Project ID',
                           hint: 'my-shop-1234',
                           required: true,
-                        ),
-                        _field(
-                          _webClientId,
-                          'Google Web client ID (for Google Sign-In)',
-                          hint: '1234-abc.apps.googleusercontent.com',
-                        ),
-                        Text(
-                          'Needed on Android: Authentication → Sign-in method → '
-                          'Google → Web SDK configuration → Web client ID.',
-                          style: TextStyle(fontSize: 11, color: p.textMuted),
                         ),
                         const SizedBox(height: 8),
                         TextButton.icon(
@@ -518,7 +503,6 @@ class _FirebaseSettingsScreenState extends State<FirebaseSettingsScreen> {
       _authDomain,
       _storageBucket,
       _databaseUrl,
-      _webClientId,
     ]) {
       c.dispose();
     }

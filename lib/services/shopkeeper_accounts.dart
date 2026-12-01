@@ -1,0 +1,252 @@
+import 'dart:async';
+
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart';
+import 'package:shopkeeper/models/firebase_user_config.dart';
+import 'package:shopkeeper/services/app_data.dart';
+import 'package:shopkeeper/services/auth_service.dart';
+import 'package:shopkeeper/services/firebase_service.dart';
+import 'package:shopkeeper/services/store_profile.dart';
+
+/// A Shopkeeper account, as kept in the Shopkeeper database
+/// (`users/{uid}` in the app's own Firebase project).
+@immutable
+class ShopkeeperAccount {
+  const ShopkeeperAccount({
+    required this.uid,
+    required this.profile,
+    this.email = '',
+    this.displayName = '',
+    this.storeSetupComplete = false,
+    this.storeDatabases = const {},
+    this.paymentMethods = const [],
+  });
+
+  final String uid;
+  final String email;
+  final String displayName;
+
+  /// Store details and tills.
+  final StoreProfile profile;
+  final bool storeSetupComplete;
+
+  /// The store database settings per platform ("web", "android"), so a new
+  /// device of the shop connects on its own after sign-in.
+  final Map<String, FirebaseUserConfig> storeDatabases;
+
+  /// App settings: the payment methods offered at checkout.
+  final List<String> paymentMethods;
+
+  /// This Google account already has a store.
+  bool get isRegistered => storeSetupComplete || profile.setupComplete;
+
+  FirebaseUserConfig? get storeDatabaseHere =>
+      storeDatabases[ShopkeeperAccounts.platformKey];
+
+  factory ShopkeeperAccount.fromData(String uid, Map<String, dynamic> data) {
+    final dynamic rawProfile = data['storeProfile'];
+    final dynamic rawDbs = data['storeDatabases'];
+    final dynamic rawSettings = data['appSettings'];
+    return ShopkeeperAccount(
+      uid: uid,
+      email: data['email']?.toString() ?? '',
+      displayName: data['displayName']?.toString() ?? '',
+      profile: rawProfile is Map
+          ? StoreProfile.fromJson(Map<String, dynamic>.from(rawProfile))
+          : const StoreProfile(),
+      storeSetupComplete: data['storeSetupComplete'] == true,
+      storeDatabases: {
+        if (rawDbs is Map)
+          for (final MapEntry e in rawDbs.entries)
+            if (e.value is Map)
+              e.key.toString(): FirebaseUserConfig.fromJson(
+                Map<String, dynamic>.from(e.value as Map),
+              ),
+      },
+      paymentMethods: [
+        if (rawSettings is Map && rawSettings['paymentMethods'] is List)
+          for (final dynamic m in rawSettings['paymentMethods'] as List)
+            if (m.toString().trim().isNotEmpty) m.toString(),
+      ],
+    );
+  }
+}
+
+/// Setup tried to register a Google account that already has a store.
+class DuplicateAccountFailure extends AuthFailure {
+  const DuplicateAccountFailure({required this.email, required this.storeName})
+    : super(
+        'This Google account is already registered with a Shopkeeper store.',
+      );
+
+  final String email;
+  final String storeName;
+}
+
+/// The Shopkeeper database: accounts (user, store profile, tills, payment
+/// methods, store database settings). Store data (products, discounts,
+/// sales, cash book) is never written here; that goes to the store
+/// database through CloudSync.
+class ShopkeeperAccounts {
+  ShopkeeperAccounts._();
+  static final ShopkeeperAccounts instance = ShopkeeperAccounts._();
+
+  static const Duration _timeout = Duration(seconds: 20);
+
+  /// Key for this device's platform in [ShopkeeperAccount.storeDatabases].
+  static String get platformKey =>
+      kIsWeb ? 'web' : defaultTargetPlatform.name.toLowerCase();
+
+  /// Test hook: an in-memory Firestore for the Shopkeeper database.
+  @visibleForTesting
+  FirebaseFirestore? debugFirestore;
+
+  FirebaseFirestore? get _db =>
+      debugFirestore ?? FirebaseService.instance.registryFirestore;
+
+  final ValueNotifier<String?> lastError = ValueNotifier<String?>(null);
+
+  String? _uid;
+  StreamSubscription? _sub;
+
+  /// The account whose profile changes are saved and listened to.
+  String? get activeUid => _uid;
+
+  DocumentReference<Map<String, dynamic>> _doc(FirebaseFirestore db, String uid) =>
+      db.collection('users').doc(uid);
+
+  FirebaseFirestore _requireDb() {
+    final FirebaseFirestore? db = _db;
+    if (db == null) {
+      throw const AuthFailure('The Shopkeeper database is not available.');
+    }
+    return db;
+  }
+
+  /// The account for [uid], or null when this Google account has never
+  /// been registered. Throws [AuthFailure] when it can't be checked.
+  Future<ShopkeeperAccount?> fetch(String uid) async {
+    try {
+      final DocumentSnapshot<Map<String, dynamic>> snap = await _doc(
+        _requireDb(),
+        uid,
+      ).get().timeout(_timeout);
+      final Map<String, dynamic>? data = snap.data();
+      return data == null ? null : ShopkeeperAccount.fromData(uid, data);
+    } on AuthFailure {
+      rethrow;
+    } catch (e) {
+      throw AuthFailure(
+        'Your Shopkeeper account could not be checked. Check the internet '
+        'connection and try again. ($e)',
+      );
+    }
+  }
+
+  /// Registers a new store for [user]. Refuses (with
+  /// [DuplicateAccountFailure]) when the account already has one, so a
+  /// second setup never replaces an existing store.
+  Future<void> register({
+    required User user,
+    required StoreProfile profile,
+    required List<String> paymentMethods,
+    FirebaseUserConfig? storeDatabase,
+  }) async {
+    final FirebaseFirestore db = _requireDb();
+    final DocumentReference<Map<String, dynamic>> ref = _doc(db, user.uid);
+    await db.runTransaction((tx) async {
+      final DocumentSnapshot<Map<String, dynamic>> snap = await tx.get(ref);
+      final Map<String, dynamic>? data = snap.data();
+      if (data != null) {
+        final ShopkeeperAccount existing = ShopkeeperAccount.fromData(
+          user.uid,
+          data,
+        );
+        if (existing.isRegistered) {
+          throw DuplicateAccountFailure(
+            email: user.email ?? existing.email,
+            storeName: existing.profile.name,
+          );
+        }
+      }
+      tx.set(ref, {
+        'email': user.email ?? '',
+        'displayName': user.displayName ?? '',
+        'storeProfile': profile.toJson(),
+        'storeSetupComplete': true,
+        'storeDatabases': {
+          if (storeDatabase != null) platformKey: storeDatabase.toJson(),
+        },
+        'appSettings': {'paymentMethods': paymentMethods},
+        'createdAt': FieldValue.serverTimestamp(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+    }).timeout(_timeout);
+  }
+
+  /// Remembers this platform's store database settings for the account.
+  Future<void> saveStoreDatabase(String uid, FirebaseUserConfig config) async {
+    await _doc(_requireDb(), uid).set({
+      'storeDatabases': {platformKey: config.trimmed().toJson()},
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true)).timeout(_timeout);
+  }
+
+  /// Starts saving and receiving profile changes for [uid].
+  void start(String uid) {
+    stop();
+    _uid = uid;
+    final FirebaseFirestore? db = _db;
+    if (db == null) return;
+    _sub = _doc(db, uid).snapshots().listen(
+      (snap) {
+        if (_uid != uid || snap.metadata.hasPendingWrites) return;
+        final Map<String, dynamic>? data = snap.data();
+        if (data == null) return;
+        _applyRemote(ShopkeeperAccount.fromData(uid, data));
+      },
+      onError: (Object e) => lastError.value = 'Account sync stopped: $e',
+    );
+  }
+
+  void stop() {
+    _sub?.cancel();
+    _sub = null;
+    _uid = null;
+  }
+
+  /// Hooked to [AppData.onProfileSaved]: store details are saved to the
+  /// Shopkeeper database, never to the store database.
+  Future<void> onProfileSaved(String namespace, StoreProfile profile) async {
+    final FirebaseFirestore? db = _db;
+    if (db == null || namespace != _uid) return;
+    try {
+      await _doc(db, namespace).set({
+        'storeProfile': profile.toJson(),
+        'storeSetupComplete': profile.setupComplete,
+        'updatedAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true)).timeout(_timeout);
+      lastError.value = null;
+    } catch (e) {
+      lastError.value = 'Store details not saved to your account yet: $e';
+    }
+  }
+
+  /// A newer profile (from another device) replaces this device's copy;
+  /// payment methods follow the account.
+  void _applyRemote(ShopkeeperAccount account) {
+    if (account.paymentMethods.isNotEmpty) {
+      AppData.instance.setPaymentMethods(account.paymentMethods);
+    }
+    final StoreProfile remote = account.profile;
+    final StoreProfile local = StoreProfileState.current;
+    final bool newer = (remote.updatedAt ?? DateTime(2000)).isAfter(
+      local.updatedAt ?? DateTime(2000),
+    );
+    if (!remote.setupComplete || !newer) return;
+    AppData.instance.applyRemoteProfile(remote).then((_) {
+      AppData.instance.notifyRemoteChange();
+    });
+  }
+}

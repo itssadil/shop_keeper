@@ -9,65 +9,94 @@ building for each platform, and printers.
 
 ```powershell
 flutter pub get
-flutter run
+flutter run --dart-define-from-file=firebase_config.json
 ```
 
-The app has **no built-in Firebase project**. Every shop connects its own
-project on each device (welcome screen → *Connect my Firebase project*, or
-during store setup). The values are saved on that device only.
+`firebase_config.json` (project root, **git-ignored**) holds the settings of
+the **Shopkeeper database**: the app's own Firebase project
+(`shopkeeper-pos-8cf87`). Keys: `FIREBASE_PROJECT_ID`,
+`FIREBASE_MESSAGING_SENDER_ID`, `FIREBASE_AUTH_DOMAIN`,
+`FIREBASE_STORAGE_BUCKET`, `FIREBASE_WEB_API_KEY`, `FIREBASE_WEB_APP_ID`,
+`FIREBASE_ANDROID_API_KEY`, `FIREBASE_ANDROID_APP_ID`, `GOOGLE_WEB_CLIENT_ID`
+(Authentication → Sign-in method → Google → Web SDK configuration). On
+Android the same project also comes from `google-services.json`. Without the
+file, sign-in isn't available (the demo still works).
 
-Optional build setting: `APP_CHECK_WEB_SITE_KEY` (reCAPTCHA v3 site key for
-App Check on the web, see §5) can be passed with
-`--dart-define=APP_CHECK_WEB_SITE_KEY=...`.
+Optional: `APP_CHECK_WEB_SITE_KEY` (reCAPTCHA v3 site key, see §5).
 
 ---
 
-## 2. Each shop's Firebase project
+## 2. Two databases
 
-The app shows these steps under **Firebase settings → First time? Create
-your Firebase project**, with copy buttons:
+| | Shopkeeper database | Store database |
+|---|---|---|
+| Firebase project | the app's own (`shopkeeper-pos-8cf87`) | each shop's own project |
+| Holds | Shopkeeper accounts: email, **store profile and tills**, **payment methods**, each platform's store database settings | **products, discounts, sales, sale revisions, cash book** |
+| Written when | store setup finishes; store details, tills or payment methods change | products, discounts, sales, refunds, cash entries change |
+| Path | `users/{uid}` (one document per account) | `users/{storeUid}/…` collections |
+| Rules | `firestore.shopkeeper.rules` | `firestore.rules` |
+
+**One Google sign-in opens both.** The app signs in to the Shopkeeper
+project with Google and reuses the same Google credential for the shop's
+project. For that, every store project must **safelist Shopkeeper's Web
+client ID** (Authentication → Sign-in method → Google → *Safelist client IDs
+from external projects*). Without it the store database refuses the sign-in
+and setup stops with that instruction (nothing is registered).
+
+### Sign-in and setup
+
+- **Sign in with Google** → is the Google account registered in the
+  Shopkeeper database?
+  - **yes** → its store profile, tills and payment methods load from the
+    account; this device connects to the account's store database (the
+    settings saved with the account for this platform) → **home**. If the
+    account has no settings for this platform yet, the store database step
+    asks for them once and saves them with the account.
+  - **no** → signed out again and sent to **Set up a new store** with a note.
+- **Set up a new store** → 1 store details → 2 store database → 3 Sign in
+  with Google. Step 3 checks the Shopkeeper database first: an account that
+  already has a store is **not registered again**. A warning explains this
+  and offers *Sign in to "<store>"* (opens that store without a second Google
+  prompt) or *Use another account*. Otherwise the account is registered and
+  the store opens.
+- Switching account or signing out clears the previous account's data from
+  memory, stops its syncing, and on sign-in the device switches to the new
+  account's store database, so nothing carries over between accounts.
+
+### Each shop's store project
+
+The app shows these steps under **Store database → First time? Create your
+Firebase project**, with copy buttons:
 
 1. Create a project at https://console.firebase.google.com (Spark plan).
-2. **Authentication → Sign-in method → Google**: enable. Note the **Web
-   client ID** (Web SDK configuration).
+2. **Authentication → Sign-in method → Google**: enable, and add the
+   **Shopkeeper client ID** under *Safelist client IDs from external
+   projects*.
 3. **Firestore Database → Create database** (production mode), then
-   **Rules**: paste `firestore.rules` (in-app: *Copy security rules*) → Publish.
-4. **Project settings → Your apps**: add a **Web app** (for browsers) and/or
-   an **Android app** with package `shop.shopkeeper.shopkeeper` and the
-   release SHA-1 / SHA-256 below (plus the debug ones for debug builds).
-5. On each device: copy that app's `firebaseConfig` snippet → *Paste config
-   snippet* → add the Web client ID (required on Android) → **Save and
-   connect**.
-
-Use the **same project and the same Google account on every device** of the
-shop (web, Android): they then open the same store and stay in sync.
+   **Rules**: paste `firestore.rules` (*Copy security rules*) → Publish.
+4. **Project settings → Your apps**: add a **Web app** and/or an **Android
+   app** with package `shop.shopkeeper.shopkeeper` (no SHA fingerprints
+   needed: Google sign-in goes through the Shopkeeper project).
+5. Copy that app's `firebaseConfig` snippet → *Paste config snippet* →
+   **Save and connect**. The settings are saved with the account, so the
+   shop's other devices of the same platform connect on their own.
 
 These values identify the project; they are not passwords. Access is
 protected by the Firestore rules (and App Check once enforced).
 
-The development project `shopkeeper-pos-8cf87` (europe-west2) is now just
-one such shop project. Its `google-services.json` stays in the Android build
-for crash reporting only (Crashlytics); no shop data goes there unless a
-device is connected to that project.
-
 ### Firestore security rules
 
-The rules are in `firestore.rules` (bundled into the app so the owner can
-copy them). Paste them into Firestore → Rules → Publish, or deploy with the
-Firebase CLI: `firebase deploy --only firestore:rules`.
+- **Store database** – `firestore.rules`: each shop's data lives under
+  `users/{uid}`, only that signed-in user can read or write it; `sales`,
+  `saleRevisions` and `cashEntries` are append-only; everything else denied.
+- **Shopkeeper database** – `firestore.shopkeeper.rules`: only the account
+  document `users/{uid}`, owner only. The development project currently
+  doubles as a store database, so it keeps `firestore.rules` (which also
+  allows the account document).
 
-What they enforce:
-
-- each shop's data lives under `users/{uid}` and only that signed-in user can
-  read or write it;
-- `sales`, `saleRevisions` and `cashEntries` can be **created but never
-  changed or deleted** (append-only history);
-- everything else is denied.
-
-### Data layout (multi-device sync)
+### Data layout (store database)
 
 ```
-users/{uid}                    store profile
 users/{uid}/products/{id}      one per product; `stock` is an atomic counter
 users/{uid}/discounts/{id}     one per discount; `remainingUses` counter
 users/{uid}/sales/{saleId}     the sale as first synced (never updated)
@@ -139,18 +168,19 @@ to the standard account chooser. If it still fails:
    the installed APK must be in Firebase → Project settings → Shopkeeper
    Android (both keys above already are). An APK built on another PC uses
    that PC's debug key; add its SHA-1/SHA-256 first.
-4. **The device has the Web client ID**: Firebase settings on the phone
-   must include the Web client ID of the shop's project (Credential
-   Manager needs it), and the shop's project must have the Android app with
-   the SHA-1 of the key that signed the APK.
+4. **The build has the Shopkeeper settings**: build with
+   `--dart-define-from-file=firebase_config.json` (its `GOOGLE_WEB_CLIENT_ID`
+   is what Credential Manager uses). If Google sign-in works but the store
+   database refuses it, the shop's project hasn't safelisted that client ID
+   (§2).
 5. Check **Profile → Error log**: failed sign-ins are recorded with the
    technical cause (e.g. `GoogleSignInException(unknownError): …`).
 
 ### Building
 
 ```powershell
-flutter build apk --release
-flutter build appbundle --release
+flutter build apk --release --dart-define-from-file=firebase_config.json
+flutter build appbundle --release --dart-define-from-file=firebase_config.json
 ```
 
 **Gradle "Unable to establish loopback connection"**: on this PC Gradle's
@@ -158,7 +188,7 @@ Java process can't open its local socket because the user folder path has a
 space. Run the build with:
 
 ```powershell
-$env:JAVA_TOOL_OPTIONS = "-Djdk.net.unixdomain.tmpdir=C:/Temp/jdk-uds"; flutter build apk --debug
+$env:JAVA_TOOL_OPTIONS = "-Djdk.net.unixdomain.tmpdir=C:/Temp/jdk-uds"; flutter build apk --debug --dart-define-from-file=firebase_config.json
 ```
 
 (create `C:\Temp\jdk-uds` first). To make it permanent, set
@@ -175,7 +205,7 @@ $env:JAVA_TOOL_OPTIONS = "-Djdk.net.unixdomain.tmpdir=C:/Temp/jdk-uds"; flutter 
 3. Build:
 
 ```powershell
-flutter build windows --release
+flutter build windows --release --dart-define-from-file=firebase_config.json
 ```
 
 The first build downloads the Firebase C++ SDK and SQLite, so it takes a
@@ -229,8 +259,8 @@ The welcome screen offers:
 
 | Option | What happens |
 |---|---|
-| **Sign in with Google** | If this device has no Firebase settings yet, they are asked for first (the shop's own project). Then Google sign-in: an account with a store opens it (/home); an account without one goes through the same three setup steps (Firebase and sign-in already ticked). |
-| **Set up a new store** | Three steps, in this order: **1 Store details** → **2 Your own Firebase project** → **3 Sign in with Google**. The store then lives in that account and syncs to every device signed in to it (web and Android). Not offered on Windows, where Google sign-in isn't available. |
+| **Sign in with Google** | Checks the Shopkeeper database: a registered account opens its store (home); an account without a store is sent to **Set up a new store** (see §2). |
+| **Set up a new store** | Three steps, in this order: **1 Store details** → **2 Store database (your own Firebase project)** → **3 Sign in with Google**. The store then lives in that account and syncs to every device signed in to it (web and Android). Not offered on Windows, where Google sign-in isn't available. |
 | **Try the demo** | A sample store with products, discounts and three sales. Nothing is saved anywhere: restarting the app or tapping **Exit demo** resets it to the original demo, and nothing from the demo reaches a real store. |
 
 **Setup guardrails**

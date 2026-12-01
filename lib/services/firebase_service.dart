@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shopkeeper/models/firebase_user_config.dart';
 import 'package:shopkeeper/services/app_hardening.dart';
 import 'package:shopkeeper/services/local_store.dart';
+import 'package:shopkeeper/services/shopkeeper_firebase_config.dart';
 
 /// Whether Firebase is running. Every shop uses its own Firebase project;
 /// the app has no shared one.
@@ -39,15 +40,73 @@ class FirebaseStatus {
   bool get isReady => source != FirebaseSource.none;
 }
 
-/// Starts Firebase with the owner's own project settings, when saved.
+/// Runs the two Firebase projects the app talks to:
 ///
-/// A user config is started as a separately named Firebase app, named after
-/// the config's fingerprint. Changing the config starts a new app instead of
-/// re-using the old one, so Auth and Firestore never keep talking to the
-/// previous project.
+/// - the **Shopkeeper database** ([registryApp]): the app's own project,
+///   the default Firebase app. Shopkeeper accounts live there;
+/// - the **store database** ([app]): the shop's own project, from the
+///   settings saved on this device. Products, discounts, sales and the cash
+///   book live there.
+///
+/// The store project is started as a separately named Firebase app, named
+/// after the config's fingerprint. Changing the config starts a new app
+/// instead of re-using the old one, so Auth and Firestore never keep talking
+/// to the previous project (and never share its cache).
 class FirebaseService {
   FirebaseService._();
   static final FirebaseService instance = FirebaseService._();
+
+  // ---------------------------------------------------------------------------
+  // Shopkeeper database
+  // ---------------------------------------------------------------------------
+
+  FirebaseApp? _registryApp;
+  Future<bool>? _registryInit;
+
+  FirebaseApp? get registryApp => _registryApp;
+  bool get registryReady => _registryApp != null;
+
+  FirebaseAuth? get registryAuth {
+    final FirebaseApp? a = _registryApp;
+    return a == null ? null : FirebaseAuth.instanceFor(app: a);
+  }
+
+  FirebaseFirestore? get registryFirestore {
+    final FirebaseApp? a = _registryApp;
+    return a == null ? null : FirebaseFirestore.instanceFor(app: a);
+  }
+
+  /// Starts the Shopkeeper project once. Returns false when this build has
+  /// no Shopkeeper settings (then sign-in is unavailable; the demo works).
+  Future<bool> ensureRegistry() => _registryInit ??= _startRegistry();
+
+  Future<bool> _startRegistry() async {
+    try {
+      if (Firebase.apps.any((a) => a.name == defaultFirebaseAppName)) {
+        _registryApp = Firebase.app();
+        return true;
+      }
+      final FirebaseUserConfig? config =
+          ShopkeeperFirebaseConfig.forCurrentPlatform();
+      // Android can start from google-services.json; elsewhere the build
+      // must carry the settings.
+      if (config == null &&
+          (kIsWeb || defaultTargetPlatform != TargetPlatform.android)) {
+        return false;
+      }
+      _registryApp = await Firebase.initializeApp(
+        options: config?.toOptions(),
+      ).timeout(_initTimeout);
+      return true;
+    } catch (e) {
+      debugPrint('FirebaseService: Shopkeeper database unavailable: $e');
+      return false;
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Store database
+  // ---------------------------------------------------------------------------
 
   static const String _appNamePrefix = 'shopkeeper-user-';
   static const Duration _initTimeout = Duration(seconds: 12);
@@ -124,8 +183,14 @@ class FirebaseService {
   }
 
   static const String notConfiguredMessage =
-      'Connect your own Firebase project on this device to sign in and keep '
-      'your store backed up and in sync.';
+      'Connect your store database (your own Firebase project) on this '
+      'device.';
+
+  /// The store database settings this device uses, if they're for
+  /// [config]'s project and app (used to tell whether an account's store
+  /// is already connected here).
+  bool isConnectedTo(FirebaseUserConfig config) =>
+      isReady && savedUserConfig?.fingerprint == config.trimmed().fingerprint;
 
   Future<FirebaseApp> _startUserApp(FirebaseUserConfig config) async {
     final String name = '$_appNamePrefix${config.fingerprint}';

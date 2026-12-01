@@ -10,7 +10,6 @@ import 'package:shopkeeper/services/error_reporter.dart';
 import 'package:shopkeeper/services/firebase_service.dart';
 import 'package:shopkeeper/services/json_codec.dart';
 import 'package:shopkeeper/services/local_store.dart';
-import 'package:shopkeeper/services/store_profile.dart';
 import 'package:shopkeeper/sync/sync_logic.dart';
 import 'package:shopkeeper/utils/lists.dart';
 import 'package:shopkeeper/utils/product_pricing_helper.dart';
@@ -93,8 +92,10 @@ class SyncState {
   }
 }
 
-/// Keeps the signed-in shop in sync with Cloud Firestore, safely across
-/// several devices.
+/// Keeps the shop's operational data in sync with its store database (the
+/// shop's own Firebase project), safely across several
+/// devices. (Store details and tills live in the Shopkeeper database; see
+/// ShopkeeperAccounts.)
 ///
 /// Layout under `users/{uid}`:
 ///
@@ -126,6 +127,15 @@ class CloudSync {
   final ValueNotifier<DateTime?> lastSyncedAt = ValueNotifier<DateTime?>(null);
 
   String? _uid;
+
+  /// Bumped by every start and stop, so a sync still running for an old
+  /// session (e.g. after a quick account switch) never attaches to the new
+  /// one.
+  int _generation = 0;
+
+  /// The local account the synced data belongs to (the Shopkeeper account
+  /// id), which differs from the user id inside the store project.
+  String? _namespace;
   SyncState _state = SyncState();
   final List<StreamSubscription> _subs = [];
   bool _pushing = false;
@@ -135,9 +145,8 @@ class CloudSync {
   /// Hooks into [AppData] so every local save is also uploaded.
   void attach() {
     AppData.instance.onSnapshotSaved = (namespace, _) async {
-      if (namespace == _uid) await push();
+      if (namespace == _namespace) await push();
     };
-    AppData.instance.onProfileSaved = _onProfileSaved;
   }
 
   /// Test hooks: an in-memory Firestore and a signed-in user.
@@ -187,55 +196,24 @@ class CloudSync {
     await LocalStore.instance.writeJson(_stateKey(uid), _state.toJson());
   }
 
-  /// Downloads changes for [user], merges them, uploads local changes and
-  /// starts live listeners. Never throws: offline, the app keeps working
-  /// and catches up later.
-  Completer<void> _profileReady = Completer<void>()..complete();
-
-  /// Completes once the store profile has been downloaded (or that failed)
-  /// during [syncAfterSignIn]. The app waits only for this before choosing
-  /// between store setup and home; the rest syncs in the background.
-  Future<void> get profileReady => _profileReady.future;
-
-  /// True once [profileReady] completed with the cloud store profile really
-  /// downloaded and merged (false when offline or it timed out). New-store
-  /// setup needs this before it can mark a store as set up.
-  bool get profileLoaded => _profileLoaded;
-  bool _profileLoaded = false;
-
-  Future<void> syncAfterSignIn(User user) async {
-    _profileReady = Completer<void>();
-    _profileLoaded = false;
-    try {
-      await _syncAfterSignIn(user);
-    } finally {
-      if (!_profileReady.isCompleted) _profileReady.complete();
-    }
-  }
-
-  Future<void> _syncAfterSignIn(User user) async {
+  /// Downloads changes for the store database user [user], merges them
+  /// into the account [namespace], uploads local changes and starts live
+  /// listeners. Never throws: offline, the app keeps working and catches up
+  /// later.
+  Future<void> syncAfterSignIn(User user, {required String namespace}) async {
     await stop();
+    final int generation = ++_generation;
     final FirebaseFirestore? db = _db;
     if (db == null) return;
     _uid = user.uid;
+    _namespace = namespace;
     final dynamic saved = LocalStore.instance.readJson(_stateKey(user.uid));
     _state = SyncState.fromJson(saved is Map<String, dynamic> ? saved : null);
 
     try {
-      try {
-        final DocumentSnapshot<Map<String, dynamic>> profileDoc = await db
-            .collection('users')
-            .doc(user.uid)
-            .get()
-            .timeout(_timeout);
-        await _mergeProfile(profileDoc, user);
-        _profileLoaded = true;
-      } finally {
-        if (!_profileReady.isCompleted) _profileReady.complete();
-      }
-
       for (final String name in _collections) {
         await _pull(db, user.uid, name);
+        if (generation != _generation) return; // stopped meanwhile
       }
       await _migrateLegacyCatalog(db, user.uid);
       _state.initialPullDone = true;
@@ -248,17 +226,22 @@ class CloudSync {
       ErrorReporter.instance.report(e, st, context: 'Cloud sync');
     }
 
+    if (generation != _generation) return;
     await push();
+    if (generation != _generation) return;
     _listen(db, user.uid);
   }
 
   /// Stops live listeners (sign-out / account switch).
   Future<void> stop() async {
-    for (final StreamSubscription s in _subs) {
+    _generation++;
+    final List<StreamSubscription> subs = List.of(_subs);
+    _subs.clear();
+    for (final StreamSubscription s in subs) {
       await s.cancel();
     }
-    _subs.clear();
     _uid = null;
+    _namespace = null;
   }
 
   // ---------------------------------------------------------------------------
@@ -286,35 +269,11 @@ class CloudSync {
       uid,
       name,
     ).get().timeout(_timeout);
+    if (_uid != uid) return; // stopped or switched while downloading
     _applyDocs(name, snap.docs);
   }
 
   void _listen(FirebaseFirestore db, String uid) {
-    // The store profile (details and tills): a newer one from another
-    // device replaces this device's copy straight away.
-    _subs.add(
-      db.collection('users').doc(uid).snapshots().listen(
-        (doc) {
-          if (_uid != uid || doc.metadata.hasPendingWrites) return;
-          final dynamic raw = doc.data()?['storeProfile'];
-          if (raw is! Map) return;
-          final StoreProfile remote = StoreProfile.fromJson(
-            Map<String, dynamic>.from(raw),
-          );
-          final StoreProfile local = StoreProfileState.current;
-          final bool newer = (remote.updatedAt ?? DateTime(2000)).isAfter(
-            local.updatedAt ?? DateTime(2000),
-          );
-          if (!remote.setupComplete || !newer) return;
-          AppData.instance.applyRemoteProfile(remote).then((_) {
-            AppData.instance.notifyRemoteChange();
-          });
-        },
-        onError: (Object e) {
-          lastError.value = 'Live sync stopped: ${_describe(e)}';
-        },
-      ),
-    );
     for (final String name in _collections) {
       final Query<Map<String, dynamic>> query = _state.marks[name] == null
           ? _col(db, uid, name)
@@ -558,6 +517,8 @@ class CloudSync {
     final FirebaseFirestore? db = _db;
     final User? user = _user;
     if (uid == null || db == null || user == null || user.uid != uid) return;
+    // Never upload another account's data (e.g. right after switching).
+    if (AppData.instance.namespace != _namespace) return;
     if (_pushing) {
       _pushAgain = true;
       return;
@@ -740,55 +701,6 @@ class CloudSync {
           'serverUpdatedAt': FieldValue.serverTimestamp(),
         }),
       );
-    }
-  }
-
-  // ---------------------------------------------------------------------------
-  // Store profile
-  // ---------------------------------------------------------------------------
-
-  Future<void> _mergeProfile(
-    DocumentSnapshot<Map<String, dynamic>> doc,
-    User user,
-  ) async {
-    final StoreProfile local = StoreProfileState.current;
-    final dynamic raw = doc.data()?['storeProfile'];
-    final StoreProfile? remote = raw is Map
-        ? StoreProfile.fromJson(Map<String, dynamic>.from(raw))
-        : null;
-
-    final bool useRemote =
-        remote != null &&
-        (!local.setupComplete ||
-            (remote.setupComplete &&
-                (remote.updatedAt ?? DateTime(2000)).isAfter(
-                  local.updatedAt ?? DateTime(2000),
-                )));
-
-    if (useRemote) {
-      await AppData.instance.applyRemoteProfile(remote);
-    } else if (local.setupComplete) {
-      await _onProfileSaved(user.uid, local);
-    }
-  }
-
-  Future<void> _onProfileSaved(String namespace, StoreProfile profile) async {
-    final FirebaseFirestore? db = _db;
-    final User? user = _user;
-    if (db == null || user == null || user.uid != namespace) return;
-    try {
-      await db
-          .collection('users')
-          .doc(user.uid)
-          .set({
-            'storeProfile': profile.toJson(),
-            'storeSetupComplete': profile.setupComplete,
-            'email': user.email,
-            'updatedAt': FieldValue.serverTimestamp(),
-          }, SetOptions(merge: true))
-          .timeout(_timeout);
-    } catch (e) {
-      lastError.value = 'Cloud backup pending: ${_describe(e)}';
     }
   }
 

@@ -37,6 +37,10 @@ class _StoreProfileSetupScreenState extends State<StoreProfileSetupScreen> {
   late String _selectedCurrency;
   bool _saving = false;
 
+  /// Why the owner landed here (e.g. signed in with a Google account that
+  /// has no store yet).
+  final String? _notice = AppFlow.instance.takeNotice();
+
   @override
   void initState() {
     super.initState();
@@ -47,7 +51,9 @@ class _StoreProfileSetupScreenState extends State<StoreProfileSetupScreen> {
     String pick(String value) => fresh ? '' : value;
 
     _name = TextEditingController(text: pick(profile.name));
-    _prefix = TextEditingController(text: pick(profile.receiptPrefix));
+    _prefix = TextEditingController(
+      text: StoreProfile.cleanPrefix(pick(profile.receiptPrefix)),
+    );
     _address = TextEditingController(text: pick(profile.address));
     _phone = TextEditingController(text: pick(profile.phone));
     _email = TextEditingController(
@@ -81,9 +87,10 @@ class _StoreProfileSetupScreenState extends State<StoreProfileSetupScreen> {
     setState(() => _saving = true);
 
     final String name = _name.text.trim();
-    final String prefix = _prefix.text.trim().isEmpty
+    final String typed = StoreProfile.cleanPrefix(_prefix.text);
+    final String prefix = typed.isEmpty
         ? StoreProfile.prefixFromName(name)
-        : _prefix.text.trim().toUpperCase();
+        : typed;
 
     final StoreProfile updated = StoreProfileState.current.copyWith(
       name: name,
@@ -149,6 +156,27 @@ class _StoreProfileSetupScreenState extends State<StoreProfileSetupScreen> {
                     if (!widget.isEditing) ...[
                       const SetupSteps(current: 1),
                       const SizedBox(height: 14),
+                      if (_notice != null) ...[
+                        SurfaceCard(
+                          color: p.warning.withValues(alpha: 0.10),
+                          borderColor: p.warning.withValues(alpha: 0.4),
+                          padding: const EdgeInsets.all(12),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Icon(Icons.info_outline_rounded, color: p.warning),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  _notice,
+                                  style: TextStyle(color: p.textPrimary),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                      ],
                     ],
                     if (!widget.isEditing) ...[
                       Text(
@@ -190,16 +218,33 @@ class _StoreProfileSetupScreenState extends State<StoreProfileSetupScreen> {
                           TextFormField(
                             controller: _prefix,
                             textCapitalization: TextCapitalization.characters,
-                            maxLength: 4,
+                            maxLength: StoreProfile.maxPrefixLength,
+                            maxLengthEnforcement: MaxLengthEnforcement.enforced,
                             inputFormatters: [
                               FilteringTextInputFormatter.allow(
                                 RegExp('[A-Za-z0-9]'),
                               ),
+                              LengthLimitingTextInputFormatter(
+                                StoreProfile.maxPrefixLength,
+                              ),
+                              // Shown as it will be printed: upper case.
+                              TextInputFormatter.withFunction(
+                                (_, value) => value.copyWith(
+                                  text: value.text.toUpperCase(),
+                                ),
+                              ),
                             ],
                             decoration: const InputDecoration(
-                              labelText: 'Receipt prefix',
-                              hintText: 'Leave empty to use your initials',
+                              labelText: 'Shop prefix (max 2)',
+                              hintText: 'e.g. TS. Empty = your initials',
+                              helperText:
+                                  'Starts every receipt number, e.g. TS011226-…',
                             ),
+                            validator: (v) =>
+                                (v ?? '').trim().length >
+                                    StoreProfile.maxPrefixLength
+                                ? 'At most 2 letters or digits'
+                                : null,
                           ),
                           const SizedBox(height: 4),
                           ClearableTextField(

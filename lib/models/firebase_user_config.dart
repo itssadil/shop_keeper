@@ -18,7 +18,6 @@ class FirebaseUserConfig {
     this.storageBucket = '',
     this.databaseURL = '',
     this.measurementId = '',
-    this.googleWebClientId = '',
   });
 
   final String apiKey;
@@ -30,12 +29,6 @@ class FirebaseUserConfig {
   final String databaseURL;
   final String measurementId;
 
-  /// OAuth "Web client ID" (…apps.googleusercontent.com) from
-  /// Authentication → Sign-in method → Google → Web SDK configuration.
-  /// Android needs it for Google Sign-In when there is no
-  /// google-services.json in the app.
-  final String googleWebClientId;
-
   FirebaseUserConfig trimmed() => FirebaseUserConfig(
     apiKey: apiKey.trim(),
     appId: appId.trim(),
@@ -45,7 +38,6 @@ class FirebaseUserConfig {
     storageBucket: storageBucket.trim(),
     databaseURL: databaseURL.trim(),
     measurementId: measurementId.trim(),
-    googleWebClientId: googleWebClientId.trim(),
   );
 
   /// Problems that would stop Firebase from working, in plain language.
@@ -103,17 +95,6 @@ class FirebaseUserConfig {
       }
     }
 
-    if (c.googleWebClientId.isEmpty) {
-      // Android's Google sign-in (Credential Manager) can't work without it.
-      if (!web && os == TargetPlatform.android) {
-        errors.add('Google Web client ID is required on Android '
-            '(Authentication → Sign-in method → Google → Web SDK '
-            'configuration).');
-      }
-    } else if (!c.googleWebClientId.endsWith('.apps.googleusercontent.com')) {
-      errors.add('Google Web client ID should end with '
-          '".apps.googleusercontent.com".');
-    }
     if (c.databaseURL.isNotEmpty && !c.databaseURL.startsWith('https://')) {
       errors.add('Database URL should start with https://');
     }
@@ -166,7 +147,6 @@ class FirebaseUserConfig {
     'storageBucket': storageBucket,
     'databaseURL': databaseURL,
     'measurementId': measurementId,
-    'googleWebClientId': googleWebClientId,
   };
 
   factory FirebaseUserConfig.fromJson(Map<String, dynamic> json) {
@@ -180,7 +160,6 @@ class FirebaseUserConfig {
       storageBucket: s('storageBucket'),
       databaseURL: s('databaseURL'),
       measurementId: s('measurementId'),
-      googleWebClientId: s('googleWebClientId'),
     );
   }
 

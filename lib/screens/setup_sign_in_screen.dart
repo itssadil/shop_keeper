@@ -3,13 +3,17 @@ import 'package:shopkeeper/services/app_flow.dart';
 import 'package:shopkeeper/services/auth_service.dart';
 import 'package:shopkeeper/services/firebase_service.dart';
 import 'package:shopkeeper/services/local_store.dart';
+import 'package:shopkeeper/services/shopkeeper_accounts.dart';
 import 'package:shopkeeper/services/store_profile.dart';
 import 'package:shopkeeper/theme/app_theme.dart';
 import 'package:shopkeeper/theme/app_widgets.dart';
+import 'package:shopkeeper/widgets/google_mark.dart';
 import 'package:shopkeeper/widgets/setup_steps.dart';
 
-/// New-store setup, step 3 of 3: Google sign-in. A successful sign-in is
-/// what finishes the setup and links the store to the account.
+/// New-store setup, step 3 of 3: Google sign-in, which registers the store
+/// in the Shopkeeper database and finishes setup. A Google account that
+/// already has a store is not registered again: a warning offers to open
+/// that store instead.
 class SetupSignInScreen extends StatefulWidget {
   const SetupSignInScreen({super.key});
 
@@ -31,12 +35,61 @@ class _SetupSignInScreenState extends State<SetupSignInScreen> {
       final String route = await action();
       if (!mounted) return;
       Navigator.of(context).pushNamedAndRemoveUntil(route, (_) => false);
+    } on DuplicateAccountFailure catch (e) {
+      if (mounted) setState(() => _busy = false);
+      await _showDuplicate(e);
     } on AuthFailure catch (e) {
       if (mounted) setState(() => _error = e.cancelled ? null : e.message);
     } catch (e) {
       if (mounted) setState(() => _error = 'Something went wrong: $e');
     } finally {
       if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /// The Google account already has a store: nothing was created. Offer to
+  /// open that store, or to use another Google account.
+  Future<void> _showDuplicate(DuplicateAccountFailure e) async {
+    final bool? openExisting = await showDialog<bool>(
+      context: context,
+      builder: (ctx) {
+        final p = ctx.pal;
+        return AlertDialog(
+          icon: Icon(Icons.warning_amber_rounded, color: p.warning, size: 32),
+          title: const Text('This Google account already has a store'),
+          content: Text(
+            '${e.email} is already registered with Shopkeeper'
+            '${e.storeName.trim().isEmpty ? '' : ' for "${e.storeName}"'}. '
+            'A second store was not created and nothing was changed.\n\n'
+            'Sign in to that store, or go back and use another Google '
+            'account for this new store.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Use another account'),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: Text(
+                e.storeName.trim().isEmpty
+                    ? 'Sign in to my store'
+                    : 'Sign in to "${e.storeName}"',
+              ),
+            ),
+          ],
+        );
+      },
+    );
+    if (!mounted) return;
+    if (openExisting == true) {
+      await _run(AppFlow.instance.openExistingStoreInstead);
+    } else {
+      setState(
+        () => _error =
+            '${e.email} already has a store. Sign in with another Google '
+            'account to register this one.',
+      );
     }
   }
 
@@ -63,8 +116,6 @@ class _SetupSignInScreenState extends State<SetupSignInScreen> {
     final AppFlow flow = AppFlow.instance;
     final bool canSignIn = flow.canLinkToCloud;
     final String storeName = StoreProfileState.current.name;
-    // Came here through "Sign in with Google": already signed in.
-    final String? signedInAs = flow.currentUser?.email;
 
     return Scaffold(
       appBar: AppBar(
@@ -90,11 +141,8 @@ class _SetupSignInScreenState extends State<SetupSignInScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            signedInAs != null
-                                ? 'Signed in as $signedInAs. Finish setting '
-                                      'up "$storeName" for this account.'
-                                : 'Sign in with Google to finish setting up '
-                                      '"$storeName".',
+                            'Sign in with Google to finish setting up '
+                            '"$storeName".',
                             style: TextStyle(
                               fontWeight: FontWeight.w700,
                               color: p.textPrimary,
@@ -102,9 +150,14 @@ class _SetupSignInScreenState extends State<SetupSignInScreen> {
                           ),
                           const SizedBox(height: 12),
                           _point(
+                            Icons.person_outline_rounded,
+                            'Your Shopkeeper account keeps the store details, '
+                            'tills and settings.',
+                          ),
+                          _point(
                             Icons.cloud_done_rounded,
-                            'Products, sales and the cash book are backed up '
-                            'to ${status.projectId ?? 'Firebase'}.',
+                            'Products, sales and the cash book go to your '
+                            'store database (${status.projectId ?? 'Firebase'}).',
                           ),
                           _point(
                             Icons.devices_rounded,
@@ -113,8 +166,9 @@ class _SetupSignInScreenState extends State<SetupSignInScreen> {
                           ),
                           _point(
                             Icons.info_outline_rounded,
-                            'If this Google account already has a store, '
-                            'that store opens instead.',
+                            'A Google account can have one store. If it '
+                            'already has one, you\'ll be asked before '
+                            'anything happens.',
                           ),
                         ],
                       ),
@@ -129,33 +183,17 @@ class _SetupSignInScreenState extends State<SetupSignInScreen> {
                         style: TextStyle(color: p.warning),
                       )
                     else ...[
-                      ElevatedButton.icon(
-                        onPressed: _busy || !firebaseReady
-                            ? null
-                            : () => _run(flow.finishNewStoreSetup),
-                        icon: _busy
-                            ? const SizedBox(
-                                width: 18,
-                                height: 18,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                ),
-                              )
-                            : Icon(
-                                signedInAs != null
-                                    ? Icons.check_rounded
-                                    : Icons.login_rounded,
-                              ),
-                        label: Text(
-                          signedInAs != null
-                              ? 'Finish setup'
-                              : 'Sign in with Google',
-                        ),
+                      GoogleSignInButton(
+                        busy: _busy,
+                        onPressed: firebaseReady
+                            ? () => _run(flow.finishNewStoreSetup)
+                            : null,
                       ),
                       if (!firebaseReady) ...[
                         const SizedBox(height: 8),
                         Text(
-                          'Firebase is not connected. Go back to step 2.',
+                          'Your store database is not connected. Go back to '
+                          'step 2.',
                           textAlign: TextAlign.center,
                           style: TextStyle(fontSize: 12, color: p.warning),
                         ),
@@ -179,7 +217,7 @@ class _SetupSignInScreenState extends State<SetupSignInScreen> {
                           : () => _run(
                               () => flow.goToStep(OnboardingStep.firebase),
                             ),
-                      child: const Text('Back to Firebase setup'),
+                      child: const Text('Back to store database'),
                     ),
                   ],
                 );

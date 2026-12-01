@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:shopkeeper/services/error_reporter.dart';
 import 'package:shopkeeper/services/firebase_service.dart';
+import 'package:shopkeeper/services/shopkeeper_firebase_config.dart';
 
 /// A sign-in problem with a message that can be shown to the shop owner.
 class AuthFailure implements Exception {
@@ -17,11 +18,26 @@ class AuthFailure implements Exception {
   String toString() => message;
 }
 
-/// Google Sign-In through Firebase Auth.
+/// A finished Google sign-in: the Shopkeeper account and the Google
+/// credential, which also opens the store database.
+class GoogleLogin {
+  const GoogleLogin(this.user, this.credential);
+
+  /// The user in the Shopkeeper database (the account identity).
+  final User user;
+
+  /// The Google credential, reused to sign in to the store database (the
+  /// store project safelists Shopkeeper's client ID). Valid for about an
+  /// hour.
+  final AuthCredential credential;
+}
+
+/// Google sign-in, once, into both projects:
 ///
-/// - Web: Firebase's own Google popup (no extra client ID needed).
-/// - Android / iOS: the google_sign_in package gets a Google ID token, which
-///   is exchanged for a Firebase user.
+/// 1. the Shopkeeper database (the app's project) with Google: web uses
+///    Firebase's popup, Android/iOS get an ID token from google_sign_in
+///    (Shopkeeper's Web client ID);
+/// 2. the store database (the shop's project) with the same credential.
 /// - Windows / Linux / macOS desktop: not supported by Google Sign-In, so
 ///   a new store can't be set up there (the demo still works).
 class AuthService {
@@ -29,9 +45,12 @@ class AuthService {
   static final AuthService instance = AuthService._();
 
   Future<void>? _googleInit;
-  String? _googleInitClientId;
 
-  User? get currentUser => FirebaseService.instance.auth?.currentUser;
+  /// The Shopkeeper account signed in on this device.
+  User? get currentUser => FirebaseService.instance.registryAuth?.currentUser;
+
+  /// The user signed in to the store database on this device.
+  User? get storeUser => FirebaseService.instance.auth?.currentUser;
 
   bool get isGoogleSignInSupported {
     if (kIsWeb) return true;
@@ -39,42 +58,104 @@ class AuthService {
         defaultTargetPlatform == TargetPlatform.iOS;
   }
 
-  Stream<User?> authStateChanges() {
-    final FirebaseAuth? auth = FirebaseService.instance.auth;
-    return auth == null ? Stream<User?>.value(null) : auth.authStateChanges();
-  }
-
-  /// Signs in with Google. Throws [AuthFailure] with a readable message.
+  /// Signs in to the Shopkeeper database with Google. Throws [AuthFailure]
+  /// with a readable message.
   ///
   /// Set [forceAccountPicker] to let the owner choose a different Google
   /// account (used by "Switch account").
-  Future<User> signInWithGoogle({bool forceAccountPicker = false}) async {
-    final FirebaseStatus status =
-        await FirebaseService.instance.ensureInitialized();
-    final FirebaseAuth? auth = FirebaseService.instance.auth;
-    if (!status.isReady || auth == null) {
-      throw AuthFailure(
-        status.userConfigError ??
-            status.message ??
-            'Firebase is not configured. Add your Firebase settings first.',
-      );
-    }
-    if (!isGoogleSignInSupported) {
-      throw const AuthFailure(
-        'Google Sign-In is not available on this platform. '
-        'Use the Android or web app.',
-      );
-    }
-
-    try {
-      final UserCredential credential = kIsWeb
+  Future<GoogleLogin> signInWithGoogle({bool forceAccountPicker = false}) {
+    return _guard(() async {
+      final FirebaseAuth auth = await _registryAuth();
+      if (!isGoogleSignInSupported) {
+        throw const AuthFailure(
+          'Google Sign-In is not available on this platform. '
+          'Use the Android or web app.',
+        );
+      }
+      final (UserCredential result, AuthCredential credential) = kIsWeb
           ? await _signInWeb(auth, forceAccountPicker)
           : await _signInMobile(auth, forceAccountPicker);
-      final User? user = credential.user;
+      final User? user = result.user;
+      if (user == null) {
+        throw const AuthFailure('Google Sign-In did not return a user.');
+      }
+      return GoogleLogin(user, credential);
+    });
+  }
+
+  /// Signs in to the Shopkeeper database again with a credential from an
+  /// earlier [signInWithGoogle] (no Google prompt).
+  Future<User> signInAgain(AuthCredential credential) {
+    return _guard(() async {
+      final FirebaseAuth auth = await _registryAuth();
+      final User? user = (await auth.signInWithCredential(credential)).user;
       if (user == null) {
         throw const AuthFailure('Google Sign-In did not return a user.');
       }
       return user;
+    });
+  }
+
+  /// Opens the store database with the same Google sign-in. The store
+  /// project must safelist Shopkeeper's client ID (Firebase settings guide).
+  Future<User> signInToStore(AuthCredential credential) async {
+    final FirebaseAuth? auth = FirebaseService.instance.auth;
+    if (auth == null) {
+      throw const AuthFailure('Connect your store database first.');
+    }
+    try {
+      final User? user = (await auth.signInWithCredential(credential)).user;
+      if (user == null) throw const AuthFailure(storeSignInMessage);
+      return user;
+    } on FirebaseAuthException catch (e, st) {
+      final AuthFailure failure = switch (e.code) {
+        'invalid-credential' ||
+        'invalid-idp-response' ||
+        'invalid-provider-id' => const AuthFailure(storeSignInMessage),
+        _ => _fromFirebaseAuthException(e),
+      };
+      _logFailure(failure, e, st);
+      throw failure;
+    }
+  }
+
+  /// Waits (briefly) until saved sign-ins are restored after a restart; on
+  /// the web Firebase restores them asynchronously.
+  Future<void> restoreSessions() async {
+    for (final FirebaseAuth? auth in [
+      FirebaseService.instance.registryAuth,
+      FirebaseService.instance.auth,
+    ]) {
+      if (auth == null) continue;
+      try {
+        await auth.authStateChanges().first.timeout(const Duration(seconds: 5));
+      } catch (_) {}
+    }
+  }
+
+  /// Shown when the store project doesn't accept the Shopkeeper sign-in.
+  static const String storeSignInMessage =
+      'Your store database did not accept this Google sign-in. In your '
+      'Firebase project: Authentication → Sign-in method → Google → enable '
+      'it and add the Shopkeeper client ID under "Safelist client IDs from '
+      'external projects" (Firebase settings → First time? step 2).';
+
+  Future<FirebaseAuth> _registryAuth() async {
+    await FirebaseService.instance.ensureRegistry();
+    final FirebaseAuth? auth = FirebaseService.instance.registryAuth;
+    if (auth == null) {
+      throw const AuthFailure(
+        'Shopkeeper sign-in is not available in this build (the Shopkeeper '
+        'database settings are missing).',
+      );
+    }
+    return auth;
+  }
+
+  /// Runs a sign-in step, turning every error into a logged [AuthFailure].
+  Future<T> _guard<T>(Future<T> Function() action) async {
+    try {
+      return await action();
     } on AuthFailure catch (e, st) {
       _logFailure(e, e, st);
       rethrow;
@@ -109,19 +190,34 @@ class AuthService {
     );
   }
 
-  Future<UserCredential> _signInWeb(
+  Future<(UserCredential, AuthCredential)> _signInWeb(
     FirebaseAuth auth,
     bool forceAccountPicker,
-  ) {
+  ) async {
     final GoogleAuthProvider provider = GoogleAuthProvider()
       ..addScope('email')
       ..setCustomParameters({
         if (forceAccountPicker) 'prompt': 'select_account',
       });
-    return auth.signInWithPopup(provider);
+    final UserCredential result = await auth.signInWithPopup(provider);
+    // The popup's Google tokens open the store database too.
+    final AuthCredential? google = result.credential;
+    if (google is! OAuthCredential ||
+        (google.idToken == null && google.accessToken == null)) {
+      throw const AuthFailure(
+        'Google did not return a sign-in token. Please try again.',
+      );
+    }
+    return (
+      result,
+      GoogleAuthProvider.credential(
+        idToken: google.idToken,
+        accessToken: google.accessToken,
+      ),
+    );
   }
 
-  Future<UserCredential> _signInMobile(
+  Future<(UserCredential, AuthCredential)> _signInMobile(
     FirebaseAuth auth,
     bool forceAccountPicker,
   ) async {
@@ -137,13 +233,13 @@ class AuthService {
     final String? idToken = account.authentication.idToken;
     if (idToken == null || idToken.isEmpty) {
       throw const AuthFailure(
-        'Google did not return an ID token. Check the Google "Web client ID" '
-        'in your Firebase settings.',
+        'Google did not return an ID token. Please try again.',
       );
     }
-    return auth.signInWithCredential(
-      GoogleAuthProvider.credential(idToken: idToken),
+    final AuthCredential credential = GoogleAuthProvider.credential(
+      idToken: idToken,
     );
+    return (await auth.signInWithCredential(credential), credential);
   }
 
   /// Shows the Google account picker.
@@ -191,30 +287,29 @@ class AuthService {
 
   /// google_sign_in must be initialised exactly once per client ID.
   Future<void> _ensureGoogleInitialized() {
-    // The Web client ID of the shop's own Firebase project.
-    final String clientId =
-        FirebaseService.instance.savedUserConfig?.googleWebClientId.trim() ??
-        '';
-    final String? serverClientId = clientId.isEmpty ? null : clientId;
-    if (_googleInit != null && _googleInitClientId == serverClientId) {
-      return _googleInit!;
-    }
-    _googleInitClientId = serverClientId;
-    return _googleInit = GoogleSignIn.instance
-        .initialize(serverClientId: serverClientId)
+    // The Shopkeeper project's Web client ID: the ID token is for the
+    // Shopkeeper database, and store projects safelist this client.
+    const String clientId = ShopkeeperFirebaseConfig.googleWebClientId;
+    return _googleInit ??= GoogleSignIn.instance
+        .initialize(serverClientId: clientId.isEmpty ? null : clientId)
         .catchError((Object e) {
-          _googleInit = null; // allow a retry after fixing the settings
+          _googleInit = null; // allow a retry
           throw AuthFailure('Google Sign-In could not start: $e');
         });
   }
 
-  /// Signs out of Firebase and Google, so the next sign-in can pick any
-  /// account.
+  /// Signs out of both databases and Google, so the next sign-in can pick
+  /// any account.
   Future<void> signOut() async {
-    try {
-      await FirebaseService.instance.auth?.signOut();
-    } catch (e) {
-      debugPrint('AuthService: Firebase sign-out failed: $e');
+    for (final FirebaseAuth? auth in [
+      FirebaseService.instance.auth,
+      FirebaseService.instance.registryAuth,
+    ]) {
+      try {
+        await auth?.signOut();
+      } catch (e) {
+        debugPrint('AuthService: Firebase sign-out failed: $e');
+      }
     }
     if (!kIsWeb && isGoogleSignInSupported && _googleInit != null) {
       try {

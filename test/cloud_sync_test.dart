@@ -4,6 +4,7 @@ import 'package:firebase_auth_mocks/firebase_auth_mocks.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shopkeeper/cashbook/cash_book.dart';
+import 'package:shopkeeper/services/app_data.dart';
 import 'package:shopkeeper/services/cloud_sync.dart';
 import 'package:shopkeeper/services/json_codec.dart';
 import 'package:shopkeeper/services/local_store.dart';
@@ -40,7 +41,10 @@ Future<void> runOn(Device d, [Future<void> Function()? actions]) async {
   CashBook.instance.load(d.cash);
   await LocalStore.instance.writeJson(stateKey, d.syncState);
 
-  await sync.syncAfterSignIn(sync.debugUser!);
+  await sync.syncAfterSignIn(
+    sync.debugUser!,
+    namespace: AppData.instance.namespace,
+  );
   await pumpEventQueue();
   if (actions != null) {
     await actions();

@@ -3,13 +3,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shopkeeper/models/firebase_user_config.dart';
 import 'package:shopkeeper/services/json_codec.dart';
 import 'package:shopkeeper/services/store_profile.dart';
+import 'package:shopkeeper/sync/sync_logic.dart';
 
 const FirebaseUserConfig _validAndroid = FirebaseUserConfig(
   apiKey: 'AIzaSyA1234567890abcdefghijklmnopqrstuv',
   appId: '1:123456789012:android:abcdef0123456789',
   messagingSenderId: '123456789012',
   projectId: 'my-shop-1234',
-  googleWebClientId: '123456789012-abc.apps.googleusercontent.com',
 );
 
 void main() {
@@ -54,9 +54,27 @@ void main() {
       expect(back.setupComplete, isTrue);
     });
 
-    test('prefix from name', () {
-      expect(StoreProfile.prefixFromName("Nuraiza's tiny Toes"), 'NTT');
+    test('shop prefix is at most 2 characters', () {
+      expect(StoreProfile.prefixFromName("Nuraiza's tiny Toes"), 'NT');
+      expect(StoreProfile.prefixFromName('Corner'), 'CO');
       expect(StoreProfile.prefixFromName(''), 'SK');
+      expect(StoreProfile.cleanPrefix('abcd'), 'AB');
+      expect(StoreProfile.cleanPrefix('t-s!'), 'TS');
+      // Older saved profiles with longer prefixes are cut to 2.
+      expect(
+        StoreProfile.fromJson({'receiptPrefix': 'DEMO'}).receiptPrefix,
+        'DE',
+      );
+    });
+
+    test('receipt numbers use at most 2 prefix characters', () {
+      final ids = SyncLogic.receiptIdentifiers(
+        at: DateTime(2026, 12, 1, 9, 30),
+        prefix: 'LONG',
+        deviceId: 'abc123xyz0',
+        sequence: 7,
+      );
+      expect(ids.receiptNumber, startsWith('LO011226-'));
     });
   });
 
@@ -78,28 +96,13 @@ void main() {
         messagingSenderId: '',
         projectId: '',
       );
-      // API key, app ID, sender ID, project ID and (Android) Web client ID.
+      // API key, app ID, sender ID and project ID. No Web client ID: the
+      // store project safelists Shopkeeper's sign-in instead.
       expect(
         empty.validate(platform: TargetPlatform.android, isWeb: false),
-        hasLength(5),
+        hasLength(4),
       );
-      // The Web client ID is only required on Android.
       expect(empty.validate(isWeb: true), hasLength(4));
-    });
-
-    test('Android needs the Web client ID for Google sign-in', () {
-      const FirebaseUserConfig noClientId = FirebaseUserConfig(
-        apiKey: 'AIzaSyA1234567890abcdefghijklmnopqrstuv',
-        appId: '1:123456789012:android:abcdef0123456789',
-        messagingSenderId: '123456789012',
-        projectId: 'my-shop-1234',
-      );
-      expect(
-        noClientId
-            .validate(platform: TargetPlatform.android, isWeb: false)
-            .single,
-        contains('Web client ID is required'),
-      );
     });
 
     test('rejects an Android app id on web', () {

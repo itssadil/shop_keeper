@@ -4,8 +4,11 @@ import 'package:shopkeeper/screens/store_profile_setup_screen.dart';
 import 'package:shopkeeper/services/app_flow.dart';
 import 'package:shopkeeper/services/auth_service.dart';
 import 'package:shopkeeper/services/cloud_sync.dart';
+import 'package:shopkeeper/services/firebase_service.dart';
+import 'package:shopkeeper/services/shopkeeper_accounts.dart';
 import 'package:shopkeeper/theme/app_theme.dart';
 import 'package:shopkeeper/theme/app_widgets.dart';
+import 'package:shopkeeper/widgets/google_mark.dart';
 
 /// Profile-tab card: who is signed in, cloud backup state, and the account
 /// actions (edit store, switch account, sign out, Firebase settings).
@@ -225,6 +228,8 @@ class _AccountSyncCardState extends State<AccountSyncCard> {
               ),
             ],
           ),
+          const SizedBox(height: 12),
+          const ConnectionStatus(),
           const SizedBox(height: 14),
           Wrap(
             spacing: 8,
@@ -238,7 +243,7 @@ class _AccountSyncCardState extends State<AccountSyncCard> {
               if (signedIn) ...[
                 OutlinedButton.icon(
                   onPressed: _busy ? null : _switchAccount,
-                  icon: const Icon(Icons.switch_account_rounded, size: 18),
+                  icon: const GoogleMark(size: 16),
                   label: const Text('Switch account'),
                 ),
                 OutlinedButton.icon(
@@ -259,6 +264,109 @@ class _AccountSyncCardState extends State<AccountSyncCard> {
             ],
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Which databases this device is connected to: the Shopkeeper account
+/// (store details, tills, settings) and the store database (products,
+/// sales, cash book), with the store database's sync state.
+class ConnectionStatus extends StatelessWidget {
+  const ConnectionStatus({super.key});
+
+  Widget _line(
+    BuildContext context, {
+    required IconData icon,
+    required String label,
+    required String value,
+    required Color color,
+  }) {
+    final p = context.pal;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: 16, color: color),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text.rich(
+              TextSpan(
+                children: [
+                  TextSpan(
+                    text: '$label: ',
+                    style: TextStyle(color: p.textMuted),
+                  ),
+                  TextSpan(
+                    text: value,
+                    style: TextStyle(
+                      fontWeight: FontWeight.w600,
+                      color: p.textPrimary,
+                    ),
+                  ),
+                ],
+              ),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 12),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.pal;
+    final User? account = AppFlow.instance.currentUser;
+    return ValueListenableBuilder<FirebaseStatus>(
+      valueListenable: FirebaseService.instance.status,
+      builder: (context, status, _) => ValueListenableBuilder<String?>(
+        valueListenable: CloudSync.instance.lastError,
+        builder: (context, syncError, _) => ValueListenableBuilder<String?>(
+          valueListenable: ShopkeeperAccounts.instance.lastError,
+          builder: (context, accountError, _) {
+            final bool storeSignedIn = AppFlow.instance.storeUser != null;
+            final bool storeOk =
+                status.isReady && storeSignedIn && syncError == null;
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _line(
+                  context,
+                  icon: accountError == null
+                      ? Icons.verified_user_rounded
+                      : Icons.sync_problem_rounded,
+                  color: accountError == null ? p.success : p.warning,
+                  label: 'Shopkeeper account',
+                  value: account?.email ?? 'Not signed in',
+                ),
+                _line(
+                  context,
+                  icon: storeOk
+                      ? Icons.cloud_done_rounded
+                      : Icons.cloud_off_rounded,
+                  color: storeOk ? p.success : p.warning,
+                  label: 'Store database',
+                  value: !status.isReady
+                      ? 'Not connected'
+                      : !storeSignedIn
+                      ? '${status.projectId} · not signed in'
+                      : syncError != null
+                      ? '${status.projectId} · offline, will retry'
+                      : '${status.projectId} · live',
+                ),
+                if (accountError != null)
+                  Text(
+                    accountError,
+                    style: TextStyle(fontSize: 11, color: p.warning),
+                  ),
+              ],
+            );
+          },
+        ),
       ),
     );
   }

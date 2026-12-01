@@ -4,6 +4,7 @@ import 'package:shopkeeper/services/auth_service.dart';
 import 'package:shopkeeper/services/firebase_service.dart';
 import 'package:shopkeeper/theme/app_theme.dart';
 import 'package:shopkeeper/theme/app_widgets.dart';
+import 'package:shopkeeper/widgets/google_mark.dart';
 
 /// Welcome screen: sign in to an existing store, set up a new one, or try
 /// the demo first.
@@ -44,19 +45,14 @@ class _LoginScreenState extends State<LoginScreen> {
     if (mounted) setState(() => _error = null);
   }
 
-  /// Signing in needs this device connected to the shop's own Firebase
-  /// project first (the same project on every device), then Google sign-in.
-  /// An account with a store opens it; one without goes to store setup.
-  Future<void> _signIn() async {
-    if (!AppFlow.instance.firebaseReady) {
-      await _openFirebaseSettings();
-      if (!mounted || !AppFlow.instance.firebaseReady) return;
-    }
-    await _run(() => AppFlow.instance.signInWithGoogle());
-  }
+  /// Google sign-in to the Shopkeeper account: a registered account opens
+  /// its store (its store database connects from the account); one without
+  /// a store goes to store setup.
+  Future<void> _signIn() => _run(() => AppFlow.instance.signInWithGoogle());
 
   Widget _option({
-    required IconData icon,
+    IconData? icon,
+    Widget? leading,
     required String title,
     required String subtitle,
     required VoidCallback? onTap,
@@ -68,7 +64,8 @@ class _LoginScreenState extends State<LoginScreen> {
       padding: const EdgeInsets.all(14),
       child: Row(
         children: [
-          IconBadge(icon, size: 42, selected: primary),
+          leading ??
+              IconBadge(icon ?? Icons.circle, size: 42, selected: primary),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
@@ -141,15 +138,22 @@ class _LoginScreenState extends State<LoginScreen> {
                       ),
                       const SizedBox(height: 24),
                       _option(
-                        icon: Icons.login_rounded,
+                        leading: Container(
+                          width: 42,
+                          height: 42,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: p.border),
+                          ),
+                          child: const GoogleMark(size: 22),
+                        ),
                         title: 'Sign in with Google',
                         subtitle: !googleSupported
                             ? 'Available in the Android and web apps.'
-                            : status.isReady
-                            ? 'Open your store on this device. New account? '
-                                  'You\'ll set up your store next.'
-                            : 'Connect your Firebase project, then sign in '
-                                  'to open your store.',
+                            : 'Open your Shopkeeper store on this device. '
+                                  'No store yet? You\'ll set one up next.',
                         primary: true,
                         onTap: _busy || !googleSupported ? null : _signIn,
                       ),
@@ -158,8 +162,9 @@ class _LoginScreenState extends State<LoginScreen> {
                         icon: Icons.storefront_rounded,
                         title: 'Set up a new store',
                         subtitle: googleSupported
-                            ? 'Store details, then your own Firebase project, '
-                                  'then sign in with Google to finish.'
+                            ? 'Store details, then your store database (your '
+                                  'own Firebase project), then sign in with '
+                                  'Google to finish.'
                             : 'Needs Google sign-in: set up your store in '
                                   'the Android or web app.',
                         // Setup can only be finished by signing in, so it
@@ -208,8 +213,8 @@ class _LoginScreenState extends State<LoginScreen> {
                         icon: const Icon(Icons.settings_rounded, size: 18),
                         label: Text(
                           status.source == FirebaseSource.userConfig
-                              ? 'Firebase settings (${status.projectId})'
-                              : 'Connect my Firebase project',
+                              ? 'Store database (${status.projectId})'
+                              : 'Store database settings',
                         ),
                       ),
                     ],
