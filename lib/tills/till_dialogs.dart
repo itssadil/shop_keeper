@@ -179,6 +179,7 @@ class _PinDialog extends StatefulWidget {
 
 class _PinDialogState extends State<_PinDialog> {
   final TextEditingController _pin = TextEditingController();
+  final FocusNode _focus = FocusNode();
   String? _error;
 
   Future<void> _submit() async {
@@ -190,6 +191,7 @@ class _PinDialogState extends State<_PinDialog> {
         _error = e.message;
         _pin.clear();
       });
+      _focus.requestFocus(); // ready to type the PIN again
     }
   }
 
@@ -200,6 +202,7 @@ class _PinDialogState extends State<_PinDialog> {
       content: TextField(
         controller: _pin,
         autofocus: true,
+        focusNode: _focus,
         obscureText: true,
         keyboardType: TextInputType.number,
         maxLength: 8,
@@ -224,6 +227,7 @@ class _PinDialogState extends State<_PinDialog> {
   @override
   void dispose() {
     _pin.dispose();
+    _focus.dispose();
     super.dispose();
   }
 }
