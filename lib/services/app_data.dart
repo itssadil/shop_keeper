@@ -51,8 +51,8 @@ class AppData with WidgetsBindingObserver {
   /// The demo store, built from the original sample data every time.
   void _loadDemo() {
     final DemoStore demo = DemoStore.build(
-      products: _deepCopyList(_seedProducts),
-      discounts: _deepCopyList(_seedDiscounts),
+      products: DemoStore.sampleProducts(),
+      discounts: DemoStore.sampleDiscounts(),
     );
     Products.products
       ..clear()
@@ -92,10 +92,6 @@ class AppData with WidgetsBindingObserver {
   bool _saveAgain = false;
   DateTime? _updatedAt;
 
-  /// Seed data from `lists.dart`, kept so a first offline run still starts
-  /// with the demo catalogue.
-  late final List _seedProducts = _deepCopyList(Products.products);
-  late final List _seedDiscounts = _deepCopyList(Discounts.discounts);
 
   SnapshotListener? onSnapshotSaved;
   ProfileListener? onProfileSaved;
@@ -125,10 +121,6 @@ class AppData with WidgetsBindingObserver {
   /// Opens local storage, restores the saved theme and starts autosave.
   Future<void> init() async {
     if (_initialised) return;
-    // Touch the seeds before anything can change the lists.
-    _seedProducts;
-    _seedDiscounts;
-
     await LocalStore.instance.init();
     await ShopStore.instance.open();
 
@@ -194,7 +186,7 @@ class AppData with WidgetsBindingObserver {
       applySnapshot(legacy);
     } else if (!adopt) {
       // A new real store starts empty (the demo has its own sample data).
-      _loadDefaults(withDemoCatalogue: false);
+      _loadDefaults();
     }
 
     final Map<String, dynamic>? profileJson = LocalStore.instance
@@ -280,11 +272,11 @@ class AppData with WidgetsBindingObserver {
       await saveNow();
       await saveCartNow();
     }
-    if (wasDemo) {
-      // Throw the demo session away so nothing of it is left in memory.
-      _loadDefaults(withDemoCatalogue: false);
-      _setProfile(const StoreProfile());
-    }
+    // Nothing of this account stays in memory: the next account (or the
+    // demo) never sees its products, sales, cash book or settings.
+    _loadDefaults();
+    _setProfile(const StoreProfile());
+    setPaymentMethods(PaymentMethods.defaults);
     _accountLoaded = false;
     _namespace = LocalStore.localNamespace;
     _resetSavedState();
@@ -548,21 +540,12 @@ class AppData with WidgetsBindingObserver {
     Currencies.selectByCode(profile.currencyCode);
   }
 
-  void _loadDefaults({required bool withDemoCatalogue}) {
-    Products.products
-      ..clear()
-      ..addAll(withDemoCatalogue ? _deepCopyList(_seedProducts) : const []);
+  /// An empty store: no products, only the Additional Discount row.
+  void _loadDefaults() {
+    Products.products.clear();
     Discounts.discounts
       ..clear()
-      ..addAll(
-        withDemoCatalogue
-            ? _deepCopyList(_seedDiscounts)
-            : _deepCopyList(_seedDiscounts).where(
-                (d) =>
-                    d is Map &&
-                    d['barcode'] == Discounts.additionalDiscountBarcode,
-              ),
-      );
+      ..add(Discounts.additionalDiscountRow());
     _ensureAdditionalDiscountRow();
     History.historyNotifier.value = [];
     CashBook.instance.load(const []);
@@ -575,14 +558,15 @@ class AppData with WidgetsBindingObserver {
     final bool exists = Discounts.discounts.any(
       (d) => d is Map && d['barcode'] == Discounts.additionalDiscountBarcode,
     );
-    if (exists) return;
-    final dynamic seed = _seedDiscounts.firstWhere(
-      (d) => d is Map && d['barcode'] == Discounts.additionalDiscountBarcode,
-      orElse: () => null,
-    );
-    if (seed is Map) {
-      Discounts.discounts.insert(0, Map<String, dynamic>.from(seed));
-    }
+    if (!exists) Discounts.discounts.insert(0, Discounts.additionalDiscountRow());
+  }
+
+  /// The payment methods offered at checkout (an account setting).
+  void setPaymentMethods(List<String> methods) {
+    if (methods.isEmpty) return;
+    PaymentMethods.methods
+      ..clear()
+      ..addAll(methods);
   }
 
   /// Saved catalogue rows should not come back looking selected in a cart.
