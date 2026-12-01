@@ -7,7 +7,7 @@ import 'package:shopkeeper/services/app_data.dart';
 import 'package:shopkeeper/theme/app_theme.dart';
 import 'package:shopkeeper/utils/currencies.dart';
 import 'package:shopkeeper/utils/lists.dart';
-import 'package:shopkeeper/widgets/print_barcode_sheet.dart';
+import 'package:shopkeeper/members/member_card_view.dart';
 
 /// "See members": search by name or card barcode, freeze/unfreeze, delete.
 class MembersScreen extends StatefulWidget {
@@ -180,13 +180,10 @@ class _MembersScreenState extends State<MembersScreen> {
               ),
             ),
             IconButton(
-              tooltip: 'Print card barcode',
-              icon: const Icon(Icons.print_rounded),
-              onPressed: () => showPrintBarcodeSheet(
-                context,
-                name: m['name']?.toString() ?? 'Member',
-                barcode: m['barcode']?.toString() ?? '',
-              ),
+              key: Key('card-${m['barcode']}'),
+              tooltip: 'Membership card',
+              icon: const Icon(Icons.badge_rounded),
+              onPressed: () => showMemberCardSheet(context, m),
             ),
             IconButton(
               key: Key('freeze-${m['barcode']}'),
