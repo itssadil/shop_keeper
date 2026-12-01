@@ -17,7 +17,8 @@ class InlineBarcodeScannerBox extends StatefulWidget {
   });
 
   @override
-  State<InlineBarcodeScannerBox> createState() => _InlineBarcodeScannerBoxState();
+  State<InlineBarcodeScannerBox> createState() =>
+      _InlineBarcodeScannerBoxState();
 }
 
 class _InlineBarcodeScannerBoxState extends State<InlineBarcodeScannerBox> {
@@ -53,7 +54,8 @@ class _InlineBarcodeScannerBoxState extends State<InlineBarcodeScannerBox> {
     if (code == null || code.isEmpty) return;
 
     final DateTime now = DateTime.now();
-    final bool isSameCodeTooSoon = _lastCode == code &&
+    final bool isSameCodeTooSoon =
+        _lastCode == code &&
         _lastScanTime != null &&
         now.difference(_lastScanTime!) < const Duration(milliseconds: 1200);
 
@@ -76,10 +78,7 @@ class _InlineBarcodeScannerBoxState extends State<InlineBarcodeScannerBox> {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            MobileScanner(
-              controller: _controller,
-              onDetect: _onDetect,
-            ),
+            MobileScanner(controller: _controller, onDetect: _onDetect),
             Positioned(
               top: 8,
               right: 8,

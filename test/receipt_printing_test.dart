@@ -109,10 +109,7 @@ void main() {
       expect(bytes.sublist(0, 2), [0x1B, 0x40]);
       expect(bytes.sublist(bytes.length - 4), [0x1D, 0x56, 0x42, 0x00]);
       // The barcode command is included.
-      expect(
-        String.fromCharCodes(bytes).contains('{B30112617100001'),
-        isTrue,
-      );
+      expect(String.fromCharCodes(bytes).contains('{B30112617100001'), isTrue);
     });
   });
 
@@ -178,10 +175,8 @@ void main() {
     test('the thermal printout contains every line', () {
       // Long names wrap and columns are padded on paper, so compare the
       // printed words in order.
-      List<String> words(String s) => s
-          .split(RegExp(r'\s+'))
-          .where((w) => w.isNotEmpty)
-          .toList();
+      List<String> words(String s) =>
+          s.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
       final List<String> printed = words(
         String.fromCharCodes(buildEscPosReceipt(full, PaperWidth.mm58))
             .replaceAll(RegExp(r'[\x00-\x09\x0B-\x1F]'), ' '),

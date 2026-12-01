@@ -152,14 +152,9 @@ class ReceiptData {
     final double selling = ProductPricingHelper.toDouble(
       item['price'] ?? item['sellingPrice'],
     );
-    final String type = item['discountType']?.toString() ?? '';
-    final double value = _discountValue(item);
-    if (value > 0) {
-      if (ProductPricingHelper.isPercentageType(type)) {
-        return (selling - selling * (value / 100.0)).clamp(0.0, selling);
-      }
-      if (!_isFreeType(type)) return (selling - value).clamp(0.0, selling);
-    }
+    // The product's own discount (members-only rule and tier included).
+    final double off = ProductPricingHelper.unitDiscount(item, selling);
+    if (off > 0) return selling - off;
     final double helper = ProductPricingHelper.unitFinalPrice(item);
     return helper > 0 ? helper : selling;
   }
@@ -267,7 +262,11 @@ class ReceiptData {
       final double itemDiscount =
           (selling - net).clamp(0.0, selling).toDouble() * qty;
       final String type = raw['discountType']?.toString() ?? '';
-      final double discountValue = _discountValue(raw);
+      final double discountValue = ProductPricingHelper.isPercentageType(type)
+          ? ProductPricingHelper.shownPercent(raw)
+          : _discountValue(raw);
+      // A member price is labelled with the member's tier.
+      final MemberTier? tier = Membership.lineTier(raw);
       final bool percent =
           ProductPricingHelper.isPercentageType(type) && discountValue > 0;
 
@@ -286,10 +285,10 @@ class ReceiptData {
         );
         notes.add(
           ReceiptRow(
-            raw['membersOnly'] == true
+            tier != null
                 ? (percent
-                      ? '  Membership Discount (-${_number(discountValue)}%)'
-                      : '  Membership Discount')
+                      ? '  ${tier.discountLabel} (-${_number(discountValue)}%)'
+                      : '  ${tier.discountLabel}')
                 : (percent
                       ? '  Disc (-${_number(discountValue)}%)'
                       : '  Item disc'),
@@ -482,7 +481,7 @@ class ReceiptData {
         if ((sale['memberName']?.toString() ?? '').isNotEmpty)
           ReceiptRow(
             'Member',
-            '${sale['memberName']} (${sale['memberCard'] ?? ''})',
+            '${[sale['memberName'], if (sale['memberTier'] != null) MemberTier.parse(sale['memberTier']).label].join(' · ')} (${sale['memberCard'] ?? ''})',
           ),
       ],
       items: items,

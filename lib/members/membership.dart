@@ -9,14 +9,51 @@ import 'package:shopkeeper/utils/product_pricing_helper.dart';
 /// How a confirmation code reaches a member.
 enum MemberChannel { phone, email }
 
-/// Activity rule for membership cards: a card whose qualifying spend over
-/// the last [months] months is below [minSpend] is frozen automatically.
-/// [minSpend] 0 (the default) turns the rule off.
+/// Membership card tiers. Blue is free (every new member); Bronze and Gold
+/// are bought at the till and add extra discount on top of the tier below.
+enum MemberTier {
+  blue('Blue'),
+  bronze('Bronze'),
+  gold('Gold');
+
+  const MemberTier(this.label);
+  final String label;
+
+  static MemberTier parse(Object? raw) => MemberTier.values.firstWhere(
+    (t) => t.name == raw?.toString().trim().toLowerCase(),
+    orElse: () => MemberTier.blue,
+  );
+
+  /// "Blue Discount", "Bronze Discount", "Gold Discount".
+  String get discountLabel => '$label Discount';
+
+  /// Cart line barcode of a purchasable card ("card-bronze").
+  String get cardBarcode => 'card-$name';
+}
+
+/// The store's membership settings:
+///
+/// - [membershipOn]: the master switch (off by default). Off means a plain
+///   store: no registration, no member cards at the till, and members-only
+///   discounts are not restricted.
+/// - Activity rule: a card whose spend over the last [months] months is
+///   below [minSpend] is frozen automatically ([minSpend] 0 = off).
+/// - Tiers: Bronze and Gold cards are sold at [bronzePrice] / [goldPrice]
+///   and add [bronzeExtra] / [goldExtra] percent on top of a product's
+///   members-only discount (Gold = base + Bronze extra + Gold extra). Gold
+///   needs Bronze.
 @immutable
 class MembershipPolicy {
   const MembershipPolicy({
+    this.membershipOn = false,
     this.minSpend = 0,
     this.months = 3,
+    this.bronzeOn = false,
+    this.bronzePrice = 0,
+    this.bronzeExtra = 0,
+    this.goldOn = false,
+    this.goldPrice = 0,
+    this.goldExtra = 0,
     this._updatedAt,
   });
 
@@ -25,34 +62,125 @@ class MembershipPolicy {
   /// The periods offered to the owner.
   static const List<int> periods = [3, 6];
 
+  final bool membershipOn;
   final double minSpend;
   final int months;
+  final bool bronzeOn;
+  final double bronzePrice;
+  final double bronzeExtra;
+  final bool goldOn;
+  final double goldPrice;
+  final double goldExtra;
   final DateTime? _updatedAt;
 
   /// When the owner last changed it ([unsetStamp] for the default).
   DateTime get updatedAt => _updatedAt ?? unsetStamp;
 
-  bool get enabled => minSpend > 0;
+  /// The activity (auto-freeze) rule is on.
+  bool get autoFreezeOn => minSpend > 0;
 
-  MembershipPolicy copyWith({double? minSpend, int? months, DateTime? at}) =>
-      MembershipPolicy(
-        minSpend: minSpend ?? this.minSpend,
-        months: months ?? this.months,
-        updatedAt: at ?? updatedAt,
-      );
+  /// Gold only counts while Bronze is on too.
+  bool get goldActive => bronzeOn && goldOn;
+
+  /// Tiers that can be bought at the till right now.
+  List<MemberTier> get purchasableTiers => [
+    if (membershipOn && bronzeOn) MemberTier.bronze,
+    if (membershipOn && goldActive) MemberTier.gold,
+  ];
+
+  double priceOf(MemberTier tier) => switch (tier) {
+    MemberTier.blue => 0,
+    MemberTier.bronze => bronzePrice,
+    MemberTier.gold => goldPrice,
+  };
+
+  /// Extra discount percent of [tier] over a product's member discount.
+  double extraPercentOf(MemberTier tier) => switch (tier) {
+    MemberTier.blue => 0,
+    MemberTier.bronze => bronzeOn ? bronzeExtra : 0,
+    MemberTier.gold =>
+      (bronzeOn ? bronzeExtra : 0) + (goldActive ? goldExtra : 0),
+  };
+
+  /// What is wrong with these settings, or null when they can be saved.
+  String? get problem {
+    if (minSpend < 0) return 'Minimum spend can\'t be negative.';
+    if (bronzeOn) {
+      if (bronzePrice <= 0) return 'Enter the Bronze card price.';
+      if (bronzeExtra <= 0) {
+        return 'Enter Bronze\'s extra discount (a positive %).';
+      }
+    }
+    if (goldOn) {
+      if (!bronzeOn) return 'Gold needs Bronze to be on.';
+      if (goldPrice <= 0) return 'Enter the Gold card price.';
+      if (goldExtra <= 0) return 'Enter Gold\'s extra discount (a positive %).';
+    }
+    if (bronzeExtra + goldExtra > 100) {
+      return 'Extra discounts can\'t add up to more than 100%.';
+    }
+    return null;
+  }
+
+  MembershipPolicy copyWith({
+    bool? membershipOn,
+    double? minSpend,
+    int? months,
+    bool? bronzeOn,
+    double? bronzePrice,
+    double? bronzeExtra,
+    bool? goldOn,
+    double? goldPrice,
+    double? goldExtra,
+    DateTime? at,
+  }) {
+    final bool bronze = bronzeOn ?? this.bronzeOn;
+    return MembershipPolicy(
+      membershipOn: membershipOn ?? this.membershipOn,
+      minSpend: minSpend ?? this.minSpend,
+      months: months ?? this.months,
+      bronzeOn: bronze,
+      bronzePrice: bronzePrice ?? this.bronzePrice,
+      bronzeExtra: bronzeExtra ?? this.bronzeExtra,
+      // Turning Bronze off turns Gold off too.
+      goldOn: bronze && (goldOn ?? this.goldOn),
+      goldPrice: goldPrice ?? this.goldPrice,
+      goldExtra: goldExtra ?? this.goldExtra,
+      updatedAt: at ?? updatedAt,
+    );
+  }
 
   Map<String, dynamic> toJson() => {
+    'membershipOn': membershipOn,
     'minSpend': minSpend,
     'months': months,
+    'bronzeOn': bronzeOn,
+    'bronzePrice': bronzePrice,
+    'bronzeExtra': bronzeExtra,
+    'goldOn': goldOn,
+    'goldPrice': goldPrice,
+    'goldExtra': goldExtra,
     'updatedAt': updatedAt.toUtc().toIso8601String(),
   };
 
   static MembershipPolicy fromJson(Map data) {
     final int months = ProductPricingHelper.toInt(data['months'], 3);
-    final double min = ProductPricingHelper.toDouble(data['minSpend']);
+    double pos(String key) {
+      final double v = ProductPricingHelper.toDouble(data[key]);
+      return v < 0 ? 0 : v;
+    }
+
+    final bool bronzeOn = data['bronzeOn'] == true;
     return MembershipPolicy(
-      minSpend: min < 0 ? 0 : min,
+      membershipOn: data['membershipOn'] == true,
+      minSpend: pos('minSpend'),
       months: periods.contains(months) ? months : 3,
+      bronzeOn: bronzeOn,
+      bronzePrice: pos('bronzePrice'),
+      bronzeExtra: pos('bronzeExtra'),
+      goldOn: bronzeOn && data['goldOn'] == true,
+      goldPrice: pos('goldPrice'),
+      goldExtra: pos('goldExtra'),
       updatedAt:
           DateTime.tryParse(data['updatedAt']?.toString() ?? '') ?? unsetStamp,
     );
@@ -72,13 +200,10 @@ class MembershipPolicy {
 
   @override
   bool operator ==(Object other) =>
-      other is MembershipPolicy &&
-      other.minSpend == minSpend &&
-      other.months == months &&
-      other.updatedAt == updatedAt;
+      other is MembershipPolicy && other.encode() == encode();
 
   @override
-  int get hashCode => Object.hash(minSpend, months, updatedAt);
+  int get hashCode => encode().hashCode;
 }
 
 /// A card's state.
@@ -120,17 +245,42 @@ class Membership {
       ValueNotifier<MembershipPolicy>(const MembershipPolicy());
 
   /// Saves a new rule (stamped now, strictly after the previous one).
-  static void setPolicy({required double minSpend, required int months}) {
+  /// Changes only the given values. Returns the problem when the result
+  /// can't be saved (nothing changes then).
+  static String? setPolicy({
+    bool? membershipOn,
+    double? minSpend,
+    int? months,
+    bool? bronzeOn,
+    double? bronzePrice,
+    double? bronzeExtra,
+    bool? goldOn,
+    double? goldPrice,
+    double? goldExtra,
+  }) {
     DateTime at = DateTime.now().toUtc();
     final DateTime previous = policy.value.updatedAt;
     if (!at.isAfter(previous)) {
       at = previous.add(const Duration(milliseconds: 1));
     }
-    policy.value = MembershipPolicy(
-      minSpend: minSpend < 0 ? 0 : minSpend,
-      months: MembershipPolicy.periods.contains(months) ? months : 3,
-      updatedAt: at,
+    final MembershipPolicy next = policy.value.copyWith(
+      membershipOn: membershipOn,
+      minSpend: minSpend == null ? null : (minSpend < 0 ? 0 : minSpend),
+      months: months == null
+          ? null
+          : (MembershipPolicy.periods.contains(months) ? months : 3),
+      bronzeOn: bronzeOn,
+      bronzePrice: bronzePrice,
+      bronzeExtra: bronzeExtra,
+      goldOn: goldOn,
+      goldPrice: goldPrice,
+      goldExtra: goldExtra,
+      at: at,
     );
+    final String? problem = next.problem;
+    if (problem != null) return problem;
+    policy.value = next;
+    return null;
   }
 
   static String _clean(String? v) => (v ?? '').trim();
@@ -183,9 +333,9 @@ class Membership {
   ];
 
   /// Where a code goes on [channel].
-  static String addressOf(Map member, MemberChannel channel) =>
-      _clean(member[channel == MemberChannel.phone ? 'phone' : 'email']
-          ?.toString());
+  static String addressOf(Map member, MemberChannel channel) => _clean(
+    member[channel == MemberChannel.phone ? 'phone' : 'email']?.toString(),
+  );
 
   /// A short hint of an address ("•••• 4567", "j•••@mail.com").
   static String mask(String address, MemberChannel channel) {
@@ -216,6 +366,7 @@ class Membership {
     'name': name.trim(),
     'phone': phone.trim(),
     'email': email.trim(),
+    'tier': MemberTier.blue.name,
     'frozen': false,
     'joinedAt': (now ?? DateTime.now()).toIso8601String(),
   };
@@ -301,7 +452,7 @@ class Membership {
   }) {
     if (member['frozen'] == true) return MemberStatus.frozen;
     final MembershipPolicy p = rule ?? policy.value;
-    if (!p.enabled) return MemberStatus.active;
+    if (!p.autoFreezeOn) return MemberStatus.active;
     final DateTime t = now ?? DateTime.now();
     final DateTime windowStart = _monthsBefore(t, p.months);
     final DateTime? joined = _date(member['joinedAt']);
@@ -363,24 +514,74 @@ class Membership {
 
   static void detachFromCart() => Cart.member = null;
 
+  /// The master switch is on.
+  static bool get isOn => policy.value.membershipOn;
+
+  static MemberTier tierOf(Map member) => MemberTier.parse(member['tier']);
+
+  /// Gives [member] the bought [tier] (never a lower one than it has).
+  static bool upgrade(Map member, MemberTier tier) {
+    if (tier.index <= tierOf(member).index) return false;
+    member['tier'] = tier.name;
+    return true;
+  }
+
   /// True when a product line gets its discount: always, unless the
-  /// product's discount is for members only. A completed sale's line keeps
-  /// what was decided at checkout (`memberUnlocked`).
+  /// product's discount is for members only while membership is on. A
+  /// completed sale's line keeps what was decided at checkout
+  /// (`memberUnlocked`).
   static bool discountUnlocked(Map line) {
     if (line['membersOnly'] != true) return true;
     final dynamic decided = line['memberUnlocked'];
     if (decided is bool) return decided;
+    if (!isOn) return true; // a plain store: no members-only rule
     return Cart.member != null;
   }
 
-  /// Stamps a sale (and its lines) with the verified member, if any.
-  static void stampSale(Map<String, dynamic> sale) {
+  /// The tier whose discount a line gets (null: not a member price).
+  static MemberTier? lineTier(Map line) {
+    if (line['membersOnly'] != true) return null;
+    final dynamic stamped = line['memberTier'];
+    if (stamped is String) {
+      return stamped.isEmpty ? null : MemberTier.parse(stamped);
+    }
+    final dynamic decided = line['memberUnlocked'];
+    if (decided is bool) return decided ? MemberTier.blue : null;
     final Map<String, dynamic>? member = Cart.member;
+    if (!isOn || member == null) return null;
+    return tierOf(member);
+  }
+
+  /// Extra percent a line gets for the member's tier (on top of the
+  /// product's members-only discount).
+  static double extraPercentFor(Map line) {
+    if (line['membersOnly'] != true || !discountUnlocked(line)) return 0;
+    final dynamic stamped = line['memberExtraPercent'];
+    if (stamped is num) return stamped.toDouble();
+    if (line['memberUnlocked'] is bool) return 0; // decided before tiers
+    final MemberTier? tier = lineTier(line);
+    return tier == null ? 0 : policy.value.extraPercentOf(tier);
+  }
+
+  /// Stamps a sale (and its lines) with the verified member and tier.
+  static void stampSale(Map<String, dynamic> sale) {
+    final Map<String, dynamic>? member = isOn ? Cart.member : null;
+    final MemberTier? tier = member == null ? null : tierOf(member);
     final dynamic items = sale['items'];
     if (items is List) {
       for (final dynamic line in items) {
-        if (line is Map && line['membersOnly'] == true) {
+        if (line is! Map || line['membersOnly'] != true) continue;
+        if (!isOn) {
+          // Membership off: an ordinary discount for everyone.
+          line['memberUnlocked'] = true;
+          line['memberTier'] = '';
+          line['memberExtraPercent'] = 0.0;
+        } else {
           line['memberUnlocked'] = member != null;
+          line['memberTier'] = tier?.name ?? '';
+          line['memberExtraPercent'] = tier == null
+              ? 0.0
+              : policy.value.extraPercentOf(tier);
         }
       }
     }
@@ -388,5 +589,38 @@ class Membership {
     sale['memberId'] = member[idKey];
     sale['memberName'] = member['name'];
     sale['memberCard'] = member['barcode'];
+    sale['memberTier'] = tier!.name;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Bronze / Gold cards sold at the till
+  // ---------------------------------------------------------------------------
+
+  /// A cart line selling a [tier] card at the policy's price.
+  static Map<String, dynamic> cardLine(MemberTier tier) => {
+    'type': 'membershipCard',
+    'tier': tier.name,
+    'name': '${tier.label} Membership Card',
+    'barcode': tier.cardBarcode,
+    'price': policy.value.priceOf(tier),
+    'ogPrice': policy.value.priceOf(tier),
+    'quantity': 1,
+    'isSelected': true,
+    'discountType': 'amount',
+    'discountValue': 0.0,
+  };
+
+  static bool isCardLine(dynamic line) =>
+      line is Map && line['type'] == 'membershipCard';
+
+  /// The highest card tier being bought in [lines], or null.
+  static MemberTier? cardTierIn(List lines) {
+    MemberTier? best;
+    for (final dynamic l in lines) {
+      if (!isCardLine(l) || (l as Map)['isSelected'] == false) continue;
+      final MemberTier t = MemberTier.parse(l['tier']);
+      if (best == null || t.index > best.index) best = t;
+    }
+    return best;
   }
 }

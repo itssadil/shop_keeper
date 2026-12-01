@@ -3,7 +3,11 @@ import 'package:shopkeeper/services/store_profile.dart';
 import 'package:shopkeeper/theme/app_theme.dart';
 
 class CustomTexts {
-  static Widget titleText({required String title, bool isLightColor = true, double? fontSize}) {
+  static Widget titleText({
+    required String title,
+    bool isLightColor = true,
+    double? fontSize,
+  }) {
     return Builder(
       builder: (context) {
         final p = context.pal;
@@ -24,10 +28,7 @@ class CustomTexts {
       builder: (context) {
         return Text(
           title,
-          style: TextStyle(
-            fontSize: 10,
-            color: color ?? context.pal.textMuted,
-          ),
+          style: TextStyle(fontSize: 10, color: color ?? context.pal.textMuted),
         );
       },
     );

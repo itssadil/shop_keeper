@@ -67,7 +67,10 @@ class StockHelper {
   }
 
   /// Sums moves per product. Moves that match no product are dropped.
-  static Map<int, int> netByProduct(Iterable<StockMove> moves, {List? products}) {
+  static Map<int, int> netByProduct(
+    Iterable<StockMove> moves, {
+    List? products,
+  }) {
     final Map<int, int> net = {};
     for (final StockMove move in moves) {
       if (move.delta == 0) continue;
@@ -98,8 +101,9 @@ class StockHelper {
   static void apply(Iterable<StockMove> moves, {List? products}) {
     final List list = products ?? Products.products;
     netByProduct(moves, products: list).forEach((idx, delta) {
-      final Map<String, dynamic> updated =
-          Map<String, dynamic>.from(list[idx] as Map);
+      final Map<String, dynamic> updated = Map<String, dynamic>.from(
+        list[idx] as Map,
+      );
       final int current = ProductPricingHelper.toInt(updated['stock'], 0);
       final int next = current + delta;
       updated['stock'] = next < 0 ? 0 : next;
@@ -109,13 +113,15 @@ class StockHelper {
 
   /// Moves that put every product line in [items] back on the shelf,
   /// including the free items each line earned ("buy X get Y free").
-  static List<StockMove> restoreMoves(List items, {bool includeFree = true}) => [
-    for (final raw in items)
-      if (raw is Map && !ProductPricingHelper.isDiscountRow(raw)) ...[
-        StockMove(raw, ProductPricingHelper.safeQuantity(raw)),
-        if (includeFree) ...freeItemMoves(raw, ProductPricingHelper.safeQuantity(raw), 1),
-      ],
-  ];
+  static List<StockMove> restoreMoves(List items, {bool includeFree = true}) =>
+      [
+        for (final raw in items)
+          if (raw is Map && !ProductPricingHelper.isDiscountRow(raw)) ...[
+            StockMove(raw, ProductPricingHelper.safeQuantity(raw)),
+            if (includeFree)
+              ...freeItemMoves(raw, ProductPricingHelper.safeQuantity(raw), 1),
+          ],
+      ];
 
   /// Moves that take every product line in [items] off the shelf,
   /// including the free items each line gives away.
@@ -152,7 +158,9 @@ class StockHelper {
     final int units = freeUnits(line, quantity);
     if (units <= 0) return const [];
     final String freeName = line['freeProductName'].toString().trim();
-    return [StockMove({'name': freeName}, sign * units)];
+    return [
+      StockMove({'name': freeName}, sign * units),
+    ];
   }
 
   /// Free units to put back when a line goes from [before] to [after] units
@@ -161,6 +169,8 @@ class StockHelper {
     final int diff = freeUnits(line, before) - freeUnits(line, after);
     if (diff == 0) return const [];
     final String freeName = line['freeProductName'].toString().trim();
-    return [StockMove({'name': freeName}, diff)];
+    return [
+      StockMove({'name': freeName}, diff),
+    ];
   }
 }

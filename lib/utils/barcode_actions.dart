@@ -9,8 +9,9 @@ class BarcodeActions {
 
     for (final rawSale in History.historyNotifier.value) {
       if (rawSale is! Map) continue;
-      final String saleBarcode =
-      (rawSale['receiptBarcode']?.toString() ?? '').trim().toLowerCase();
+      final String saleBarcode = (rawSale['receiptBarcode']?.toString() ?? '')
+          .trim()
+          .toLowerCase();
       if (saleBarcode == target) {
         return rawSale is Map<String, dynamic>
             ? rawSale
@@ -130,7 +131,9 @@ class BarcodeActions {
   /// The message for a scan: warnings stand out (orange, warning icon,
   /// longer) so a cashier scanning quickly notices them.
   static void showScanMessage(BuildContext context, ScanOutcome outcome) {
-    final ScaffoldMessengerState? messenger = ScaffoldMessenger.maybeOf(context);
+    final ScaffoldMessengerState? messenger = ScaffoldMessenger.maybeOf(
+      context,
+    );
     if (messenger == null) return;
     messenger.hideCurrentSnackBar();
     final bool warning = outcome.isWarning;

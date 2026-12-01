@@ -99,7 +99,9 @@ void main() {
 
     // Both tills sell before either syncs again.
     await runOn(b, () async {
-      StockHelper.apply([StockMove({'barcode': 'SH1'}, -3)]);
+      StockHelper.apply([
+        StockMove({'barcode': 'SH1'}, -3),
+      ]);
     });
     expect(await cloudStock(id), 7);
 

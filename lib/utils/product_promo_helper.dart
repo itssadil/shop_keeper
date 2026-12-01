@@ -3,9 +3,9 @@ import 'package:shopkeeper/utils/lists.dart';
 
 class ProductPromoHelper {
   static int parseAndClamp(
-      TextEditingController controller, {
-        required int minValue,
-      }) {
+    TextEditingController controller, {
+    required int minValue,
+  }) {
     final int parsed = int.tryParse(controller.text.trim()) ?? minValue;
     final int clamped = parsed < minValue ? minValue : parsed;
     controller.text = '$clamped';
@@ -35,7 +35,7 @@ class ProductPromoHelper {
     if (freeProductName == null || freeProductName.isEmpty) return 0.0;
 
     final matched = Products.products.cast().firstWhere(
-          (item) => item?['name']?.toString() == freeProductName,
+      (item) => item?['name']?.toString() == freeProductName,
       orElse: () => null,
     );
 

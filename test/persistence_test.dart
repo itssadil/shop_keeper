@@ -81,10 +81,7 @@ void main() {
   group('FirebaseUserConfig.validate', () {
     test('accepts a complete Android config on Android', () {
       expect(
-        _validAndroid.validate(
-          platform: TargetPlatform.android,
-          isWeb: false,
-        ),
+        _validAndroid.validate(platform: TargetPlatform.android, isWeb: false),
         isEmpty,
       );
     });

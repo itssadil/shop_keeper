@@ -120,7 +120,9 @@ class ReceiptPrinter {
             onLayout: (_) async => pdf,
           );
           return printed
-              ? PrintResult.ok('$n barcode label${n == 1 ? '' : 's'} sent to the printer.')
+              ? PrintResult.ok(
+                  '$n barcode label${n == 1 ? '' : 's'} sent to the printer.',
+                )
               : const PrintResult.failed('Printing was cancelled.');
         case PrinterMode.bluetooth:
           return await _printBluetooth(
@@ -145,7 +147,10 @@ class ReceiptPrinter {
       copies: copies,
       paper: PrinterSettingsStore.current.paper,
     );
-    await Printing.sharePdf(bytes: pdf, filename: 'barcode-${label.barcode}.pdf');
+    await Printing.sharePdf(
+      bytes: pdf,
+      filename: 'barcode-${label.barcode}.pdf',
+    );
   }
 
   /// Prints a short test page to check the connection.

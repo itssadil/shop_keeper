@@ -91,7 +91,10 @@ class ProductListTileCard extends StatelessWidget {
     final String discountType = item['discountType']?.toString() ?? '';
     // Members-only discounts show in the catalogue like any discount (as a
     // member price); in the cart they count only once a member is verified.
-    final bool membersOnly = !isDiscount && item['membersOnly'] == true;
+    final bool membersOnly =
+        !isDiscount && item['membersOnly'] == true && Membership.isOn;
+    // In the cart: the verified member's tier (Blue / Bronze / Gold).
+    final MemberTier? tier = isForCart ? Membership.lineTier(item) : null;
     final bool unlocked = Membership.discountUnlocked(item);
     final double offeredVal = ProductPricingHelper.toDouble(
       item['discountValue'] ?? item['discount'],
@@ -131,8 +134,11 @@ class ProductListTileCard extends StatelessWidget {
             isForCart ? totalFreeQty : freeProductQty,
           );
 
+    final double shownVal = tier != null && isPercent
+        ? ProductPricingHelper.shownPercent(item)
+        : offeredVal;
     final String valText = isPercent
-        ? '${offeredVal.toStringAsFixed(offeredVal % 1 == 0 ? 0 : 1)}% OFF'
+        ? '${shownVal.toStringAsFixed(shownVal % 1 == 0 ? 0 : 1)}% OFF'
         : '$currency${offeredVal.toStringAsFixed(2)} OFF';
 
     final String discountSummaryText = isFree
@@ -144,6 +150,8 @@ class ProductListTileCard extends StatelessWidget {
         : membersOnly
         ? (lockedMemberOffer
               ? 'Membership Discount: $valText with a member card'
+              : tier != null
+              ? '${tier.discountLabel}: $valText'
               : 'Membership Discount: $valText')
         : 'Discount: $valText';
 

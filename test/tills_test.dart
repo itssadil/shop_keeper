@@ -63,7 +63,10 @@ void main() {
     test('tills travel with the store profile', () {
       final StoreProfile p = StoreProfile(
         name: 'X',
-        tills: [Till.create('One'), Till.create('Two', pin: '9999')],
+        tills: [
+          Till.create('One'),
+          Till.create('Two', pin: '9999'),
+        ],
       );
       final StoreProfile back = StoreProfile.fromJson(p.toJson());
       expect(back.tills.map((t) => t.name), ['One', 'Two']);
@@ -155,7 +158,10 @@ void main() {
     );
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
-    await tester.enterText(find.widgetWithText(TextFormField, 'Till name'), 'Two');
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Till name'),
+      'Two',
+    );
 
     // PIN required by default: saving without one is refused.
     await tester.tap(find.text('Save'));
@@ -164,8 +170,14 @@ void main() {
     expect(result, isNull);
 
     // Mismatched confirmation is refused too.
-    await tester.enterText(find.widgetWithText(TextFormField, 'PIN (4–8 digits)'), '1234');
-    await tester.enterText(find.widgetWithText(TextFormField, 'Confirm PIN'), '4321');
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'PIN (4–8 digits)'),
+      '1234',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Confirm PIN'),
+      '4321',
+    );
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
     expect(find.text('The PINs don\'t match.'), findsOneWidget);

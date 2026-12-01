@@ -239,8 +239,9 @@ Uint8List buildEscPosReceipt(ReceiptData r, PaperWidth paper) {
   for (final ReceiptSection s in r.sections) {
     p.text(t.rule());
     p.bold(true);
-    (s.subtitle.isEmpty ? t.wrap(s.title) : t.row(s.title, s.subtitle))
-        .forEach(p.text);
+    (s.subtitle.isEmpty ? t.wrap(s.title) : t.row(s.title, s.subtitle)).forEach(
+      p.text,
+    );
     p.bold(false);
     for (final ReceiptRow row in s.rows) {
       if (row.bold) p.bold(true);

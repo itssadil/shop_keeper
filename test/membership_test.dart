@@ -65,14 +65,17 @@ Map<String, dynamic> member({
   'joinedAt': (joined ?? DateTime(2026, 1, 1)).toIso8601String(),
 };
 
-Map<String, dynamic> sale(String memberId, double total, DateTime at,
-        {bool voided = false}) =>
-    {
-      'memberId': memberId,
-      'grandTotal': total,
-      'completedAt': at,
-      if (voided) 'isVoided': true,
-    };
+Map<String, dynamic> sale(
+  String memberId,
+  double total,
+  DateTime at, {
+  bool voided = false,
+}) => {
+  'memberId': memberId,
+  'grandTotal': total,
+  'completedAt': at,
+  if (voided) 'isVoided': true,
+};
 
 Map<String, dynamic> soap({bool membersOnly = true}) => {
   'type': 'product',
@@ -88,7 +91,10 @@ Map<String, dynamic> soap({bool membersOnly = true}) => {
   'membersOnly': membersOnly,
 };
 
-Future<void> pumpHost(WidgetTester tester, Widget Function(BuildContext) b) async {
+Future<void> pumpHost(
+  WidgetTester tester,
+  Widget Function(BuildContext) b,
+) async {
   tester.view.physicalSize = const Size(700, 1600);
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.resetPhysicalSize);
@@ -96,7 +102,9 @@ Future<void> pumpHost(WidgetTester tester, Widget Function(BuildContext) b) asyn
   await tester.pumpWidget(
     MaterialApp(
       theme: AppTheme.light(),
-      home: Scaffold(body: Builder(builder: (c) => Center(child: b(c)))),
+      home: Scaffold(
+        body: Builder(builder: (c) => Center(child: b(c))),
+      ),
     ),
   );
   await tester.pumpAndSettle();
@@ -117,7 +125,7 @@ void main() {
     History.historyNotifier.value = [];
     Cart.cart.clear();
     Cart.member = null;
-    Membership.policy.value = const MembershipPolicy();
+    Membership.policy.value = const MembershipPolicy(membershipOn: true);
     BarcodeNumbers.random = Random.secure();
     sender = _FakeSender();
     MemberCodes.sender = sender;
@@ -181,14 +189,13 @@ void main() {
             context: context,
             isScrollControlled: true,
             builder: (_) => AddDiscountSheet(
-              onAddDiscount:
-                  ({
-                    required name,
-                    required barcode,
-                    required minSpend,
-                    required discountType,
-                    required discountValue,
-                  }) => added.add(barcode),
+              onAddDiscount: ({
+                required name,
+                required barcode,
+                required minSpend,
+                required discountType,
+                required discountValue,
+              }) => added.add(barcode),
             ),
           ),
           child: const Text('open'),
@@ -314,7 +321,10 @@ void main() {
     });
 
     test('an ordinary discount applies to everyone', () {
-      expect(ProductPricingHelper.lineDiscountAmount(soap(membersOnly: false)), 2);
+      expect(
+        ProductPricingHelper.lineDiscountAmount(soap(membersOnly: false)),
+        2,
+      );
     });
 
     test('a completed sale keeps what was decided at checkout', () {
@@ -479,7 +489,10 @@ void main() {
       final MembershipPolicy saved = Membership.policy.value;
       expect(MembershipPolicy.decode(saved.encode()), saved);
       Membership.setPolicy(minSpend: 10, months: 3);
-      expect(Membership.policy.value.updatedAt.isAfter(saved.updatedAt), isTrue);
+      expect(
+        Membership.policy.value.updatedAt.isAfter(saved.updatedAt),
+        isTrue,
+      );
       Membership.setPolicy(minSpend: 10, months: 9);
       expect(Membership.policy.value.months, 3, reason: 'only 3 or 6');
     });
@@ -626,10 +639,7 @@ void main() {
 
       await tester.tap(find.byKey(const Key('freeze-m-000000000001')));
       await tester.pump();
-      expect(
-        find.textContaining('Frozen'),
-        findsOneWidget,
-      );
+      expect(find.textContaining('Frozen'), findsOneWidget);
       expect((Members.members.first as Map)['frozen'], isTrue);
       await tester.tap(find.byKey(const Key('freeze-m-000000000001')));
       await tester.pump();

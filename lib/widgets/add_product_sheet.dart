@@ -33,13 +33,18 @@ class _AddProductSheetState extends State<AddProductSheet> {
   final TextEditingController _nameController = TextEditingController();
   final TextEditingController _ogPriceController = TextEditingController();
   final TextEditingController _sellPriceController = TextEditingController();
-  final TextEditingController _stockController = TextEditingController(text: '1');
-  final TextEditingController _discountController =
-  TextEditingController(text: '0');
-  final TextEditingController _freeQtyController =
-  TextEditingController(text: '1');
-  final TextEditingController _freeCountController =
-  TextEditingController(text: '1');
+  final TextEditingController _stockController = TextEditingController(
+    text: '1',
+  );
+  final TextEditingController _discountController = TextEditingController(
+    text: '0',
+  );
+  final TextEditingController _freeQtyController = TextEditingController(
+    text: '1',
+  );
+  final TextEditingController _freeCountController = TextEditingController(
+    text: '1',
+  );
 
   int _selectedOption = 0;
   String _discountType = 'percentages';
@@ -54,7 +59,9 @@ class _AddProductSheetState extends State<AddProductSheet> {
   @override
   void initState() {
     super.initState();
-    _discountTitleName = ProductPromoHelper.discountLabelForOption(_selectedOption);
+    _discountTitleName = ProductPromoHelper.discountLabelForOption(
+      _selectedOption,
+    );
     if (Products.products.isNotEmpty) {
       _selectedFreeProductName = Products.products.first['name']?.toString();
     }
@@ -85,8 +92,8 @@ class _AddProductSheetState extends State<AddProductSheet> {
   bool _matchesDiscountBarcode(String barcodeLower) {
     if (barcodeLower.isEmpty) return false;
     return Discounts.discounts.any(
-          (d) =>
-      d is Map &&
+      (d) =>
+          d is Map &&
           (d['barcode']?.toString() ?? '').trim().toLowerCase() == barcodeLower,
     );
   }
@@ -95,8 +102,8 @@ class _AddProductSheetState extends State<AddProductSheet> {
     if (barcodeLower.isEmpty) return -1;
     final List targetList = widget.products ?? Products.products;
     return targetList.indexWhere(
-          (p) =>
-      p is Map &&
+      (p) =>
+          p is Map &&
           (p['barcode']?.toString() ?? '').trim().toLowerCase() == barcodeLower,
     );
   }
@@ -144,20 +151,20 @@ class _AddProductSheetState extends State<AddProductSheet> {
       return;
     }
 
-    final double? parsedOgPrice =
-    double.tryParse(_ogPriceController.text.trim());
+    final double? parsedOgPrice = double.tryParse(
+      _ogPriceController.text.trim(),
+    );
     if (parsedOgPrice == null || parsedOgPrice < 0) {
-      setState(
-            () => _errorMessage = 'Original price is required (0 or more).',
-      );
+      setState(() => _errorMessage = 'Original price is required (0 or more).');
       return;
     }
 
-    final double? parsedSellPrice =
-    double.tryParse(_sellPriceController.text.trim());
+    final double? parsedSellPrice = double.tryParse(
+      _sellPriceController.text.trim(),
+    );
     if (parsedSellPrice == null || parsedSellPrice < 0) {
       setState(
-            () => _errorMessage = 'Please enter a valid selling price (0 or more).',
+        () => _errorMessage = 'Please enter a valid selling price (0 or more).',
       );
       return;
     }
@@ -167,8 +174,8 @@ class _AddProductSheetState extends State<AddProductSheet> {
     // 1. Block if barcode matches an existing discount barcode
     if (_matchesDiscountBarcode(barcodeLower)) {
       setState(
-            () => _errorMessage =
-        'Warning: Barcode "$rawBarcode" is already used by a discount and cannot be added as a product.',
+        () => _errorMessage =
+            'Warning: Barcode "$rawBarcode" is already used by a discount and cannot be added as a product.',
       );
       return;
     }
@@ -190,10 +197,13 @@ class _AddProductSheetState extends State<AddProductSheet> {
     final List targetList = widget.products ?? Products.products;
     final int existingIndex = _findExistingProductIndex(barcodeLower);
     if (existingIndex != -1 && targetList[existingIndex] is Map) {
-      final Map<String, dynamic> existingProduct =
-      Map<String, dynamic>.from(targetList[existingIndex] as Map);
-      final int currentStock =
-      ProductPricingHelper.toInt(existingProduct['stock'], 0);
+      final Map<String, dynamic> existingProduct = Map<String, dynamic>.from(
+        targetList[existingIndex] as Map,
+      );
+      final int currentStock = ProductPricingHelper.toInt(
+        existingProduct['stock'],
+        0,
+      );
       final int? typed = int.tryParse(_stockController.text.trim());
       final int addStock = (typed != null && typed > 0) ? typed : 1;
       final int updatedStock = currentStock + addStock;
@@ -203,14 +213,15 @@ class _AddProductSheetState extends State<AddProductSheet> {
 
       if (!identical(targetList, Products.products)) {
         final int masterIdx = Products.products.indexWhere(
-              (p) =>
-          p is Map &&
+          (p) =>
+              p is Map &&
               (p['barcode']?.toString() ?? '').trim().toLowerCase() ==
                   barcodeLower,
         );
         if (masterIdx != -1) {
-          final Map<String, dynamic> masterCopy =
-          Map<String, dynamic>.from(Products.products[masterIdx] as Map);
+          final Map<String, dynamic> masterCopy = Map<String, dynamic>.from(
+            Products.products[masterIdx] as Map,
+          );
           masterCopy['stock'] = updatedStock;
           Products.products[masterIdx] = masterCopy;
         }
@@ -286,7 +297,9 @@ class _AddProductSheetState extends State<AddProductSheet> {
     // An existing product's barcode: saving restocks it, so its discount
     // can't be set here.
     final bool restock =
-        _findExistingProductIndex(_barcodeController.text.trim().toLowerCase()) !=
+        _findExistingProductIndex(
+          _barcodeController.text.trim().toLowerCase(),
+        ) !=
         -1;
     final String currency = Currencies.selectedSymbol;
     final double bottomInset = MediaQuery.of(context).viewInsets.bottom;
@@ -358,8 +371,9 @@ class _AddProductSheetState extends State<AddProductSheet> {
                 Expanded(
                   child: TextField(
                     controller: _ogPriceController,
-                    keyboardType:
-                    const TextInputType.numberWithOptions(decimal: true),
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
                     onChanged: (_) {
                       if (_errorMessage != null) {
                         setState(() => _errorMessage = null);
@@ -374,8 +388,9 @@ class _AddProductSheetState extends State<AddProductSheet> {
                 Expanded(
                   child: TextField(
                     controller: _sellPriceController,
-                    keyboardType:
-                    const TextInputType.numberWithOptions(decimal: true),
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
                     onChanged: (_) {
                       if (_errorMessage != null) {
                         setState(() => _errorMessage = null);
@@ -429,61 +444,70 @@ class _AddProductSheetState extends State<AddProductSheet> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-            CustomTexts.subTitleText(title: 'Promotion / Discount (Optional)'),
-            MembersOnlySwitch(
-              value: _membersOnly,
-              onChanged: (v) => setState(() => _membersOnly = v),
-            ),
-            const SizedBox(height: 6),
-            Row(
-              children: List.generate(_options.length, (i) {
-                final bool isSelected = _selectedOption == i;
-                return Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 2),
-                    child: ElevatedButton(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: isSelected
-                            ? Theme.of(context).colorScheme.primary
-                            : p.surfaceAlt,
-                        foregroundColor:
-                        isSelected ? p.onPrimary : p.textPrimary,
-                        elevation: isSelected ? 2 : 0,
-                        padding: EdgeInsets.zero,
-                      ),
-                      onPressed: () => setState(() {
-                        _selectedOption = i;
-                        _discountType =
-                            ProductPromoHelper.discountTypeForOption(i);
-                        _discountTitleName =
-                            ProductPromoHelper.discountLabelForOption(i);
-                      }),
-                      child: Text(
-                        _options[i],
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
+                    CustomTexts.subTitleText(
+                      title: 'Promotion / Discount (Optional)',
                     ),
-                  ),
-                );
-              }),
-            ),
-            const SizedBox(height: 10),
-            if (_selectedOption == 2)
-              FreeItemDiscountSection(
-                freeQtyController: _freeQtyController,
-                freeCountController: _freeCountController,
-                selectedFreeProductName: _selectedFreeProductName,
-                onProductChanged: (val) =>
-                    setState(() => _selectedFreeProductName = val),
-              )
-            else
-              TextField(
-                controller: _discountController,
-                keyboardType:
-                const TextInputType.numberWithOptions(decimal: true),
-                decoration: InputDecoration(labelText: _discountTitleName),
-              ),
+                    if (Membership.isOn)
+                      MembersOnlySwitch(
+                        value: _membersOnly,
+                        onChanged: (v) => setState(() => _membersOnly = v),
+                      ),
+                    const SizedBox(height: 6),
+                    Row(
+                      children: List.generate(_options.length, (i) {
+                        final bool isSelected = _selectedOption == i;
+                        return Expanded(
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 2),
+                            child: ElevatedButton(
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: isSelected
+                                    ? Theme.of(context).colorScheme.primary
+                                    : p.surfaceAlt,
+                                foregroundColor: isSelected
+                                    ? p.onPrimary
+                                    : p.textPrimary,
+                                elevation: isSelected ? 2 : 0,
+                                padding: EdgeInsets.zero,
+                              ),
+                              onPressed: () => setState(() {
+                                _selectedOption = i;
+                                _discountType =
+                                    ProductPromoHelper.discountTypeForOption(i);
+                                _discountTitleName =
+                                    ProductPromoHelper.discountLabelForOption(
+                                      i,
+                                    );
+                              }),
+                              child: Text(
+                                _options[i],
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ),
+                        );
+                      }),
+                    ),
+                    const SizedBox(height: 10),
+                    if (_selectedOption == 2)
+                      FreeItemDiscountSection(
+                        freeQtyController: _freeQtyController,
+                        freeCountController: _freeCountController,
+                        selectedFreeProductName: _selectedFreeProductName,
+                        onProductChanged: (val) =>
+                            setState(() => _selectedFreeProductName = val),
+                      )
+                    else
+                      TextField(
+                        controller: _discountController,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        decoration: InputDecoration(
+                          labelText: _discountTitleName,
+                        ),
+                      ),
                   ],
                 ),
               ),

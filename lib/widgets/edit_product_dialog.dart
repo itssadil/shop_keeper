@@ -6,6 +6,7 @@ import 'package:shopkeeper/utils/lists.dart';
 import 'package:shopkeeper/utils/product_pricing_helper.dart';
 import 'package:shopkeeper/utils/product_promo_helper.dart';
 import 'package:shopkeeper/widgets/free_item_discount_section.dart';
+import 'package:shopkeeper/members/membership.dart';
 import 'package:shopkeeper/widgets/members_only_switch.dart';
 import 'package:shopkeeper/widgets/print_barcode_sheet.dart';
 import 'package:shopkeeper/widgets/quantity_stock_field.dart';
@@ -60,15 +61,17 @@ class _EditProductDialogState extends State<EditProductDialog> {
   @override
   void initState() {
     super.initState();
-    nameController =
-        TextEditingController(text: product['name']?.toString() ?? '');
+    nameController = TextEditingController(
+      text: product['name']?.toString() ?? '',
+    );
     priceController = TextEditingController(text: '${product['price'] ?? 0}');
     ogPriceController = TextEditingController(
       text:
-      '${ProductPricingHelper.isDiscountRow(product) ? ProductPricingHelper.minSpendFor(product) : (product['ogPrice'] ?? 0)}',
+          '${ProductPricingHelper.isDiscountRow(product) ? ProductPricingHelper.minSpendFor(product) : (product['ogPrice'] ?? 0)}',
     );
-    qtyController =
-        TextEditingController(text: '${(product['quantity'] as int?) ?? 1}');
+    qtyController = TextEditingController(
+      text: '${(product['quantity'] as int?) ?? 1}',
+    );
     discountController = TextEditingController(
       text: '${product['discountValue'] ?? product['discount'] ?? 0}',
     );
@@ -84,12 +87,15 @@ class _EditProductDialogState extends State<EditProductDialog> {
 
     final int freeQty = ((product['freeProductQty'] as num?)?.toInt() ?? 1)
         .clamp(1, 999999);
-    final int freeCount = ((product['freeCount'] as num?)?.toInt() ?? 0)
-        .clamp(0, 999999);
+    final int freeCount = ((product['freeCount'] as num?)?.toInt() ?? 0).clamp(
+      0,
+      999999,
+    );
     freeQtyController = TextEditingController(text: '$freeQty');
     freeCountController = TextEditingController(text: '$freeCount');
 
-    final String rawType = (product['discountType'] ?? 'percentages').toString();
+    final String rawType = (product['discountType'] ?? 'percentages')
+        .toString();
     if (_isFreeItemType(rawType)) {
       discountType = 'free item';
     } else if (ProductPricingHelper.isPercentageType(rawType)) {
@@ -98,14 +104,16 @@ class _EditProductDialogState extends State<EditProductDialog> {
       discountType = 'amount';
     }
     selectedOption = ProductPromoHelper.initialOption(discountType);
-    discountTitleName = ProductPromoHelper.discountLabelForOption(selectedOption);
+    discountTitleName = ProductPromoHelper.discountLabelForOption(
+      selectedOption,
+    );
 
     final String existingFree = (product['freeProductName'] ?? '').toString();
     selectedFreeProductName = existingFree.isNotEmpty
         ? existingFree
         : (Products.products.isNotEmpty
-        ? Products.products.first['name']?.toString()
-        : null);
+              ? Products.products.first['name']?.toString()
+              : null);
   }
 
   bool _isFreeItemType(String? type) {
@@ -120,23 +128,24 @@ class _EditProductDialogState extends State<EditProductDialog> {
   String _cartOriginalDiscountLabel(String currency) {
     if (_isFreeItemType(discountType)) {
       final int buyCount =
-      ((product['freeCount'] as num?)?.toInt() ??
-          int.tryParse(freeCountController.text.trim()) ??
-          1)
-          .clamp(1, 999999);
+          ((product['freeCount'] as num?)?.toInt() ??
+                  int.tryParse(freeCountController.text.trim()) ??
+                  1)
+              .clamp(1, 999999);
       final int getQty =
-      ((product['freeProductQty'] as num?)?.toInt() ??
-          int.tryParse(freeQtyController.text.trim()) ??
-          1)
-          .clamp(1, 999999);
+          ((product['freeProductQty'] as num?)?.toInt() ??
+                  int.tryParse(freeQtyController.text.trim()) ??
+                  1)
+              .clamp(1, 999999);
       final String freeName =
-      (product['freeProductName']?.toString().trim().isNotEmpty == true)
+          (product['freeProductName']?.toString().trim().isNotEmpty == true)
           ? product['freeProductName'].toString().trim()
           : (selectedFreeProductName ?? 'Item');
       return 'Buy $buyCount Get ${getQty}x $freeName';
     }
 
-    final double val = double.tryParse(discountController.text.trim()) ??
+    final double val =
+        double.tryParse(discountController.text.trim()) ??
         ProductPricingHelper.toDouble(
           product['discountValue'] ?? product['discount'],
           0.0,
@@ -180,12 +189,12 @@ class _EditProductDialogState extends State<EditProductDialog> {
     int targetIndex = -1;
     if (barcode.isNotEmpty) {
       targetIndex = Products.products.indexWhere(
-            (item) => item is Map && item['barcode']?.toString() == barcode,
+        (item) => item is Map && item['barcode']?.toString() == barcode,
       );
     }
     if (targetIndex == -1 && name.isNotEmpty) {
       targetIndex = Products.products.indexWhere(
-            (item) => item is Map && item['name']?.toString() == name,
+        (item) => item is Map && item['name']?.toString() == name,
       );
     }
 
@@ -226,7 +235,7 @@ class _EditProductDialogState extends State<EditProductDialog> {
     if (isDiscount) {
       final double parsedMinSpend =
           double.tryParse(ogPriceController.text.trim()) ??
-              ProductPricingHelper.minSpendFor(product);
+          ProductPricingHelper.minSpendFor(product);
       product['minSpend'] = parsedMinSpend < 0 ? 0.0 : parsedMinSpend;
       product['expiryType'] = expiryType;
       product['isActive'] = isDiscountActive;
@@ -245,13 +254,18 @@ class _EditProductDialogState extends State<EditProductDialog> {
 
     product['discountType'] = discountType;
     product['discountValue'] =
-        num.tryParse(discountController.text.trim()) ?? product['discountValue'];
+        num.tryParse(discountController.text.trim()) ??
+        product['discountValue'];
 
     if (!isDiscount && _isFreeItemType(discountType)) {
-      final int freeQty =
-      ProductPromoHelper.parseAndClamp(freeQtyController, minValue: 1);
-      final int minBuy =
-      ProductPromoHelper.parseAndClamp(freeCountController, minValue: 0);
+      final int freeQty = ProductPromoHelper.parseAndClamp(
+        freeQtyController,
+        minValue: 1,
+      );
+      final int minBuy = ProductPromoHelper.parseAndClamp(
+        freeCountController,
+        minValue: 0,
+      );
       product['freeProductName'] = selectedFreeProductName ?? '';
       product['freeProductQty'] = freeQty;
       product['freeCount'] = minBuy;
@@ -286,42 +300,42 @@ class _EditProductDialogState extends State<EditProductDialog> {
     final p = context.pal;
     final bool isPercent = ProductPricingHelper.isPercentageType(discountType);
     final List typeOptions = [
-    {'label': '%', 'type': 'percentages'},
-    {'label': currency, 'type': 'amount'},
+      {'label': '%', 'type': 'percentages'},
+      {'label': currency, 'type': 'amount'},
     ];
 
     return Row(
-    children: typeOptions.map((opt) {
-    final String optType = opt['type']!;
-    final bool selected =
-    (optType == 'percentages' && isPercent) ||
-    (optType == 'amount' && !isPercent);
+      children: typeOptions.map((opt) {
+        final String optType = opt['type']!;
+        final bool selected =
+            (optType == 'percentages' && isPercent) ||
+            (optType == 'amount' && !isPercent);
 
-    return Expanded(
-    child: Padding(
-    padding: const EdgeInsets.symmetric(horizontal: 2),
-    child: ElevatedButton(
-    style: ElevatedButton.styleFrom(
-    backgroundColor: selected
-    ? Theme.of(context).colorScheme.primary
-        : p.surfaceAlt,
-    foregroundColor: selected ? p.onPrimary : p.textPrimary,
-    elevation: selected ? 2 : 0,
-    padding: const EdgeInsets.symmetric(vertical: 10),
-    ),
-    onPressed: () {
-    setState(() {
-    discountType = optType;
-    });
-    },
-    child: Text(
-    opt['label']!,
-    style: const TextStyle(fontWeight: FontWeight.bold),
-    ),
-    ),
-    ),
-    );
-    }).toList(),
+        return Expanded(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 2),
+            child: ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: selected
+                    ? Theme.of(context).colorScheme.primary
+                    : p.surfaceAlt,
+                foregroundColor: selected ? p.onPrimary : p.textPrimary,
+                elevation: selected ? 2 : 0,
+                padding: const EdgeInsets.symmetric(vertical: 10),
+              ),
+              onPressed: () {
+                setState(() {
+                  discountType = optType;
+                });
+              },
+              child: Text(
+                opt['label']!,
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
+            ),
+          ),
+        );
+      }).toList(),
     );
   }
 
@@ -408,9 +422,7 @@ class _EditProductDialogState extends State<EditProductDialog> {
         TextField(
           controller: ogPriceController,
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          decoration: InputDecoration(
-            labelText: 'Minimum Spend ($currency)',
-          ),
+          decoration: InputDecoration(labelText: 'Minimum Spend ($currency)'),
         ),
       ],
     );
@@ -429,10 +441,7 @@ class _EditProductDialogState extends State<EditProductDialog> {
 
     if (widget.isForCart) {
       return AlertDialog(
-        title: CustomTexts.titleText(
-          title: 'Edit Cart Item',
-          fontSize: 20,
-        ),
+        title: CustomTexts.titleText(title: 'Edit Cart Item', fontSize: 20),
         content: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -520,8 +529,9 @@ class _EditProductDialogState extends State<EditProductDialog> {
               const SizedBox(height: 10),
               TextField(
                 controller: discountController,
-                keyboardType:
-                const TextInputType.numberWithOptions(decimal: true),
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
                 decoration: InputDecoration(
                   labelText: isPercent
                       ? 'Discount (%)'
@@ -534,8 +544,9 @@ class _EditProductDialogState extends State<EditProductDialog> {
               const SizedBox(height: 8),
               TextField(
                 controller: ogPriceController,
-                keyboardType:
-                const TextInputType.numberWithOptions(decimal: true),
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
                 decoration: InputDecoration(
                   labelText: 'Original Price ($currency)',
                 ),
@@ -543,8 +554,9 @@ class _EditProductDialogState extends State<EditProductDialog> {
               const SizedBox(height: 10),
               TextField(
                 controller: priceController,
-                keyboardType:
-                const TextInputType.numberWithOptions(decimal: true),
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
                 decoration: InputDecoration(
                   labelText: 'Selling Price ($currency)',
                 ),
@@ -562,10 +574,11 @@ class _EditProductDialogState extends State<EditProductDialog> {
               const SizedBox(height: 10),
               CustomTexts.subTitleText(title: 'Discounts'),
               const SizedBox(height: 8),
-              MembersOnlySwitch(
-                value: membersOnly,
-                onChanged: (v) => setState(() => membersOnly = v),
-              ),
+              if (Membership.isOn)
+                MembersOnlySwitch(
+                  value: membersOnly,
+                  onChanged: (v) => setState(() => membersOnly = v),
+                ),
               Row(
                 children: List.generate(optionLabels.length, (i) {
                   final bool isSelected = selectedOption == i;
@@ -577,8 +590,9 @@ class _EditProductDialogState extends State<EditProductDialog> {
                           backgroundColor: isSelected
                               ? Theme.of(context).colorScheme.primary
                               : p.surfaceAlt,
-                          foregroundColor:
-                          isSelected ? p.onPrimary : p.textPrimary,
+                          foregroundColor: isSelected
+                              ? p.onPrimary
+                              : p.textPrimary,
                           elevation: isSelected ? 2 : 0,
                           padding: EdgeInsets.zero,
                         ),
@@ -611,8 +625,9 @@ class _EditProductDialogState extends State<EditProductDialog> {
               else
                 TextField(
                   controller: discountController,
-                  keyboardType:
-                  const TextInputType.numberWithOptions(decimal: true),
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
                   decoration: InputDecoration(labelText: discountTitleName),
                 ),
             ],

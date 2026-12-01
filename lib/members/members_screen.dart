@@ -94,7 +94,7 @@ class _MembersScreenState extends State<MembersScreen> {
                 ),
               ),
             ),
-            if (rule.enabled)
+            if (rule.autoFreezeOn)
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 child: Text(
@@ -226,33 +226,93 @@ class _PolicyDialog extends StatefulWidget {
 
 class _PolicyDialogState extends State<_PolicyDialog> {
   late final MembershipPolicy _current = Membership.policy.value;
-  late final TextEditingController _min = TextEditingController(
-    text: _current.minSpend == _current.minSpend.roundToDouble()
-        ? _current.minSpend.toStringAsFixed(0)
-        : _current.minSpend.toString(),
-  );
+  late final TextEditingController _min = _money(_current.minSpend);
+  late final TextEditingController _bronzePrice = _money(_current.bronzePrice);
+  late final TextEditingController _bronzeExtra = _money(_current.bronzeExtra);
+  late final TextEditingController _goldPrice = _money(_current.goldPrice);
+  late final TextEditingController _goldExtra = _money(_current.goldExtra);
   late int _months = _current.months;
+  late bool _bronzeOn = _current.bronzeOn;
+  late bool _goldOn = _current.goldActive;
   String? _error;
+
+  static TextEditingController _money(double v) => TextEditingController(
+    text: v == 0
+        ? ''
+        : (v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toString()),
+  );
 
   @override
   void dispose() {
-    _min.dispose();
+    for (final TextEditingController c in [
+      _min,
+      _bronzePrice,
+      _bronzeExtra,
+      _goldPrice,
+      _goldExtra,
+    ]) {
+      c.dispose();
+    }
     super.dispose();
   }
 
+  double? _read(TextEditingController c) {
+    final String raw = c.text.trim();
+    return double.tryParse(raw.isEmpty ? '0' : raw);
+  }
+
   void _save() {
-    final String raw = _min.text.trim();
-    final double? value = double.tryParse(raw.isEmpty ? '0' : raw);
-    if (value == null || value < 0) {
-      setState(() => _error = 'Enter 0 or more.');
+    final double? min = _read(_min);
+    final double? bp = _read(_bronzePrice);
+    final double? bx = _read(_bronzeExtra);
+    final double? gp = _read(_goldPrice);
+    final double? gx = _read(_goldExtra);
+    if ([min, bp, bx, gp, gx].any((v) => v == null || v < 0)) {
+      setState(() => _error = 'Enter numbers of 0 or more.');
       return;
     }
-    Membership.setPolicy(minSpend: value, months: _months);
+    final String? problem = Membership.setPolicy(
+      minSpend: min,
+      months: _months,
+      bronzeOn: _bronzeOn,
+      bronzePrice: bp,
+      bronzeExtra: bx,
+      goldOn: _bronzeOn && _goldOn,
+      goldPrice: gp,
+      goldExtra: gx,
+    );
+    if (problem != null) {
+      setState(() => _error = problem);
+      return;
+    }
     Navigator.of(context).pop(true);
   }
 
+  Widget _number(
+    String key,
+    TextEditingController c,
+    String label, {
+    bool enabled = true,
+  }) => Padding(
+    padding: const EdgeInsets.only(top: 8),
+    child: TextField(
+      key: Key(key),
+      controller: c,
+      enabled: enabled,
+      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+      inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))],
+      onChanged: (_) {
+        if (_error != null) setState(() => _error = null);
+      },
+      decoration: InputDecoration(labelText: label, isDense: true),
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
+    final p = context.pal;
+    final String cur = Currencies.selectedSymbol;
+    TextStyle muted = TextStyle(color: p.textMuted, fontSize: 12);
     return AlertDialog(
       key: const Key('membership-policy-dialog'),
       title: const Text('Membership policy'),
@@ -262,26 +322,19 @@ class _PolicyDialogState extends State<_PolicyDialog> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
+              'Activity',
+              style: TextStyle(
+                fontWeight: FontWeight.w700,
+                color: p.textPrimary,
+              ),
+            ),
+            Text(
               'A card whose spend over the period is below the minimum is '
               'frozen automatically. 0 turns this off.',
-              style: TextStyle(color: context.pal.textMuted, fontSize: 13),
+              style: muted,
             ),
-            const SizedBox(height: 12),
-            TextField(
-              key: const Key('policy-min-spend'),
-              controller: _min,
-              keyboardType: const TextInputType.numberWithOptions(
-                decimal: true,
-              ),
-              inputFormatters: [
-                FilteringTextInputFormatter.allow(RegExp(r'[0-9.]')),
-              ],
-              decoration: InputDecoration(
-                labelText: 'Minimum spend (${Currencies.selectedSymbol})',
-                errorText: _error,
-              ),
-            ),
-            const SizedBox(height: 12),
+            _number('policy-min-spend', _min, 'Minimum spend ($cur)'),
+            const SizedBox(height: 10),
             SegmentedButton<int>(
               key: const Key('policy-period'),
               segments: [
@@ -291,6 +344,74 @@ class _PolicyDialogState extends State<_PolicyDialog> {
               selected: {_months},
               onSelectionChanged: (s) => setState(() => _months = s.first),
             ),
+            const Divider(height: 28),
+            Text(
+              'Tiers',
+              style: TextStyle(
+                fontWeight: FontWeight.w700,
+                color: p.textPrimary,
+              ),
+            ),
+            Text(
+              'Blue is free for every member and gets each product\'s '
+              'members-only discount. Bronze and Gold are bought at the '
+              'till and add extra percent on top.',
+              style: muted,
+            ),
+            SwitchListTile(
+              key: const Key('bronze-toggle'),
+              contentPadding: EdgeInsets.zero,
+              value: _bronzeOn,
+              onChanged: (v) => setState(() {
+                _bronzeOn = v;
+                if (!v) _goldOn = false; // Gold needs Bronze
+                _error = null;
+              }),
+              title: const Text('Bronze card'),
+            ),
+            if (_bronzeOn) ...[
+              _number('bronze-price', _bronzePrice, 'Card price ($cur)'),
+              _number(
+                'bronze-extra',
+                _bronzeExtra,
+                'Extra discount over Blue (%)',
+              ),
+            ],
+            SwitchListTile(
+              key: const Key('gold-toggle'),
+              contentPadding: EdgeInsets.zero,
+              value: _bronzeOn && _goldOn,
+              onChanged: _bronzeOn
+                  ? (v) => setState(() {
+                      _goldOn = v;
+                      _error = null;
+                    })
+                  : null,
+              title: const Text('Gold card'),
+              subtitle: _bronzeOn
+                  ? null
+                  : Text(
+                      'Turn Bronze on first: Gold builds on Bronze.',
+                      key: const Key('gold-needs-bronze'),
+                      style: muted,
+                    ),
+            ),
+            if (_bronzeOn && _goldOn) ...[
+              _number('gold-price', _goldPrice, 'Card price ($cur)'),
+              _number(
+                'gold-extra',
+                _goldExtra,
+                'Extra discount over Bronze (%)',
+              ),
+            ],
+            if (_error != null) ...[
+              const SizedBox(height: 10),
+              Text(
+                _error!,
+                key: const Key('policy-error'),
+                style: TextStyle(color: p.danger, fontSize: 12),
+              ),
+            ],
           ],
         ),
       ),
@@ -470,6 +591,10 @@ Future<bool> applyMemberCard(BuildContext context, String code) async {
     );
   }
 
+  if (!Membership.isOn) {
+    say('Membership is turned off for this store.');
+    return false;
+  }
   final Map<String, dynamic>? member = Membership.find(code);
   if (member == null) {
     say('No membership card ${code.trim()}.');
@@ -497,4 +622,97 @@ Future<bool> applyMemberCard(BuildContext context, String code) async {
   Membership.attachToCart(member);
   say('${member['name']} verified: member discounts unlocked.', warning: false);
   return true;
+}
+
+/// Selling a Bronze / Gold card with no member on the sale: link an
+/// existing member (their card and a confirmation code) or register a new
+/// one. True once a member is on the sale.
+Future<bool> linkMemberForCard(BuildContext context, MemberTier tier) async {
+  final String? choice = await showDialog<String>(
+    context: context,
+    builder: (context) => SimpleDialog(
+      key: const Key('link-member-dialog'),
+      title: Text('Who is the ${tier.label} card for?'),
+      children: [
+        SimpleDialogOption(
+          key: const Key('link-existing-member'),
+          onPressed: () => Navigator.of(context).pop('existing'),
+          child: const ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: Icon(Icons.badge_rounded),
+            title: Text('Existing member'),
+            subtitle: Text('Scan or type their m- card number'),
+          ),
+        ),
+        SimpleDialogOption(
+          key: const Key('link-new-member'),
+          onPressed: () => Navigator.of(context).pop('new'),
+          child: const ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: Icon(Icons.person_add_alt_1_rounded),
+            title: Text('New member'),
+            subtitle: Text('Register them now'),
+          ),
+        ),
+      ],
+    ),
+  );
+  if (choice == null || !context.mounted) return false;
+  if (choice == 'new') {
+    final Map<String, dynamic>? m = await registerMember(context);
+    if (m == null) return false;
+    Membership.attachToCart(m);
+    return true;
+  }
+  final String? code = await showDialog<String>(
+    context: context,
+    builder: (_) => const _CardNumberDialog(),
+  );
+  if (code == null || code.trim().isEmpty || !context.mounted) return false;
+  return applyMemberCard(context, code);
+}
+
+class _CardNumberDialog extends StatefulWidget {
+  const _CardNumberDialog();
+
+  @override
+  State<_CardNumberDialog> createState() => _CardNumberDialogState();
+}
+
+class _CardNumberDialogState extends State<_CardNumberDialog> {
+  final TextEditingController _code = TextEditingController();
+
+  @override
+  void dispose() {
+    _code.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Member\'s card'),
+      content: TextField(
+        key: const Key('link-card-number'),
+        controller: _code,
+        autofocus: true,
+        decoration: const InputDecoration(
+          labelText: 'Card number',
+          hintText: 'm-…',
+        ),
+        onSubmitted: (v) => Navigator.of(context).pop(v.trim()),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        ElevatedButton(
+          key: const Key('link-card-confirm'),
+          onPressed: () => Navigator.of(context).pop(_code.text.trim()),
+          child: const Text('Next'),
+        ),
+      ],
+    );
+  }
 }

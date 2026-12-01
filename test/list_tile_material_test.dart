@@ -37,10 +37,7 @@ void main() {
         child: ListTile(title: const Text('Hidden ink'), onTap: () {}),
       ),
     );
-    expect(
-      tester.takeException().toString(),
-      contains('may be invisible'),
-    );
+    expect(tester.takeException().toString(), contains('may be invisible'));
   });
 
   testWidgets('tiles inside a SurfaceCard paint on its Material', (
@@ -71,14 +68,20 @@ void main() {
   });
 
   testWidgets('printer settings show no tile warnings', (tester) async {
-    await pump(tester, const SizedBox(height: 1400, child: PrinterSettingsScreen()));
+    await pump(
+      tester,
+      const SizedBox(height: 1400, child: PrinterSettingsScreen()),
+    );
     expect(tester.takeException(), isNull);
   });
 
   testWidgets('the tills card shows no tile warnings', (tester) async {
     StoreProfileState.notifier.value = StoreProfile(
       name: 'Shop',
-      tills: [Till.create('Till 1'), Till.create('Back', pin: '1234')],
+      tills: [
+        Till.create('Till 1'),
+        Till.create('Back', pin: '1234'),
+      ],
     );
     await pump(tester, const TillsCard());
     expect(find.text('Till 1'), findsOneWidget);

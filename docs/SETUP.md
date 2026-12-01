@@ -380,6 +380,30 @@ discount** switch (off by default). When on, the product's discount only
 applies once a member's card is verified for the sale; the sale records the
 member, and each line keeps whether the member price applied.
 
+**Enable Membership** (Profile → Membership, off by default) is the master
+switch, saved with the policy (`settings/membershipPolicy`). Off: no member
+registration, member cards are refused at the till, the Members-only switch
+is hidden and members-only discounts apply to everyone like a normal
+discount.
+
+**Tiers** (Membership policy):
+
+| Tier | How a member gets it | Discount on members-only products |
+|---|---|---|
+| Blue | Free, every new member | the product's member discount |
+| Bronze | Bought at the till (card price set by the owner) | Blue + Bronze extra % |
+| Gold | Bought at the till; needs Bronze on | Blue + Bronze extra % + Gold extra % |
+
+Bronze and Gold each need a card price and a positive extra percent; Gold
+can only be on while Bronze is (turning Bronze off turns Gold off). When on,
+**Bronze card / Gold card** chips appear on the Sell screen. Selling one
+needs a member on the sale: if none is attached, checkout asks to link an
+existing member (card number + confirmation code) or register a new one,
+and the member is upgraded once the sale completes (never downgraded).
+Checkout, receipts (screen, PDF, thermal) and history label member prices
+**Blue / Bronze / Gold Discount (-X%)**; each sale line keeps the tier and
+extra percent it was sold with.
+
 **Profile → Membership:**
 
 - **See members**: search by name or card barcode, freeze/unfreeze, delete,

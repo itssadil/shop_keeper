@@ -53,8 +53,10 @@ void main() {
       '654321',
     );
     expect(d.queued, isTrue);
-    final Map<String, dynamic> m =
-        (await db.collection('sms_messages').get()).docs.single.data();
+    final Map<String, dynamic> m = (await db.collection('sms_messages').get())
+        .docs
+        .single
+        .data();
     expect(m['to'], '+8801712345667');
     expect(m['body'], contains('654321'));
     expect(m['type'], 'membership_code');
@@ -104,11 +106,10 @@ void main() {
         home: Scaffold(
           body: Builder(
             builder: (context) => ElevatedButton(
-              onPressed: () async => result = await verifyMemberCode(
-                context,
-                {'name': 'Ann', 'email': 'ann@example.com'},
-                MemberChannel.email,
-              ),
+              onPressed: () async => result = await verifyMemberCode(context, {
+                'name': 'Ann',
+                'email': 'ann@example.com',
+              }, MemberChannel.email),
               child: const Text('open'),
             ),
           ),

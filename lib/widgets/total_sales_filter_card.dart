@@ -59,8 +59,9 @@ class _TotalSalesFilterCardState extends State<TotalSalesFilterCard> {
   }
 
   bool _isVoidOrRefunded(Map sale) {
-    final String status =
-    (sale['status'] ?? sale['paymentStatus'] ?? '').toString().toLowerCase();
+    final String status = (sale['status'] ?? sale['paymentStatus'] ?? '')
+        .toString()
+        .toLowerCase();
     return status == 'void' ||
         status == 'voided' ||
         status == 'refund' ||
@@ -71,7 +72,8 @@ class _TotalSalesFilterCardState extends State<TotalSalesFilterCard> {
 
   double _saleAmount(Map sale) {
     if (_isVoidOrRefunded(sale)) return 0.0;
-    final dynamic rawTotal = sale['grandTotal'] ??
+    final dynamic rawTotal =
+        sale['grandTotal'] ??
         sale['total'] ??
         sale['amount'] ??
         sale['totalAmount'] ??
@@ -92,21 +94,26 @@ class _TotalSalesFilterCardState extends State<TotalSalesFilterCard> {
       return ProductPricingHelper.toDouble(directCost, 0.0);
     }
 
-    final String barcode =
-    (item['barcode']?.toString() ?? '').trim().toLowerCase();
+    final String barcode = (item['barcode']?.toString() ?? '')
+        .trim()
+        .toLowerCase();
     final String name = (item['name']?.toString() ?? '').trim().toLowerCase();
 
     for (final rawProduct in Products.products) {
       if (rawProduct is! Map) continue;
-      final String pBarcode =
-      (rawProduct['barcode']?.toString() ?? '').trim().toLowerCase();
-      final String pName =
-      (rawProduct['name']?.toString() ?? '').trim().toLowerCase();
+      final String pBarcode = (rawProduct['barcode']?.toString() ?? '')
+          .trim()
+          .toLowerCase();
+      final String pName = (rawProduct['name']?.toString() ?? '')
+          .trim()
+          .toLowerCase();
 
       if ((barcode.isNotEmpty && pBarcode == barcode) ||
           (name.isNotEmpty && pName == name)) {
         return ProductPricingHelper.toDouble(
-          rawProduct['ogPrice'] ?? rawProduct['costPrice'] ?? rawProduct['cost'],
+          rawProduct['ogPrice'] ??
+              rawProduct['costPrice'] ??
+              rawProduct['cost'],
           0.0,
         );
       }
@@ -162,7 +169,8 @@ class _TotalSalesFilterCardState extends State<TotalSalesFilterCard> {
       context: context,
       firstDate: DateTime(2020),
       lastDate: DateTime(now.year + 5),
-      initialDateRange: _customRange ??
+      initialDateRange:
+          _customRange ??
           DateTimeRange(
             start: DateTime(now.year, now.month, now.day),
             end: DateTime(now.year, now.month, now.day),
@@ -207,10 +215,7 @@ class _TotalSalesFilterCardState extends State<TotalSalesFilterCard> {
       }
     }
 
-    return SalesSummaryTotals(
-      totalSales: salesTotal,
-      totalProfit: profitTotal,
-    );
+    return SalesSummaryTotals(totalSales: salesTotal, totalProfit: profitTotal);
   }
 
   Widget _buildMetricBox({
@@ -293,64 +298,59 @@ class _TotalSalesFilterCardState extends State<TotalSalesFilterCard> {
         return SurfaceCard(
           padding: const EdgeInsets.all(16),
           child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                CustomTexts.titleText(
-                  title: widget.title,
-                  fontSize: 16,
-                  isLightColor: false,
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  _rangeSubtitle(),
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: p.textMuted,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              CustomTexts.titleText(
+                title: widget.title,
+                fontSize: 16,
+                isLightColor: false,
+              ),
+              const SizedBox(height: 2),
+              Text(
+                _rangeSubtitle(),
+                style: TextStyle(fontSize: 12, color: p.textMuted),
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  _buildMetricBox(
+                    label: 'Total Sales',
+                    amount: totals.totalSales,
+                    currency: currency,
+                    valueColor: p.primary,
                   ),
-                ),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    _buildMetricBox(
-                      label: 'Total Sales',
-                      amount: totals.totalSales,
-                      currency: currency,
-                      valueColor: p.primary,
-                    ),
-                    const SizedBox(width: 8),
-                    _buildMetricBox(
-                      label: 'Total Profit',
-                      amount: totals.totalProfit,
-                      currency: currency,
-                      valueColor: totals.totalProfit >= 0
-                          ? p.success
-                          : p.danger,
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    _buildFilterChip(label: 'All', option: SalesFilterOption.all),
-                    _buildFilterChip(
-                      label: 'Today',
-                      option: SalesFilterOption.today,
-                    ),
-                    _buildFilterChip(
-                      label: 'This Year',
-                      option: SalesFilterOption.thisYear,
-                    ),
-                    _buildFilterChip(
-                      label: _customRange == null
-                          ? 'Custom'
-                          : '${_formatDate(_customRange!.start)}–${_formatDate(_customRange!.end)}',
-                      option: SalesFilterOption.custom,
-                    ),
-                  ],
-                ),
-              ],
+                  const SizedBox(width: 8),
+                  _buildMetricBox(
+                    label: 'Total Profit',
+                    amount: totals.totalProfit,
+                    currency: currency,
+                    valueColor: totals.totalProfit >= 0 ? p.success : p.danger,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  _buildFilterChip(label: 'All', option: SalesFilterOption.all),
+                  _buildFilterChip(
+                    label: 'Today',
+                    option: SalesFilterOption.today,
+                  ),
+                  _buildFilterChip(
+                    label: 'This Year',
+                    option: SalesFilterOption.thisYear,
+                  ),
+                  _buildFilterChip(
+                    label: _customRange == null
+                        ? 'Custom'
+                        : '${_formatDate(_customRange!.start)}–${_formatDate(_customRange!.end)}',
+                    option: SalesFilterOption.custom,
+                  ),
+                ],
+              ),
+            ],
           ),
         );
       },

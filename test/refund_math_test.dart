@@ -100,8 +100,9 @@ void main() {
 
     test('remaining totals after returning the shoes', () {
       final List remaining = [lines[1], lines[2]];
-      final Map<String, double> left =
-          ProductPricingHelper.totalsFromPaidLines(remaining);
+      final Map<String, double> left = ProductPricingHelper.totalsFromPaidLines(
+        remaining,
+      );
       expect(left['subtotal'], 40.0);
       expect(left['grandTotal'], 34.4);
       expect(left['tax'], 2.4);

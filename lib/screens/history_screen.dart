@@ -1,4 +1,3 @@
-import 'package:shopkeeper/members/membership.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:shopkeeper/theme/app_theme.dart';
@@ -81,22 +80,10 @@ class _HistoryScreenState extends State<HistoryScreen> {
       item['price'] ?? item['sellingPrice'],
       0.0,
     );
-    final String discountType = (item['discountType'] ?? '').toString();
-    final double discountVal = Membership.discountUnlocked(item)
-        ? ProductPricingHelper.toDouble(
-            item['discountValue'] ?? item['discount'],
-            0.0,
-          )
-        : 0.0;
-
-    double itemDiscount = 0.0;
-    if (discountVal > 0) {
-      if (ProductPricingHelper.isPercentageType(discountType)) {
-        itemDiscount = sellingPrice * (discountVal / 100.0);
-      } else {
-        itemDiscount = discountVal;
-      }
-    }
+    final double itemDiscount = ProductPricingHelper.unitDiscount(
+      item,
+      sellingPrice,
+    );
 
     final double helperUnit = ProductPricingHelper.unitFinalPrice(item);
     final double candidate = helperUnit > 0

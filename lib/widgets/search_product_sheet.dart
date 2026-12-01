@@ -1,4 +1,3 @@
-
 import 'package:flutter/material.dart';
 import 'package:shopkeeper/utils/custom_texts.dart';
 import 'package:shopkeeper/widgets/show_products.dart';
@@ -7,7 +6,8 @@ class SearchProductSheet extends StatefulWidget {
   final List products;
   final VoidCallback onProductUpdated;
 
-  const SearchProductSheet({super.key,
+  const SearchProductSheet({
+    super.key,
     required this.products,
     required this.onProductUpdated,
   });
@@ -57,12 +57,12 @@ class _SearchProductSheetState extends State<SearchProductSheet> {
                 prefixIcon: const Icon(Icons.search),
                 suffixIcon: _query.isNotEmpty
                     ? IconButton(
-                  onPressed: () {
-                    _searchController.clear();
-                    setState(() => _query = '');
-                  },
-                  icon: const Icon(Icons.clear),
-                )
+                        onPressed: () {
+                          _searchController.clear();
+                          setState(() => _query = '');
+                        },
+                        icon: const Icon(Icons.clear),
+                      )
                     : null,
                 border: const OutlineInputBorder(),
               ),

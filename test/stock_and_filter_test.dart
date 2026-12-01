@@ -74,10 +74,15 @@ void main() {
 
     test('shortage is reported against the netted amount', () {
       final products = _catalog();
-      final moves = [StockMove({'barcode': 'B3'}, -3)]; // only 2 hats
+      final moves = [
+        StockMove({'barcode': 'B3'}, -3),
+      ]; // only 2 hats
       expect(StockHelper.shortages(moves, products: products), hasLength(1));
       // Netting with returned hats makes it fine.
-      final netted = [...moves, StockMove({'barcode': 'B3'}, 1)];
+      final netted = [
+        ...moves,
+        StockMove({'barcode': 'B3'}, 1),
+      ];
       expect(StockHelper.shortages(netted, products: products), isEmpty);
     });
 
@@ -101,18 +106,27 @@ void main() {
     test('partial refund then void restores each unit exactly once', () {
       final products = _catalog();
       // Sold 3 shoes at checkout.
-      StockHelper.apply(StockHelper.deductMoves([
-        {'barcode': 'B1', 'quantity': 3},
-      ]), products: products);
+      StockHelper.apply(
+        StockHelper.deductMoves([
+          {'barcode': 'B1', 'quantity': 3},
+        ]),
+        products: products,
+      );
       expect(_stock(products, 'B1'), 2);
       // Partial refund of 1: the sale now keeps 2.
-      StockHelper.apply(StockHelper.restoreMoves([
-        {'barcode': 'B1', 'quantity': 1},
-      ]), products: products);
+      StockHelper.apply(
+        StockHelper.restoreMoves([
+          {'barcode': 'B1', 'quantity': 1},
+        ]),
+        products: products,
+      );
       // Void restores what the sale still holds (2), not all 3.
-      StockHelper.apply(StockHelper.restoreMoves([
-        {'barcode': 'B1', 'quantity': 2},
-      ]), products: products);
+      StockHelper.apply(
+        StockHelper.restoreMoves([
+          {'barcode': 'B1', 'quantity': 2},
+        ]),
+        products: products,
+      );
       expect(_stock(products, 'B1'), 5);
     });
   });

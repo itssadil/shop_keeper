@@ -12,6 +12,7 @@ import 'package:shopkeeper/services/store_profile.dart';
 import 'package:shopkeeper/utils/amounts.dart';
 import 'package:shopkeeper/utils/barcode_actions.dart';
 import 'package:shopkeeper/utils/scanner_settings.dart';
+import 'package:shopkeeper/utils/currencies.dart';
 import 'package:shopkeeper/utils/custom_texts.dart';
 import 'package:shopkeeper/utils/lists.dart';
 import 'package:shopkeeper/utils/product_pricing_helper.dart';
@@ -260,7 +261,29 @@ class _HomeScreenState extends State<HomeScreen> {
     return sale;
   }
 
-  void _completeSale(double amountTendered, String paymentMethod) {
+  Future<void> _completeSale(
+    double amountTendered,
+    String paymentMethod,
+  ) async {
+    // A Bronze / Gold card being bought needs the member it is for.
+    final MemberTier? cardTier = Membership.cardTierIn(Cart.cart);
+    if (cardTier != null && Cart.member == null) {
+      final bool linked = await linkMemberForCard(context, cardTier);
+      if (!mounted) return;
+      if (!linked) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Link a member to sell a ${cardTier.label} card '
+              '(or remove the card from the cart).',
+            ),
+          ),
+        );
+        return;
+      }
+      setState(_recomputeCartTotals);
+    }
+
     final List<String> stockProblems = _stockProblems();
     if (stockProblems.isNotEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -284,6 +307,18 @@ class _HomeScreenState extends State<HomeScreen> {
     final double saleSubtotal =
         (saleRecord['subtotal'] as num?)?.toDouble() ?? 0.0;
 
+    // The member now holds the card that was bought.
+    final Map<String, dynamic>? buyer = Cart.member;
+    String? upgraded;
+    if (cardTier != null && buyer != null) {
+      final Map<String, dynamic> member =
+          Membership.findById(buyer[Membership.idKey]?.toString() ?? '') ??
+          buyer;
+      if (Membership.upgrade(member, cardTier)) {
+        upgraded = '${member['name']} is now a ${cardTier.label} member.';
+      }
+    }
+
     setState(() {
       History.historyNotifier.value = [
         saleRecord,
@@ -302,6 +337,10 @@ class _HomeScreenState extends State<HomeScreen> {
       _grandTotal = 0.0;
       _activeCart = 0;
     });
+    if (upgraded != null) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(upgraded)));
+    }
     AppData.instance.saveSoon();
     AppData.instance.saveCartSoon();
 
@@ -364,7 +403,7 @@ class _HomeScreenState extends State<HomeScreen> {
   /// A scanned code (physical scanner or camera) goes into the cart: added,
   /// +1 up to the stock, or a warning (unknown, out of stock, stock limit).
   void _scan(String code) {
-    if (BarcodeNumbers.isMemberCode(code)) {
+    if (BarcodeNumbers.isMemberCode(code) && Membership.isOn) {
       _applyMember(code);
       return;
     }
@@ -373,6 +412,44 @@ class _HomeScreenState extends State<HomeScreen> {
       code: code,
       onCartUpdated: () => setState(_recomputeCartTotals),
     );
+  }
+
+  /// Bronze / Gold cards for sale (when the owner turned them on).
+  Widget _cardChips() {
+    final String currency = Currencies.selectedSymbol;
+    final MembershipPolicy rule = Membership.policy.value;
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 6,
+        children: [
+          for (final MemberTier t in rule.purchasableTiers)
+            ActionChip(
+              key: Key('buy-${t.name}-card'),
+              avatar: Icon(
+                Icons.card_membership_rounded,
+                size: 18,
+                color: t == MemberTier.gold
+                    ? const Color(0xFFB8860B)
+                    : const Color(0xFF8C5A2B),
+              ),
+              label: Text(
+                '${t.label} card $currency${rule.priceOf(t).toStringAsFixed(2)}',
+              ),
+              onPressed: () => _addCard(t),
+            ),
+        ],
+      ),
+    );
+  }
+
+  /// One card per sale: a new choice replaces the previous one.
+  void _addCard(MemberTier tier) {
+    Cart.cart.removeWhere(Membership.isCardLine);
+    Cart.cart.add(Membership.cardLine(tier));
+    setState(_recomputeCartTotals);
+    AppData.instance.saveCartSoon();
   }
 
   Widget _memberBanner() {
@@ -387,7 +464,7 @@ class _HomeScreenState extends State<HomeScreen> {
         child: ListTile(
           dense: true,
           leading: Icon(Icons.card_membership_rounded, color: p.success),
-          title: Text('Member: ${m['name']}'),
+          title: Text('Member: ${m['name']} · ${Membership.tierOf(m).label}'),
           subtitle: Text('${m['barcode']} · member discounts unlocked'),
           trailing: IconButton(
             tooltip: 'Remove member',
@@ -422,7 +499,8 @@ class _HomeScreenState extends State<HomeScreen> {
         item is Map &&
         (item['barcode']?.toString() ?? '').trim().toLowerCase() == lower;
     final bool known =
-        Products.products.any(matches) || Discounts.discounts.any(matches) ||
+        Products.products.any(matches) ||
+        Discounts.discounts.any(matches) ||
         Members.members.any(matches);
     final bool looksLikeBarcode =
         RegExp(r'^[0-9A-Za-z-]{6,}$').hasMatch(code) &&
@@ -453,6 +531,8 @@ class _HomeScreenState extends State<HomeScreen> {
                   : null,
             ),
             if (Cart.member != null) _memberBanner(),
+            if (Membership.policy.value.purchasableTiers.isNotEmpty)
+              _cardChips(),
             if (_isScanningCart && camera) ...[
               const SizedBox(height: 10),
               InlineBarcodeScannerBox(

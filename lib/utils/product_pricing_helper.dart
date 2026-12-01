@@ -39,9 +39,13 @@ class ProductPricingHelper {
 
   static bool isDiscountRow(dynamic item) {
     if (item is! Map) return false;
-    final String itemType = (item['type'] ?? '').toString().toLowerCase().trim();
-    final String barcode =
-    (item['barcode']?.toString() ?? '').trim().toLowerCase();
+    final String itemType = (item['type'] ?? '')
+        .toString()
+        .toLowerCase()
+        .trim();
+    final String barcode = (item['barcode']?.toString() ?? '')
+        .trim()
+        .toLowerCase();
     return itemType == 'discount' ||
         barcode == Discounts.additionalDiscountBarcode ||
         barcode == 'discount' ||
@@ -50,8 +54,9 @@ class ProductPricingHelper {
 
   static String expiryTypeFor(dynamic item) {
     if (item is! Map) return 'manual';
-    final String raw =
-    (item['expiryType']?.toString() ?? 'manual').toLowerCase().trim();
+    final String raw = (item['expiryType']?.toString() ?? 'manual')
+        .toLowerCase()
+        .trim();
     if (raw == 'calendar' || raw == 'date') return 'calendar';
     if (raw == 'limited' || raw == 'stock' || raw == 'uses') return 'limited';
     return 'manual';
@@ -84,8 +89,15 @@ class ProductPricingHelper {
       final DateTime? exp = expiryDateFor(map);
       if (exp != null) {
         final DateTime ref = now ?? DateTime.now();
-        final DateTime endOfExpiryDay =
-        DateTime(exp.year, exp.month, exp.day, 23, 59, 59, 999);
+        final DateTime endOfExpiryDay = DateTime(
+          exp.year,
+          exp.month,
+          exp.day,
+          23,
+          59,
+          59,
+          999,
+        );
         if (ref.isAfter(endOfExpiryDay)) {
           return true;
         }
@@ -109,8 +121,15 @@ class ProductPricingHelper {
       final DateTime? exp = expiryDateFor(map);
       if (exp != null) {
         final DateTime ref = now ?? DateTime.now();
-        final DateTime endOfExpiryDay =
-        DateTime(exp.year, exp.month, exp.day, 23, 59, 59, 999);
+        final DateTime endOfExpiryDay = DateTime(
+          exp.year,
+          exp.month,
+          exp.day,
+          23,
+          59,
+          59,
+          999,
+        );
         if (ref.isAfter(endOfExpiryDay)) {
           return 'Expired on ${exp.day.toString().padLeft(2, '0')}/${exp.month.toString().padLeft(2, '0')}/${exp.year}';
         }
@@ -147,10 +166,10 @@ class ProductPricingHelper {
   /// Converts an item's discount (percentage or fixed amount) into a monetary
   /// discount amount for its full line gross (`unitPrice * quantity`).
   static double lineDiscountAmount(
-      dynamic item, {
-        double? baseAmount,
-        double? eligibilityAmount,
-      }) {
+    dynamic item, {
+    double? baseAmount,
+    double? eligibilityAmount,
+  }) {
     if (item is! Map) return 0.0;
     if (isDiscountExpired(item)) return 0.0;
     // A members-only discount needs a verified member card.
@@ -170,11 +189,34 @@ class ProductPricingHelper {
     final double spendCheckBase = eligibilityAmount ?? gross;
     if (!meetsMinSpend(item, spendCheckBase)) return 0.0;
 
+    // A member's tier adds its extra percent to a members-only discount.
+    final double extra = Membership.extraPercentFor(item);
     final double convertedAmount = isPercentageType(discountType)
-        ? percentageToAmount(gross, discountValue)
-        : discountValue;
+        ? percentageToAmount(gross, (discountValue + extra).clamp(0.0, 100.0))
+        : discountValue + gross * extra / 100.0;
 
     return convertedAmount.clamp(0.0, gross);
+  }
+
+  /// A product's own discount per unit at [unitPrice] (members-only rule
+  /// and the member's tier included; free-item promos excluded).
+  static double unitDiscount(Map item, double unitPrice) {
+    if (unitPrice <= 0 || !Membership.discountUnlocked(item)) return 0.0;
+    final String type = (item['discountType'] ?? '').toString().toLowerCase();
+    if (type == 'free item' || type == 'free') return 0.0;
+    final double value = toDouble(item['discountValue'] ?? item['discount']);
+    if (value <= 0) return 0.0;
+    final double extra = Membership.extraPercentFor(item);
+    final double off = isPercentageType(type)
+        ? unitPrice * (value + extra).clamp(0.0, 100.0) / 100.0
+        : value + unitPrice * extra / 100.0;
+    return off.clamp(0.0, unitPrice);
+  }
+
+  /// The percent shown for a percentage discount (base + tier extra).
+  static double shownPercent(Map item) {
+    final double value = toDouble(item['discountValue'] ?? item['discount']);
+    return (value + Membership.extraPercentFor(item)).clamp(0.0, 100.0);
   }
 
   static double unitFinalPrice(dynamic item) {
@@ -187,16 +229,18 @@ class ProductPricingHelper {
       baseAmount: lineGross,
       eligibilityAmount: lineGross,
     );
-    final double finalLineTotal =
-    (lineGross - totalLineDiscount).clamp(0.0, lineGross);
+    final double finalLineTotal = (lineGross - totalLineDiscount).clamp(
+      0.0,
+      lineGross,
+    );
     return quantity > 0 ? finalLineTotal / quantity : finalLineTotal;
   }
 
   static Map<String, double> computeTotals(
-      List products,
-      bool Function(dynamic product) filteredCondition, {
-      double? taxRate,
-      }) {
+    List products,
+    bool Function(dynamic product) filteredCondition, {
+    double? taxRate,
+  }) {
     double subtotal = 0.0;
     double totalDiscount = 0.0;
 
@@ -227,8 +271,10 @@ class ProductPricingHelper {
       if (isDiscountExpired(item)) continue;
       if (!meetsMinSpend(item, subtotal)) continue;
 
-      final double remainingBase =
-      (subtotal - totalDiscount).clamp(0.0, double.infinity);
+      final double remainingBase = (subtotal - totalDiscount).clamp(
+        0.0,
+        double.infinity,
+      );
       totalDiscount += lineDiscountAmount(
         item,
         baseAmount: remainingBase,
@@ -237,7 +283,10 @@ class ProductPricingHelper {
     }
 
     totalDiscount = totalDiscount.clamp(0.0, subtotal);
-    final double taxable = (subtotal - totalDiscount).clamp(0.0, double.infinity);
+    final double taxable = (subtotal - totalDiscount).clamp(
+      0.0,
+      double.infinity,
+    );
     final double tax = taxable * (taxRate ?? Amounts.defaultTax);
     final double grandTotal = taxable + tax;
 
@@ -253,7 +302,7 @@ class ProductPricingHelper {
   static Map<String, double> computeCartTotals(List cartItems) {
     return computeTotals(
       cartItems,
-          (item) => item is Map && item['isSelected'] != false,
+      (item) => item is Map && item['isSelected'] != false,
     );
   }
 
@@ -268,8 +317,7 @@ class ProductPricingHelper {
   /// Key on a sale line: the tax included in [paidUnitPriceKey].
   static const String paidUnitTaxKey = 'paidUnitTax';
 
-  static double roundMoney(double value) =>
-      (value * 100).roundToDouble() / 100;
+  static double roundMoney(double value) => (value * 100).roundToDouble() / 100;
 
   /// Tax rate used for [sale]: the rate saved at checkout, or worked out from
   /// the sale's own totals for older sales.
@@ -413,10 +461,11 @@ class ProductPricingHelper {
 
       final double value = toDouble(raw['discountValue'] ?? raw['discount']);
       if (value <= 0) continue;
-      final double amount = (isPercentageType(raw['discountType']?.toString())
-              ? percentageToAmount(runningBase, value)
-              : value)
-          .clamp(0.0, runningBase);
+      final double amount =
+          (isPercentageType(raw['discountType']?.toString())
+                  ? percentageToAmount(runningBase, value)
+                  : value)
+              .clamp(0.0, runningBase);
       runningBase -= amount;
 
       if (minSpend <= 0 || meetsMinSpend(raw, keptGross)) continue;

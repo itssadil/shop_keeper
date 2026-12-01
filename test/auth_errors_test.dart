@@ -20,6 +20,9 @@ void main() {
 
   test('the no-account message tells the user what to do', () {
     expect(AuthService.noGoogleAccountMessage, contains('Add account'));
-    expect(AuthService.noGoogleAccountMessage, contains('Google Play services'));
+    expect(
+      AuthService.noGoogleAccountMessage,
+      contains('Google Play services'),
+    );
   });
 }

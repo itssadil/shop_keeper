@@ -6,11 +6,7 @@ class TodaysSalesValueText extends StatelessWidget {
   final TextStyle? style;
   final DateTime? targetDate;
 
-  const TodaysSalesValueText({
-    super.key,
-    this.style,
-    this.targetDate,
-  });
+  const TodaysSalesValueText({super.key, this.style, this.targetDate});
 
   bool _isSameDay(DateTime a, DateTime b) =>
       a.year == b.year && a.month == b.month && a.day == b.day;
@@ -36,10 +32,7 @@ class TodaysSalesValueText extends StatelessWidget {
       valueListenable: History.historyNotifier,
       builder: (context, sales, _) {
         final double total = _calculateSalesForDate(sales, day);
-        return Text(
-          '$currency${total.toStringAsFixed(2)}',
-          style: style,
-        );
+        return Text('$currency${total.toStringAsFixed(2)}', style: style);
       },
     );
   }

@@ -594,9 +594,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         builder: (context, on, _) => SwitchListTile(
           key: const ValueKey('camera-scanner-toggle'),
           secondary: Icon(
-            supported && on
-                ? Icons.qr_code_scanner
-                : Icons.barcode_reader,
+            supported && on ? Icons.qr_code_scanner : Icons.barcode_reader,
             color: _primary,
           ),
           title: const Text('Camera barcode scanner'),
@@ -631,43 +629,69 @@ class _ProfileScreenState extends State<ProfileScreen> {
         valueListenable: Membership.policy,
         builder: (context, rule, _) => Column(
           children: [
-            action(
-              'See members (${Members.members.length})',
-              Icons.groups_rounded,
-              const Key('see-members'),
-              () => Navigator.of(context)
-                  .push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => const MembersScreen(),
-                    ),
-                  )
-                  .then((_) { if (mounted) setState(() {}); }),
-            ),
-            const Divider(height: 1),
-            ListTile(
-              key: const Key('membership-policy'),
-              leading: Icon(Icons.rule_rounded, color: _primary),
-              title: const Text('Membership policy'),
+            SwitchListTile(
+              key: const Key('membership-toggle'),
+              secondary: Icon(Icons.card_membership_rounded, color: _primary),
+              title: const Text('Enable Membership'),
               subtitle: Text(
-                rule.enabled
-                    ? 'Freeze cards spending under '
-                          '${Currencies.selectedSymbol}${rule.minSpend.toStringAsFixed(0)} '
-                          'in ${rule.months} months'
-                    : 'No minimum spend',
+                rule.membershipOn
+                    ? 'Member cards, member prices and tiers are on.'
+                    : 'Off: a standard store without member cards.',
               ),
-              trailing: const Icon(Icons.chevron_right_rounded),
-              onTap: () => showMembershipPolicyDialog(context),
-            ),
-            const Divider(height: 1),
-            action(
-              'Add membership user',
-              Icons.person_add_alt_1_rounded,
-              const Key('add-member'),
-              () async {
-                await registerMember(context);
-                if (mounted) setState(() {});
+              value: rule.membershipOn,
+              onChanged: (v) {
+                Membership.setPolicy(membershipOn: v);
+                if (!v) Membership.detachFromCart();
+                AppData.instance.saveSoon();
               },
             ),
+            if (rule.membershipOn) ...[
+              const Divider(height: 1),
+              action(
+                'See members (${Members.members.length})',
+                Icons.groups_rounded,
+                const Key('see-members'),
+                () => Navigator.of(context)
+                    .push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const MembersScreen(),
+                      ),
+                    )
+                    .then((_) {
+                      if (mounted) setState(() {});
+                    }),
+              ),
+              const Divider(height: 1),
+              ListTile(
+                key: const Key('membership-policy'),
+                leading: Icon(Icons.rule_rounded, color: _primary),
+                title: const Text('Membership policy'),
+                subtitle: Text(
+                  [
+                    rule.autoFreezeOn
+                        ? 'Freeze under ${Currencies.selectedSymbol}'
+                              '${rule.minSpend.toStringAsFixed(0)} in ${rule.months} months'
+                        : 'No minimum spend',
+                    if (rule.bronzeOn)
+                      'Bronze +${rule.bronzeExtra.toStringAsFixed(0)}%',
+                    if (rule.goldActive)
+                      'Gold +${rule.goldExtra.toStringAsFixed(0)}%',
+                  ].join(' · '),
+                ),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () => showMembershipPolicyDialog(context),
+              ),
+              const Divider(height: 1),
+              action(
+                'Add membership user',
+                Icons.person_add_alt_1_rounded,
+                const Key('add-member'),
+                () async {
+                  await registerMember(context);
+                  if (mounted) setState(() {});
+                },
+              ),
+            ],
           ],
         ),
       ),
@@ -781,7 +805,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
         duration: const Duration(milliseconds: 220),
         curve: Curves.easeOut,
         decoration: BoxDecoration(
-          color: isSelected ? _primary.withValues(alpha: 0.10) : context.pal.surface,
+          color: isSelected
+              ? _primary.withValues(alpha: 0.10)
+              : context.pal.surface,
           borderRadius: BorderRadius.circular(14),
           border: Border.all(
             color: isSelected ? _primary : context.pal.border,
@@ -811,7 +837,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       style: TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.bold,
-                        color: isSelected ? context.pal.onPrimary : context.pal.textPrimary,
+                        color: isSelected
+                            ? context.pal.onPrimary
+                            : context.pal.textPrimary,
                       ),
                     ),
                   ),
@@ -826,7 +854,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           style: TextStyle(
                             fontSize: 14,
                             fontWeight: FontWeight.bold,
-                            color: isSelected ? _primary : context.pal.textPrimary,
+                            color: isSelected
+                                ? _primary
+                                : context.pal.textPrimary,
                           ),
                         ),
                         Text(
@@ -841,7 +871,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       ],
                     ),
                   ),
-                  if (isSelected) Icon(Icons.check_circle, size: 18, color: _primary),
+                  if (isSelected)
+                    Icon(Icons.check_circle, size: 18, color: _primary),
                 ],
               ),
             ),
@@ -960,8 +991,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             children: [
               _sectionTitle(
                 'Display currency',
-                subtitle:
-                    'Updates prices, discounts, order totals, and receipts across the app.',
+                subtitle: 'Updates prices, discounts, order totals, and receipts across the app.',
               ),
               const SizedBox(height: 12),
               _buildCurrencyPicker(),

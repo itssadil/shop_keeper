@@ -6,12 +6,13 @@ import 'package:shopkeeper/theme/app_theme.dart';
 
 class AddDiscountSheet extends StatefulWidget {
   final void Function({
-  required String name,
-  required String barcode,
-  required double minSpend,
-  required String discountType,
-  required double discountValue,
-  }) onAddDiscount;
+    required String name,
+    required String barcode,
+    required double minSpend,
+    required String discountType,
+    required double discountValue,
+  })
+  onAddDiscount;
 
   const AddDiscountSheet({super.key, required this.onAddDiscount});
 
@@ -22,8 +23,9 @@ class AddDiscountSheet extends StatefulWidget {
 class _AddDiscountSheetState extends State<AddDiscountSheet> {
   final TextEditingController _nameController = TextEditingController();
   final TextEditingController _barcodeController = TextEditingController();
-  final TextEditingController _minSpendController =
-  TextEditingController(text: '0');
+  final TextEditingController _minSpendController = TextEditingController(
+    text: '0',
+  );
   final TextEditingController _valueController = TextEditingController();
   String _selectedType = 'amount';
   String? _errorMessage;
@@ -49,20 +51,16 @@ class _AddDiscountSheetState extends State<AddDiscountSheet> {
       return;
     }
     if (parsedValue == null || parsedValue <= 0) {
-      setState(
-            () => _errorMessage = 'Discount value must be greater than 0.',
-      );
+      setState(() => _errorMessage = 'Discount value must be greater than 0.');
       return;
     }
     if (_selectedType == 'percentage' && parsedValue > 100) {
-      setState(
-            () => _errorMessage = 'Percentage discount cannot exceed 100%.',
-      );
+      setState(() => _errorMessage = 'Percentage discount cannot exceed 100%.');
       return;
     }
     if (parsedMinSpend == null || parsedMinSpend < 0) {
       setState(
-            () => _errorMessage = 'Minimum spend must be 0 or a positive number.',
+        () => _errorMessage = 'Minimum spend must be 0 or a positive number.',
       );
       return;
     }
@@ -138,15 +136,14 @@ class _AddDiscountSheetState extends State<AddDiscountSheet> {
                   });
                 }
               },
-              decoration: const InputDecoration(
-                labelText: 'Discount Type *',
-              ),
+              decoration: const InputDecoration(labelText: 'Discount Type *'),
             ),
             const SizedBox(height: 10),
             TextField(
               controller: _valueController,
-              keyboardType:
-              const TextInputType.numberWithOptions(decimal: true),
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
               onChanged: (_) {
                 if (_errorMessage != null) setState(() => _errorMessage = null);
               },
@@ -159,8 +156,9 @@ class _AddDiscountSheetState extends State<AddDiscountSheet> {
             const SizedBox(height: 10),
             TextField(
               controller: _minSpendController,
-              keyboardType:
-              const TextInputType.numberWithOptions(decimal: true),
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
               onChanged: (_) {
                 if (_errorMessage != null) setState(() => _errorMessage = null);
               },
@@ -203,10 +201,7 @@ class _AddDiscountSheetState extends State<AddDiscountSheet> {
                   child: const Text('Cancel'),
                 ),
                 const SizedBox(width: 8),
-                ElevatedButton(
-                  onPressed: _submit,
-                  child: const Text('Add'),
-                ),
+                ElevatedButton(onPressed: _submit, child: const Text('Add')),
               ],
             ),
           ],

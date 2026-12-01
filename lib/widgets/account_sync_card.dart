@@ -33,9 +33,8 @@ class _AccountSyncCardState extends State<AccountSyncCard> {
     } on AuthFailure catch (e) {
       if (!mounted) return;
       if (!e.cancelled) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e.message)),
-        );
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.message)));
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -203,7 +202,8 @@ class _AccountSyncCardState extends State<AccountSyncCard> {
                           return ValueListenableBuilder<DateTime?>(
                             valueListenable: CloudSync.instance.lastSyncedAt,
                             builder: (context, syncedAt, _) {
-                              final String text = error ??
+                              final String text =
+                                  error ??
                                   (syncedAt != null
                                       ? '${user.email ?? ''} · backed up ${_formatTime(syncedAt)}'
                                       : (user.email ?? 'Cloud backup on'));
@@ -213,7 +213,9 @@ class _AccountSyncCardState extends State<AccountSyncCard> {
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
                                   fontSize: 12,
-                                  color: error != null ? p.warning : p.textMuted,
+                                  color: error != null
+                                      ? p.warning
+                                      : p.textMuted,
                                 ),
                               );
                             },
@@ -252,9 +254,9 @@ class _AccountSyncCardState extends State<AccountSyncCard> {
               TextButton.icon(
                 onPressed: _busy
                     ? null
-                    : () => Navigator.of(
-                        context,
-                      ).pushNamed(AppRoutes.firebaseSettings),
+                    : () =>
+                          Navigator.of(context)
+                              .pushNamed(AppRoutes.firebaseSettings),
                 icon: const Icon(Icons.settings_rounded, size: 18),
                 label: const Text('Firebase settings'),
               ),

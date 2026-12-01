@@ -64,8 +64,14 @@ void main() {
     });
 
     test('duplicates are refused; a turned-off method is turned on again', () {
-      expect(() => PaymentMethods.add('cash'), throwsA(isA<PaymentMethodException>()));
-      expect(() => PaymentMethods.add('  '), throwsA(isA<PaymentMethodException>()));
+      expect(
+        () => PaymentMethods.add('cash'),
+        throwsA(isA<PaymentMethodException>()),
+      );
+      expect(
+        () => PaymentMethods.add('  '),
+        throwsA(isA<PaymentMethodException>()),
+      );
       PaymentMethods.setEnabled('card', false);
       PaymentMethods.add('Card');
       expect(PaymentMethods.methods, ['Cash', 'Card']);
@@ -131,7 +137,11 @@ void main() {
     test('an older store starts with the methods its sales used', () async {
       await AppData.instance.useAccount('pm-old');
       History.historyNotifier.value = [
-        {'id': 's1', 'completedAt': DateTime(2026, 1, 1), 'paymentMethod': 'bKash'},
+        {
+          'id': 's1',
+          'completedAt': DateTime(2026, 1, 1),
+          'paymentMethod': 'bKash',
+        },
       ];
       await AppData.instance.saveNow();
       // Drop the saved list, as an older version never saved one.
@@ -165,14 +175,15 @@ void main() {
       await pumpEventQueue();
     }
 
-    Future<String?> cloudJson() async => (await storeDb
-            .collection('users')
-            .doc(storeUid)
-            .collection('settings')
-            .doc('paymentMethods')
-            .get())
-        .data()?['json']
-        ?.toString();
+    Future<String?> cloudJson() async =>
+        (await storeDb
+                .collection('users')
+                .doc(storeUid)
+                .collection('settings')
+                .doc('paymentMethods')
+                .get())
+            .data()?['json']
+            ?.toString();
 
     setUp(() {
       storeDb = FakeFirebaseFirestore();
@@ -292,8 +303,9 @@ void main() {
         .evaluate()
         .isNotEmpty;
 
-    String summary(WidgetTester tester) =>
-        tester.widget<Text>(find.byKey(const ValueKey('selected-summary'))).data!;
+    String summary(WidgetTester tester) => tester
+        .widget<Text>(find.byKey(const ValueKey('selected-summary')))
+        .data!;
 
     testWidgets('Picker: choices in a 2-column grid, icon above label', (
       tester,
@@ -322,7 +334,9 @@ void main() {
           )
           .dy;
       final double labelY = tester
-          .getCenter(find.descendant(of: cell, matching: find.text('Contactless')))
+          .getCenter(
+            find.descendant(of: cell, matching: find.text('Contactless')),
+          )
           .dy;
       expect(iconY, lessThan(labelY));
 
@@ -355,13 +369,18 @@ void main() {
 
       await tester.tap(find.widgetWithText(ElevatedButton, 'Save'));
       await tester.pumpAndSettle();
-      expect(
-        PaymentMethods.methods,
-        ['Cash', 'Card', 'Contactless', 'Mobile Wallet'],
-      );
+      expect(PaymentMethods.methods, [
+        'Cash',
+        'Card',
+        'Contactless',
+        'Mobile Wallet',
+      ]);
       // The chip row shows them straight away.
       expect(find.byKey(const ValueKey('method-contactless')), findsOneWidget);
-      expect(find.byKey(const ValueKey('method-mobile-wallet')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('method-mobile-wallet')),
+        findsOneWidget,
+      );
     });
 
     testWidgets('Picker: Cancel changes nothing', (tester) async {

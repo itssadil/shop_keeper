@@ -35,8 +35,7 @@ Future<void> pumpPage(WidgetTester tester, Widget child) async {
 /// A text field by the start of its label.
 Finder field(String labelStart) => find.byWidgetPredicate(
   (w) =>
-      w is TextField &&
-      (w.decoration?.labelText ?? '').startsWith(labelStart),
+      w is TextField && (w.decoration?.labelText ?? '').startsWith(labelStart),
 );
 
 void main() {
@@ -100,7 +99,10 @@ void main() {
     });
 
     test('the same icon mapping is used everywhere, with a fallback', () {
-      expect(PaymentMethods.iconFor('Gift Voucher'), Icons.card_giftcard_outlined);
+      expect(
+        PaymentMethods.iconFor('Gift Voucher'),
+        Icons.card_giftcard_outlined,
+      );
       expect(PaymentMethods.iconFor('Something new'), Icons.payment_outlined);
     });
   });
@@ -130,10 +132,12 @@ void main() {
 
     bool discountLocked(WidgetTester tester) => tester
         .widget<IgnorePointer>(
-          find.ancestor(
-            of: find.byKey(const ValueKey('discount-section')),
-            matching: find.byType(IgnorePointer),
-          ).first,
+          find
+              .ancestor(
+                of: find.byKey(const ValueKey('discount-section')),
+                matching: find.byType(IgnorePointer),
+              )
+              .first,
         )
         .ignoring;
 

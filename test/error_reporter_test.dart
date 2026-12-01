@@ -8,8 +8,11 @@ class RecordingSink implements CrashSink {
   final List<String> logs = [];
 
   @override
-  Future<void> record(Object error, StackTrace? stack, {required bool fatal}) async =>
-      errors.add(error);
+  Future<void> record(
+    Object error,
+    StackTrace? stack, {
+    required bool fatal,
+  }) async => errors.add(error);
 
   @override
   Future<void> log(String message) async => logs.add(message);

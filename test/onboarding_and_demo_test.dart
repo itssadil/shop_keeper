@@ -44,7 +44,8 @@ GoogleLogin googleLogin(String uid) => GoogleLogin(
 );
 
 /// Waits for background sync work.
-Future<void> settle() => Future<void>.delayed(const Duration(milliseconds: 150));
+Future<void> settle() =>
+    Future<void>.delayed(const Duration(milliseconds: 150));
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -309,38 +310,41 @@ void main() {
       expect(storeDoc.data()?['storeProfile'], isNull);
     });
 
-    test('products go to the store database, not the Shopkeeper database', () async {
-      googleWill(googleLogin('owner-3'));
-      await reachSignInStep();
-      await flow.finishNewStoreSetup();
-      await settle();
+    test(
+      'products go to the store database, not the Shopkeeper database',
+      () async {
+        googleWill(googleLogin('owner-3'));
+        await reachSignInStep();
+        await flow.finishNewStoreSetup();
+        await settle();
 
-      Products.products.add({
-        'name': 'Tea',
-        'barcode': 'T1',
-        'price': 2.0,
-        'stock': 10,
-      });
-      await AppData.instance.saveNow();
-      await settle();
+        Products.products.add({
+          'name': 'Tea',
+          'barcode': 'T1',
+          'price': 2.0,
+          'stock': 10,
+        });
+        await AppData.instance.saveNow();
+        await settle();
 
-      final products = await storeDb
-          .collection('users')
-          .doc('store-owner-3')
-          .collection('products')
-          .get();
-      // Each product document keeps its fields as encoded JSON.
-      expect(
-        products.docs.map((d) => d.data()['json'].toString()).join(),
-        contains('"Tea"'),
-      );
-      final registryProducts = await shopkeeperDb
-          .collection('users')
-          .doc('owner-3')
-          .collection('products')
-          .get();
-      expect(registryProducts.docs, isEmpty);
-    });
+        final products = await storeDb
+            .collection('users')
+            .doc('store-owner-3')
+            .collection('products')
+            .get();
+        // Each product document keeps its fields as encoded JSON.
+        expect(
+          products.docs.map((d) => d.data()['json'].toString()).join(),
+          contains('"Tea"'),
+        );
+        final registryProducts = await shopkeeperDb
+            .collection('users')
+            .doc('owner-3')
+            .collection('products')
+            .get();
+        expect(registryProducts.docs, isEmpty);
+      },
+    );
 
     test('a Google account that already has a store is not registered '
         'again', () async {
@@ -382,25 +386,28 @@ void main() {
       expect(StoreProfileState.current.name, 'Existing Shop');
     });
 
-    test('a store database that refuses the sign-in registers nothing', () async {
-      googleWill(googleLogin('owner-5'), storeRejects: true);
-      await reachSignInStep();
+    test(
+      'a store database that refuses the sign-in registers nothing',
+      () async {
+        googleWill(googleLogin('owner-5'), storeRejects: true);
+        await reachSignInStep();
 
-      await expectLater(
-        flow.finishNewStoreSetup(),
-        throwsA(
-          isA<AuthFailure>().having(
-            (e) => e.message,
-            'message',
-            contains('Safelist'),
+        await expectLater(
+          flow.finishNewStoreSetup(),
+          throwsA(
+            isA<AuthFailure>().having(
+              (e) => e.message,
+              'message',
+              contains('Safelist'),
+            ),
           ),
-        ),
-      );
-      expect(await account('owner-5'), isNull);
-      expect(flow.currentUser, isNull);
-      expect(StoreProfileState.current.setupComplete, isFalse);
-      expect(flow.routeAfterAccountLoaded(), AppRoutes.setupSignIn);
-    });
+        );
+        expect(await account('owner-5'), isNull);
+        expect(flow.currentUser, isNull);
+        expect(StoreProfileState.current.setupComplete, isFalse);
+        expect(flow.routeAfterAccountLoaded(), AppRoutes.setupSignIn);
+      },
+    );
 
     test('a cancelled sign-in leaves the store unfinished', () async {
       flow.debugGoogleSignIn = () async =>
@@ -501,10 +508,8 @@ void main() {
   group('Sign in with Google (existing account)', () {
     setUp(() => flow.debugFirebaseReady = true);
 
-    Future<void> registered(String uid, String name) => shopkeeperDb
-        .collection('users')
-        .doc(uid)
-        .set({
+    Future<void> registered(String uid, String name) =>
+        shopkeeperDb.collection('users').doc(uid).set({
           'email': '$uid@example.com',
           'storeProfile': StoreProfile(
             name: name,

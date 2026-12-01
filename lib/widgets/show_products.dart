@@ -62,8 +62,9 @@ class _ShowProductsState extends State<ShowProducts> {
 
   bool _isAdditionalDiscountRow(dynamic item) {
     if (item is! Map) return false;
-    final String barcode =
-    (item['barcode']?.toString() ?? '').trim().toLowerCase();
+    final String barcode = (item['barcode']?.toString() ?? '')
+        .trim()
+        .toLowerCase();
     return barcode == Discounts.additionalDiscountBarcode ||
         barcode == 'discount' ||
         item['name'] == 'Additional Discount';
@@ -99,21 +100,23 @@ class _ShowProductsState extends State<ShowProducts> {
 
   void _syncSelectedDiscountFromCart() {
     final activePresetDiscount = Cart.cart.cast<dynamic>().firstWhere(
-          (item) => _isPresetDiscountRow(item) && item['isSelected'] == true,
+      (item) => _isPresetDiscountRow(item) && item['isSelected'] == true,
       orElse: () => null,
     );
 
     if (activePresetDiscount is Map &&
         _isAvailableDiscount(activePresetDiscount)) {
       final int idx = Discounts.discounts.indexWhere(
-            (d) =>
-        d is Map &&
+        (d) =>
+            d is Map &&
             !_isAdditionalDiscountRow(d) &&
             (d['barcode']?.toString() ?? '') ==
                 (activePresetDiscount['barcode']?.toString() ?? ''),
       );
-      _selectedDiscountKey =
-          _discountKey(activePresetDiscount, idx < 0 ? 0 : idx);
+      _selectedDiscountKey = _discountKey(
+        activePresetDiscount,
+        idx < 0 ? 0 : idx,
+      );
     } else {
       _selectedDiscountKey = null;
     }
@@ -136,7 +139,9 @@ class _ShowProductsState extends State<ShowProducts> {
       }
 
       if (matchedDiscount != null) {
-        final double minSpend = ProductPricingHelper.minSpendFor(matchedDiscount);
+        final double minSpend = ProductPricingHelper.minSpendFor(
+          matchedDiscount,
+        );
         final double subtotal = _currentCartSubtotal();
         matchedDiscount['type'] = 'discount';
         matchedDiscount['minSpend'] = minSpend;
@@ -191,14 +196,14 @@ class _ShowProductsState extends State<ShowProducts> {
 
     if (barcode.isNotEmpty) {
       final int byBarcode = targetList.indexWhere(
-            (p) => p is Map && p['barcode']?.toString() == barcode,
+        (p) => p is Map && p['barcode']?.toString() == barcode,
       );
       if (byBarcode != -1) return byBarcode;
     }
 
     if (name.isNotEmpty) {
       final int byName = targetList.indexWhere(
-            (p) => p is Map && p['name']?.toString() == name,
+        (p) => p is Map && p['name']?.toString() == name,
       );
       if (byName != -1) return byName;
     }
@@ -249,15 +254,16 @@ class _ShowProductsState extends State<ShowProducts> {
     final int safeQty = quantity < 1 ? 1 : quantity;
     final Map<String, dynamic> cartItem = Map<String, dynamic>.from(item);
     // clamp(1, stock) throws an ArgumentError when stock < 1, so guard it.
-    cartItem['quantity'] =
-    (isDiscount || stock < 1) ? safeQty : safeQty.clamp(1, stock);
+    cartItem['quantity'] = (isDiscount || stock < 1)
+        ? safeQty
+        : safeQty.clamp(1, stock);
     cartItem['isSelected'] = true;
 
     final String barcode = cartItem['barcode']?.toString() ?? '';
     final int existingIndex = barcode.isNotEmpty
         ? Cart.cart.indexWhere(
-          (c) => c is Map && c['barcode']?.toString() == barcode,
-    )
+            (c) => c is Map && c['barcode']?.toString() == barcode,
+          )
         : -1;
 
     if (existingIndex != -1) {
@@ -276,8 +282,8 @@ class _ShowProductsState extends State<ShowProducts> {
     final String barcode = item['barcode']?.toString() ?? '';
     if (barcode.isNotEmpty) {
       return Cart.cart.any(
-            (c) =>
-        c is Map &&
+        (c) =>
+            c is Map &&
             c['isSelected'] == true &&
             c['barcode']?.toString() == barcode,
       );
@@ -313,13 +319,13 @@ class _ShowProductsState extends State<ShowProducts> {
 
   void _showDeleteDialog(String barcode) {
     final int cIdx = Cart.cart.indexWhere(
-          (i) => i is Map && i['barcode']?.toString() == barcode,
+      (i) => i is Map && i['barcode']?.toString() == barcode,
     );
     final int pIdx = _allProducts.indexWhere(
-          (i) => i is Map && i['barcode']?.toString() == barcode,
+      (i) => i is Map && i['barcode']?.toString() == barcode,
     );
     final int dIdx = Discounts.discounts.indexWhere(
-          (i) => i is Map && i['barcode']?.toString() == barcode,
+      (i) => i is Map && i['barcode']?.toString() == barcode,
     );
 
     final String name = cIdx != -1
@@ -415,7 +421,7 @@ class _ShowProductsState extends State<ShowProducts> {
 
     final bool hasSelectedKey =
         _selectedDiscountKey == null ||
-            discountItems.any((item) => item.value == _selectedDiscountKey);
+        discountItems.any((item) => item.value == _selectedDiscountKey);
 
     return Flexible(
       child: Container(
@@ -454,14 +460,15 @@ class _ShowProductsState extends State<ShowProducts> {
         .where((item) => !(widget.isForCart && _isDiscountRow(item)))
         .toList();
 
-    final visibleCount =
-        visible.where((p) => !_isAdditionalDiscountRow(p)).length;
+    final visibleCount = visible
+        .where((p) => !_isAdditionalDiscountRow(p))
+        .length;
 
     final String subtitle = widget.subTitle.isNotEmpty
         ? widget.subTitle
         : (widget.products.isNotEmpty
-        ? '$currency${_grandTotal.toStringAsFixed(2)}'
-        : '');
+              ? '$currency${_grandTotal.toStringAsFixed(2)}'
+              : '');
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -484,7 +491,7 @@ class _ShowProductsState extends State<ShowProducts> {
           ],
         ),
         ...visible.map(
-              (item) => ProductListTileCard(
+          (item) => ProductListTileCard(
             item: item,
             isForCart: widget.isForCart,
             onTap: () => _showEditDialog(item),
@@ -495,16 +502,16 @@ class _ShowProductsState extends State<ShowProducts> {
           ...Cart.cart
               .where(
                 (d) => d is Map && d['isSelected'] == true && _isDiscountRow(d),
-          )
+              )
               .map(
                 (discount) => ProductListTileCard(
-              item: discount,
-              isForCart: widget.isForCart,
-              isDiscountRow: true,
-              onTap: () => _showEditDialog(discount, fromDiscount: true),
-              onCartAction: () => _handleCartButton(discount),
-            ),
-          ),
+                  item: discount,
+                  isForCart: widget.isForCart,
+                  isDiscountRow: true,
+                  onTap: () => _showEditDialog(discount, fromDiscount: true),
+                  onCartAction: () => _handleCartButton(discount),
+                ),
+              ),
       ],
     );
   }

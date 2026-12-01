@@ -13,7 +13,12 @@ import 'package:shopkeeper/utils/lists.dart';
 /// End-to-end flows through the real Sell and History screens: checkout,
 /// stock deduction, full refund, void and replacement.
 
-Map<String, dynamic> product(String name, String barcode, double price, int stock) => {
+Map<String, dynamic> product(
+  String name,
+  String barcode,
+  double price,
+  int stock,
+) => {
   'type': 'product',
   'name': name,
   'barcode': barcode,
@@ -26,7 +31,8 @@ Map<String, dynamic> product(String name, String barcode, double price, int stoc
 };
 
 int stockOf(String barcode) =>
-    (Products.products.firstWhere((p) => p['barcode'] == barcode) as Map)['stock']
+    (Products.products.firstWhere((p) => p['barcode'] == barcode)
+            as Map)['stock']
         as int;
 
 Map get onlySale => History.historyNotifier.value.single as Map;
@@ -37,7 +43,10 @@ Future<void> pumpScreen(WidgetTester tester, Widget screen) async {
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
   await tester.pumpWidget(
-    MaterialApp(theme: AppTheme.light(), home: Scaffold(body: screen)),
+    MaterialApp(
+      theme: AppTheme.light(),
+      home: Scaffold(body: screen),
+    ),
   );
   await settle(tester);
 }
@@ -46,7 +55,11 @@ Future<void> pumpScreen(WidgetTester tester, Widget screen) async {
 Future<void> checkout(WidgetTester tester) async {
   Cart.cart
     ..clear()
-    ..add({...product('Shoes', 'SH1', 50, 10), 'quantity': 2, 'isSelected': true});
+    ..add({
+      ...product('Shoes', 'SH1', 50, 10),
+      'quantity': 2,
+      'isSelected': true,
+    });
   await pumpScreen(tester, const HomeScreen());
   final Finder pay = find.text('Print Receipt & Complete Sale');
   await tester.ensureVisible(pay);
@@ -76,10 +89,7 @@ void main() {
     Currencies.selectByCode('GBP');
     Products.products
       ..clear()
-      ..addAll([
-        product('Shoes', 'SH1', 50, 10),
-        product('Hat', 'HT1', 20, 5),
-      ]);
+      ..addAll([product('Shoes', 'SH1', 50, 10), product('Hat', 'HT1', 20, 5)]);
     Discounts.discounts.clear();
     History.historyNotifier.value = [];
     Cart.cart.clear();

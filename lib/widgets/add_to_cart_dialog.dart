@@ -25,8 +25,9 @@ class _AddToCartDialogState extends State<AddToCartDialog> {
     final p = context.pal;
     final String currency = Currencies.selectedSymbol;
     final String name = widget.product['name']?.toString() ?? 'Product';
-    final double unitPrice =
-    ProductPricingHelper.toDouble(widget.product['price']);
+    final double unitPrice = ProductPricingHelper.toDouble(
+      widget.product['price'],
+    );
     final int stock = ProductPricingHelper.toInt(widget.product['stock']);
     final int maxQty = stock > 0 ? stock : 99;
 

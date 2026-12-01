@@ -247,7 +247,10 @@ class ReceiptView extends StatelessWidget {
                   Text(
                     f,
                     textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 10.5, color: Colors.grey.shade700),
+                    style: TextStyle(
+                      fontSize: 10.5,
+                      color: Colors.grey.shade700,
+                    ),
                   ),
                 if (data.barcode.isNotEmpty) ...[
                   const SizedBox(height: 10),
@@ -270,8 +273,9 @@ class ReceiptView extends StatelessWidget {
                         color: Colors.black,
                         letterSpacing: 1.4,
                       ),
-                      errorBuilder: (_, _) =>
-                          Center(child: Text('Invalid barcode: ${data.barcode}')),
+                      errorBuilder: (_, _) => Center(
+                        child: Text('Invalid barcode: ${data.barcode}'),
+                      ),
                     ),
                   ),
                 ],

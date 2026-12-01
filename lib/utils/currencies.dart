@@ -1,9 +1,9 @@
 class Currencies {
   static final List currencies = [
-  {'symbol': '৳', 'code': 'BDT', 'isSelected': false},
-  {'symbol': '\$', 'code': 'USD', 'isSelected': false},
-  {'symbol': '£', 'code': 'GBP', 'isSelected': true},
-  {'symbol': '€', 'code': 'EUR', 'isSelected': false},
+    {'symbol': '৳', 'code': 'BDT', 'isSelected': false},
+    {'symbol': '\$', 'code': 'USD', 'isSelected': false},
+    {'symbol': '£', 'code': 'GBP', 'isSelected': true},
+    {'symbol': '€', 'code': 'EUR', 'isSelected': false},
   ];
 
   static String get selectedSymbol {

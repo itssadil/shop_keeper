@@ -71,8 +71,10 @@ class FreeItemDiscountSection extends StatelessWidget {
             ProductPromoHelper.parseAndClamp(freeCountController, minValue: 1);
             FocusScope.of(context).unfocus();
           },
-          onTapOutside: (_) =>
-              ProductPromoHelper.parseAndClamp(freeCountController, minValue: 1),
+          onTapOutside: (_) => ProductPromoHelper.parseAndClamp(
+            freeCountController,
+            minValue: 1,
+          ),
           decoration: const InputDecoration(
             labelText: 'Minimum Buy',
             border: OutlineInputBorder(),

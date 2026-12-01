@@ -123,7 +123,10 @@ class SalesFilter {
     return null;
   }
 
-  SalesFilter copyWith({SalesFilterOption? option, DateTimeRange? customRange}) {
+  SalesFilter copyWith({
+    SalesFilterOption? option,
+    DateTimeRange? customRange,
+  }) {
     return SalesFilter(
       option: option ?? this.option,
       customRange: customRange ?? this.customRange,

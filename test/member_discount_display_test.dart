@@ -55,6 +55,7 @@ void main() {
   setUp(() {
     Cart.cart.clear();
     Cart.member = null;
+    Membership.policy.value = const MembershipPolicy(membershipOn: true);
     Currencies.selectByCode('GBP');
   });
 
@@ -120,7 +121,7 @@ void main() {
       await pumpTile(tester, mango(membersOnly: true), cart: true);
       expect(find.text('£23.75'), findsOneWidget);
       expect(tester.widget<Text>(struck()).data, '£25.00');
-      expect(find.text('Membership Discount: 5% OFF'), findsOneWidget);
+      expect(find.text('Blue Discount: 5% OFF'), findsOneWidget);
     });
   });
 
@@ -153,13 +154,13 @@ void main() {
     test('a member discount reads "Membership Discount" on every output', () {
       final ReceiptData r = receipt(membersOnly: true);
       final String text = r.plainLines.join('\n');
-      expect(text, contains('Membership Discount (-5%) -1.25'));
+      expect(text, contains('Blue Discount (-5%) -1.25'));
       expect(text, contains('Member Ann Lee (m-027828398290)'));
       expect(text, isNot(contains('Disc (-5%)')));
       final String ticket = String.fromCharCodes(
         buildEscPosReceipt(r, PaperWidth.mm80),
       );
-      expect(ticket, contains('Membership Discount (-5%)'));
+      expect(ticket, contains('Blue Discount (-5%)'));
     });
 
     test('an ordinary discount still reads "Disc"', () {
@@ -190,7 +191,7 @@ void main() {
           ),
         ),
       );
-      expect(find.textContaining('Membership Discount (-5%)'), findsOneWidget);
+      expect(find.textContaining('Blue Discount (-5%)'), findsOneWidget);
     });
   });
 }

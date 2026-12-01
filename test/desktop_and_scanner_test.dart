@@ -72,8 +72,7 @@ Future<void> pumpPage(WidgetTester tester, Widget child) async {
 
 Finder field(String labelStart) => find.byWidgetPredicate(
   (w) =>
-      w is TextField &&
-      (w.decoration?.labelText ?? '').startsWith(labelStart),
+      w is TextField && (w.decoration?.labelText ?? '').startsWith(labelStart),
 );
 
 class _RealHttp extends HttpOverrides {}
@@ -122,7 +121,11 @@ void main() {
       await expectLater(
         desktop.signIn(),
         throwsA(
-          isA<DesktopSignInException>().having((e) => e.cancelled, 'cancelled', true),
+          isA<DesktopSignInException>().having(
+            (e) => e.cancelled,
+            'cancelled',
+            true,
+          ),
         ),
       );
     });
@@ -157,7 +160,11 @@ void main() {
       await expectLater(
         desktop.signIn(),
         throwsA(
-          isA<DesktopSignInException>().having((e) => e.cancelled, 'cancelled', true),
+          isA<DesktopSignInException>().having(
+            (e) => e.cancelled,
+            'cancelled',
+            true,
+          ),
         ),
       );
     });
@@ -285,7 +292,10 @@ void main() {
       );
       expect(tile.onChanged, isNull);
       expect(tile.value, isFalse);
-      expect(find.textContaining('Not available on this computer'), findsOneWidget);
+      expect(
+        find.textContaining('Not available on this computer'),
+        findsOneWidget,
+      );
     });
   });
 
@@ -477,7 +487,10 @@ void main() {
     ) async {
       Products.products.add(product());
       await pumpPage(tester, const HomeScreen());
-      await tester.enterText(find.byKey(const ValueKey('cart-search')), '12345');
+      await tester.enterText(
+        find.byKey(const ValueKey('cart-search')),
+        '12345',
+      );
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pump();
       expect(cartQty(), 1);
