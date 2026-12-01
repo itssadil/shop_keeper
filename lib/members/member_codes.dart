@@ -8,8 +8,10 @@ import 'package:shopkeeper/services/firebase_service.dart';
 import 'package:shopkeeper/services/store_profile.dart';
 import 'package:shopkeeper/theme/app_theme.dart';
 
-/// Where a queued code message stands.
-enum CodeDeliveryState { queued, delivered, failed }
+/// Where a queued code message stands: [queued] (waiting for the SMS
+/// service), [sent] (Twilio accepted it), [delivered] (the phone network
+/// confirmed it) or [failed].
+enum CodeDeliveryState { queued, sent, delivered, failed }
 
 /// A status update about a queued message.
 @immutable
@@ -49,14 +51,20 @@ abstract class MemberCodeSender {
 }
 
 /// Queues codes as text messages in the store's own Firebase project, for
-/// its SMS extension to send (nothing opens on the device):
-/// `sms_messages/{id}` = `{to, body, type: 'membership_code', uid,
-/// createdAt}`, the format of the *Send Messages with Twilio* extension (set
-/// its collection to `sms_messages`).
+/// the *Send Messages with Twilio* extension (`twilio/send-message`, message
+/// collection `sms_messages`) to send. Nothing opens on the device.
+///
+/// Document: `{to, body, type: 'membership_code', uid, createdAt}`. The
+/// extension reads `to` (E.164, e.g. `+8801712345667`) and `body`; `type`,
+/// `uid` and `createdAt` are for the security rules and the owner.
+///
+/// The extension writes back `delivery.state`: PENDING → PROCESSING →
+/// SUCCESS (Twilio accepted the text) or ERROR (`delivery.errorMessage`).
+/// Later, Twilio's status callback sets `delivery.info.status` (queued,
+/// sent, delivered, undelivered, failed). Both are shown live.
 ///
 /// The security rules only let the signed-in store user create, and read
-/// back, its own messages. The extension writes `delivery.state` (PENDING /
-/// PROCESSING / SUCCESS / ERROR) back, which is shown live.
+/// back, its own texts.
 class FirestoreCodeSender implements MemberCodeSender {
   FirestoreCodeSender({
     FirebaseFirestore? Function()? firestore,
@@ -94,27 +102,51 @@ class FirestoreCodeSender implements MemberCodeSender {
     'createdAt': FieldValue.serverTimestamp(),
   };
 
-  static CodeDeliveryUpdate? _updateFrom(Map<String, dynamic>? data) {
+  /// Reads the Twilio extension's status fields (see the class comment).
+  @visibleForTesting
+  static CodeDeliveryUpdate? updateFrom(Map<String, dynamic>? data) {
     final dynamic delivery = data?['delivery'];
+    // A lease timeout writes its message outside `delivery`.
+    final String looseError = (data?['errorMessage'] ?? '').toString();
     if (delivery is! Map) return null;
     final String state = (delivery['state'] ?? '').toString().toUpperCase();
-    final String error = (delivery['error'] ?? delivery['errorMessage'] ?? '')
-        .toString();
-    return switch (state) {
-      'SUCCESS' ||
-      'DELIVERED' ||
-      'SENT' => const CodeDeliveryUpdate(CodeDeliveryState.delivered),
-      'ERROR' ||
-      'FAILED' ||
-      'UNDELIVERED' => CodeDeliveryUpdate(CodeDeliveryState.failed, error),
-      _ => const CodeDeliveryUpdate(CodeDeliveryState.queued),
-    };
+    final String error =
+        (delivery['errorMessage'] ?? delivery['error'] ?? '').toString().trim();
+    final dynamic info = delivery['info'];
+    final String status = info is Map
+        ? (info['status'] ?? '').toString().toLowerCase()
+        : '';
+    if (state == 'ERROR') {
+      return CodeDeliveryUpdate(
+        CodeDeliveryState.failed,
+        error.isNotEmpty ? error : looseError,
+      );
+    }
+    if (status == 'failed' || status == 'undelivered') {
+      return CodeDeliveryUpdate(
+        CodeDeliveryState.failed,
+        'the phone network reported "$status"',
+      );
+    }
+    if (status == 'delivered' || status == 'read') {
+      return const CodeDeliveryUpdate(CodeDeliveryState.delivered);
+    }
+    if (state == 'SUCCESS') {
+      return const CodeDeliveryUpdate(CodeDeliveryState.sent);
+    }
+    return const CodeDeliveryUpdate(CodeDeliveryState.queued);
   }
 
   @override
   Future<CodeDelivery> send(String phone, String code) async {
     if (Membership.normalisePhone(phone).isEmpty) {
       return const CodeDelivery.failed('This member has no phone number.');
+    }
+    if (!Membership.isTextablePhone(phone)) {
+      return const CodeDelivery.failed(
+        'This number has no country code, so it can\'t be texted. Texts need '
+        'the full international number, e.g. +8801712345667.',
+      );
     }
     final FirebaseFirestore? db = _firestore();
     final String? uid = _uid();
@@ -129,7 +161,7 @@ class FirestoreCodeSender implements MemberCodeSender {
         .doc();
     final Stream<CodeDeliveryUpdate> updates = doc
         .snapshots()
-        .map((s) => _updateFrom(s.data()))
+        .map((s) => updateFrom(s.data()))
         .where((u) => u != null)
         .cast<CodeDeliveryUpdate>()
         .handleError((Object _) {}); // reading back is optional
@@ -297,7 +329,12 @@ class _VerifyCodeDialogState extends State<_VerifyCodeDialog> {
     // No answer from an SMS service (e.g. the extension isn't
     // installed): offer the on-screen fallback.
     _noAnswer = Timer(MemberCodes.noAnswerAfter, () {
-      if (!mounted || _state == CodeDeliveryState.delivered) return;
+      if (!mounted) return;
+      // The SMS service answered: no need for the fallback yet.
+      if (_state == CodeDeliveryState.sent ||
+          _state == CodeDeliveryState.delivered) {
+        return;
+      }
       setState(() {
         _canShowCode = true;
         _status =
@@ -312,6 +349,9 @@ class _VerifyCodeDialogState extends State<_VerifyCodeDialog> {
     setState(() {
       _state = u.state;
       switch (u.state) {
+        case CodeDeliveryState.sent:
+          _status = 'Sent by text to $_where.';
+          _noAnswer?.cancel();
         case CodeDeliveryState.delivered:
           _status = 'Delivered by text to $_where.';
           _noAnswer?.cancel();
@@ -340,7 +380,7 @@ class _VerifyCodeDialogState extends State<_VerifyCodeDialog> {
   Widget build(BuildContext context) {
     final p = context.pal;
     final Color statusColor = switch (_state) {
-      CodeDeliveryState.delivered => p.success,
+      CodeDeliveryState.sent || CodeDeliveryState.delivered => p.success,
       CodeDeliveryState.failed => p.danger,
       _ => p.textMuted,
     };
@@ -365,6 +405,7 @@ class _VerifyCodeDialogState extends State<_VerifyCodeDialog> {
                         )
                       : Icon(
                           switch (_state) {
+                            CodeDeliveryState.sent => Icons.send_rounded,
                             CodeDeliveryState.delivered =>
                               Icons.mark_chat_read_rounded,
                             CodeDeliveryState.failed =>

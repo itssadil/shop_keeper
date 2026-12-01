@@ -1,0 +1,8 @@
+{
+  "firestore": {
+    "rules": "firestore.rules"
+  },
+  "extensions": {
+    "send-message": "twilio/send-message@0.3.4"
+  }
+}

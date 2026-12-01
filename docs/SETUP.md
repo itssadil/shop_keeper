@@ -412,8 +412,8 @@ extra percent it was sold with.
   months. A card spending less over that period is shown as
   *Auto-frozen*. New and just-unfrozen cards get a full period first. Spend
   is summed from the sales carrying the member (voids/refunds excluded).
-- **Add membership user**: name and **phone number** (required; one member
-  per phone) and a new `m-…` card number. A confirmation code is texted to
+- **Add membership user**: name and **phone number with country code**
+  (required, e.g. `+8801712345667`; one member per phone) and a new `m-…` card number. A confirmation code is texted to
   that phone; the card is created once the code is typed in.
 
 Membership is **phone-only**: members have no email address, codes only go
@@ -425,29 +425,65 @@ code is texted to the member's phone straight away (no channel choice), the
 code is confirmed, and a green banner shows the member; members-only
 discounts are unlocked for that sale.
 
-**How codes are sent (Firebase SMS):** nothing opens on the device. The app
-queues a text in the **store's own Firebase project**, for an SMS extension
-to send. Codes are 6 digits, valid 10 minutes, 5 tries.
+**How codes are sent (Firebase + Twilio SMS):** nothing opens on the
+device. The app queues a text in the **store's own Firebase project**; the
+**Send Messages with Twilio** extension (`twilio/send-message`) sends it.
+Codes are 6 digits, valid 10 minutes, 5 tries.
 
-| Collection | Document |
+`sms_messages/{id}`, written by the app (the rules allow exactly these
+fields):
+
+| Field | Value |
 |---|---|
-| `sms_messages/{id}` | `{to, body, type: 'membership_code', uid, createdAt}` |
+| `to` | the member's number in **E.164** (`+8801712345667`); Twilio can't text a number without its country code |
+| `body` | `<Store> membership code: 123456. Tell this code at the till…` |
+| `type` | `membership_code` |
+| `uid` | the signed-in store user (only they can read it back) |
+| `createdAt` | server time |
 
-Setup in the store project (Firebase console; needs the Blaze plan):
+Written back by the extension, shown live in the code dialog:
+`delivery.state` PENDING → PROCESSING → **SUCCESS** ("Sent": Twilio
+accepted it) or **ERROR** (`delivery.errorMessage`); later Twilio's status
+callback sets `delivery.info.status` (`delivered` → "Delivered";
+`undelivered` / `failed` → failed).
 
-1. Publish the latest `firestore.rules` (they allow a signed-in store user
-   to create, and read back, its own `sms_messages` texts to a phone
-   number; nothing else).
-2. Extensions → install **Send Messages with Twilio**
-   (`twilio/twilio-send-message`). Messages collection: `sms_messages`;
-   enter your Twilio account SID, auth token and phone number.
+**Setup, signed in as the store project's owner** (for Sonia Store:
+`myshop-fc424`). The project must be on the **Blaze** plan (Cloud
+Functions and Secret Manager); Twilio charges per text, and a Twilio trial
+account can only text numbers verified in Twilio.
 
-The verification dialog shows the status live: *queued*, then *delivered*
-or *failed* (from the `delivery.state` the extension writes). Without a
-connection the text is kept on the device and sent once it is back online.
-If it can't be queued, delivery fails, or no service reports back within 20
-seconds (e.g. no SMS extension installed yet), staff can tap **Show code on
-this screen** and pass the code on themselves.
+1. Twilio console: note the **Account SID** (`AC…`) and **Auth Token**, and
+   buy or pick an SMS-capable **phone number** (or create a Messaging
+   Service, `MG…`).
+2. Rules: from the repo folder,
+   `firebase deploy --only firestore:rules --project myshop-fc424`
+   (or Firebase console → Firestore → Rules → paste `firestore.rules` →
+   Publish).
+3. Extension, either way:
+   - **CLI:** copy `extensions/send-message.env.example` to
+     `extensions/send-message.env` (git-ignored), fill in `LOCATION`,
+     `TWILIO_ACCOUNT_SID` and `TWILIO_PHONE_NUMBER` (or
+     `TWILIO_MESSAGING_SERVICE_SID`), keep `MESSAGE_COLLECTION=sms_messages`,
+     then `firebase deploy --only extensions --project myshop-fc424`. The
+     CLI asks for the Auth Token and stores it in Secret Manager.
+   - **Console:** Extensions → Explore → **Send Messages with Twilio** →
+     Install. Cloud Functions location: near your Firestore; Account Sid;
+     Auth Token; Twilio phone number (E.164) and/or Messaging Service Sid;
+     **Message documents collection: `sms_messages`**.
+4. Optional (delivery reports): in Twilio, set the number's / Messaging
+   Service's **status callback URL** to the extension's `statusCallback`
+   function URL (Firebase console → Functions). Without it the dialog stops
+   at "Sent".
+
+Members must be registered with the country code (the form asks for it).
+Older members saved without one can't be texted: their code dialog says so
+and offers **Show code on this screen**.
+
+The verification dialog shows the status live. Without a connection the
+text is kept on the device and sent once it is back online. If it can't be
+queued, fails, or no service reports back within 20 seconds (e.g. the
+extension isn't installed yet), staff can tap **Show code on this screen**
+and pass the code on themselves.
 
 ## 8. Where data is stored on the device
 

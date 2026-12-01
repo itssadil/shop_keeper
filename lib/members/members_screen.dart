@@ -519,7 +519,11 @@ class _AddMemberDialogState extends State<_AddMemberDialog> {
               key: const Key('member-phone'),
               controller: _phone,
               keyboardType: TextInputType.phone,
-              decoration: const InputDecoration(labelText: 'Phone number *'),
+              decoration: const InputDecoration(
+                labelText: 'Phone number *',
+                hintText: '+8801712345667',
+                helperText: 'With country code',
+              ),
             ),
             const SizedBox(height: 6),
             Text(

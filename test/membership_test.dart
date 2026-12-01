@@ -555,16 +555,16 @@ void main() {
           .data!
           .replaceFirst('Card ', '');
       expect(card, matches(RegExp(r'^m-\d{12}$')));
-      await fill(tester, phone: '07700 900123');
+      await fill(tester, phone: '+44 7700 900123');
       expect(find.byKey(const Key('member-channel-chooser')), findsNothing);
-      expect(sender.sent.single.$1, '07700 900123');
+      expect(sender.sent.single.$1, '+44 7700 900123');
       expect(Members.members, isEmpty, reason: 'not before the code');
       await enterCode(tester, '000000x');
       expect(find.byKey(const Key('member-code-error')), findsOneWidget);
       await enterCode(tester, sender.sent.single.$2);
       final Map m = Members.members.single as Map;
       expect(m['barcode'], card);
-      expect(m['phone'], '07700 900123');
+      expect(m['phone'], '+44 7700 900123');
       expect(m['verifiedVia'], 'phone');
       expect(m.containsKey('email'), isFalse);
     });
@@ -593,7 +593,13 @@ void main() {
         Membership.validate(name: 'Ann', phone: 'abc'),
         contains('The phone number doesn\'t look right.'),
       );
-      expect(Membership.validate(name: 'Ann', phone: '07700900123'), isEmpty);
+      expect(
+        Membership.validate(name: 'Ann', phone: '07700900123'),
+        contains(startsWith('Enter the number with its country code')),
+      );
+      expect(Membership.validate(name: 'Ann', phone: '+447700900123'), isEmpty);
+      expect(Membership.isTextablePhone('+880 1712-345667'), isTrue);
+      expect(Membership.isTextablePhone('01712345667'), isFalse);
       expect(
         Membership.newMember(name: 'Ann', phone: '0770').containsKey('email'),
         isFalse,

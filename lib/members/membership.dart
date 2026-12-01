@@ -292,9 +292,14 @@ class Membership {
   static bool looksLikePhone(String phone) =>
       RegExp(r'^\+?[0-9]{6,15}$').hasMatch(normalisePhone(phone));
 
+  /// A full international (E.164) number, the only form SMS can be sent
+  /// to: "+", the country code and the number, 8 to 15 digits.
+  static bool isTextablePhone(String phone) =>
+      RegExp(r'^\+[1-9][0-9]{7,14}$').hasMatch(normalisePhone(phone));
+
   /// Problems with a new member's details, or empty when they can be saved.
   /// The phone number is required: it is how the member is identified and
-  /// where confirmation codes go.
+  /// where confirmation codes go (by text, so with its country code).
   static List<String> validate({required String name, required String phone}) {
     final List<String> problems = [];
     if (name.trim().isEmpty) problems.add('Enter the member\'s name.');
@@ -302,6 +307,11 @@ class Membership {
       problems.add('Enter the member\'s phone number.');
     } else if (!looksLikePhone(phone)) {
       problems.add('The phone number doesn\'t look right.');
+    } else if (!isTextablePhone(phone)) {
+      problems.add(
+        'Enter the number with its country code, e.g. +8801712345667 '
+        '(codes are sent by text).',
+      );
     } else {
       final String p = normalisePhone(phone);
       final bool taken = Members.members.any(
