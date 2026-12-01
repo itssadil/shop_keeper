@@ -8,14 +8,12 @@ import 'package:shopkeeper/widgets/print_barcode_sheet.dart';
 /// The card details for [member], with this store's name.
 MemberCardInfo memberCardInfo(Map member, {String? storeName}) {
   final String store = (storeName ?? StoreProfileState.current.name).trim();
-  final List<MemberChannel> ways = Membership.channelsOf(member);
   return MemberCardInfo(
     storeName: store.isEmpty ? 'Shopkeeper' : store,
     memberName: member['name']?.toString() ?? '',
     cardNumber: member['barcode']?.toString() ?? '',
-    contact: ways.isEmpty
-        ? ''
-        : MemberCardInfo.maskContact(Membership.addressOf(member, ways.first)),
+    // Phone only: an older member's email is never shown on the card.
+    contact: MemberCardInfo.maskPhone(Membership.phoneOf(member)),
     tier: Membership.tierOf(member),
   );
 }

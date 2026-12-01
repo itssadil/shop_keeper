@@ -61,7 +61,7 @@ class MemberCardInfo {
   final String memberName;
   final String cardNumber;
 
-  /// Masked phone or email ("+880**********67"), or empty.
+  /// The member's masked phone number ("+880********67"), or empty.
   final String contact;
   final MemberTier tier;
 
@@ -73,14 +73,10 @@ class MemberCardInfo {
 
   CardColours get colours => CardColours.of(tier);
 
-  /// A phone with only its first 4 and last 2 characters shown
-  /// ("+8801712345667" → "+880********67"); an email with its first letter
-  /// and domain ("a***@mail.com").
-  static String maskContact(String contact) {
-    final String c = contact.trim();
-    final int at = c.indexOf('@');
-    if (at > 0) return '${c[0]}***${c.substring(at)}';
-    final String phone = c.replaceAll(RegExp(r'[^0-9+]'), '');
+  /// A phone number with only its first 4 and last 2 characters shown
+  /// ("+880 1712-345667" → "+880********67"); '' for no number.
+  static String maskPhone(String phone) {
+    phone = phone.trim().replaceAll(RegExp(r'[^0-9+]'), '');
     if (phone.length <= 6) return phone;
     return '${phone.substring(0, 4)}'
         '${'*' * (phone.length - 6)}'

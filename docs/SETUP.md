@@ -406,48 +406,48 @@ extra percent it was sold with.
 
 **Profile → Membership:**
 
-- **See members**: search by name or card barcode, freeze/unfreeze, delete,
-  print a card barcode.
+- **See members**: search by name, `m-` card number or phone number;
+  freeze/unfreeze, delete, open the member's card.
 - **Membership policy**: minimum spend (default 0 = off) over 3 or 6
   months. A card spending less over that period is shown as
   *Auto-frozen*. New and just-unfrozen cards get a full period first. Spend
   is summed from the sales carrying the member (voids/refunds excluded).
-- **Add membership user**: name plus phone, email or both, and a new `m-…`
-  card number. A confirmation code goes to the phone or email (the member
-  chooses when both are given); the card is created once the code is typed in.
+- **Add membership user**: name and **phone number** (required; one member
+  per phone) and a new `m-…` card number. A confirmation code is texted to
+  that phone; the card is created once the code is typed in.
+
+Membership is **phone-only**: members have no email address, codes only go
+by text, and the card shows the masked phone (`+880********67`).
 
 **At the till:** scan an `m-…` card or type it in the Sell search bar and
-press Enter. A frozen or unknown card is refused with a warning. Otherwise
-the customer chooses phone or email, the code is confirmed, and a green
-banner shows the member; members-only discounts are unlocked for that sale.
+press Enter. A frozen or unknown card is refused with a warning. Otherwise a
+code is texted to the member's phone straight away (no channel choice), the
+code is confirmed, and a green banner shows the member; members-only
+discounts are unlocked for that sale.
 
-**How codes are sent (Firebase):** nothing opens on the device. The app
-queues the message in the **store's own Firebase project**, for Firebase
-extensions to send. Codes are 6 digits, valid 10 minutes, 5 tries.
+**How codes are sent (Firebase SMS):** nothing opens on the device. The app
+queues a text in the **store's own Firebase project**, for an SMS extension
+to send. Codes are 6 digits, valid 10 minutes, 5 tries.
 
-| Channel | Collection | Document |
-|---|---|---|
-| Email | `mail/{id}` | `{to, message: {subject, text, html}, type: 'membership_code', uid, createdAt}` |
-| Phone | `sms_messages/{id}` | `{to, body, type: 'membership_code', uid, createdAt}` |
+| Collection | Document |
+|---|---|
+| `sms_messages/{id}` | `{to, body, type: 'membership_code', uid, createdAt}` |
 
 Setup in the store project (Firebase console; needs the Blaze plan):
 
 1. Publish the latest `firestore.rules` (they allow a signed-in store user
-   to create, and read back, its own `mail` / `sms_messages` documents).
-2. **Email:** Extensions → install **Trigger Email from Firestore**
-   (`firebase/firestore-send-email`). Email documents collection: `mail`.
-   Enter your SMTP connection (e.g. a Gmail app password or SendGrid) and
-   a default FROM address.
-3. **SMS (optional):** Extensions → install **Send Messages with Twilio**
+   to create, and read back, its own `sms_messages` texts to a phone
+   number; nothing else).
+2. Extensions → install **Send Messages with Twilio**
    (`twilio/twilio-send-message`). Messages collection: `sms_messages`;
    enter your Twilio account SID, auth token and phone number.
 
 The verification dialog shows the status live: *queued*, then *delivered*
 or *failed* (from the `delivery.state` the extension writes). Without a
-connection the message is kept on the device and sent once it is back
-online. If the message can't be queued, delivery fails, or no service
-reports back within 20 seconds (e.g. no SMS extension installed), staff can
-tap **Show code on this screen** and pass the code on themselves.
+connection the text is kept on the device and sent once it is back online.
+If it can't be queued, delivery fails, or no service reports back within 20
+seconds (e.g. no SMS extension installed yet), staff can tap **Show code on
+this screen** and pass the code on themselves.
 
 ## 8. Where data is stored on the device
 

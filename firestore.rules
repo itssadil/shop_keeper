@@ -47,25 +47,21 @@ service cloud.firestore {
       }
     }
 
-    // Membership confirmation codes, queued for Firebase extensions:
-    // mail/ (Trigger Email from Firestore) and sms_messages/ (Send
-    // Messages with Twilio). A signed-in user may only create its own
-    // membership-code messages and read them back (for the delivery
-    // status the extension writes); nobody can change or delete them.
-    function isCodeMessage() {
+    // Membership confirmation codes (membership is phone-only): text
+    // messages queued in sms_messages/ for the Send Messages with Twilio
+    // extension. A signed-in user may only create its own membership-code
+    // texts, to a phone number, and read them back (for the delivery status
+    // the extension writes); nobody can change or delete them.
+    function isCodeText() {
       return request.auth != null
         && request.resource.data.uid == request.auth.uid
         && request.resource.data.type == 'membership_code'
         && request.resource.data.to is string
-        && request.resource.data.to.size() > 0;
-    }
-    match /mail/{messageId} {
-      allow create: if isCodeMessage();
-      allow read: if request.auth != null && resource.data.uid == request.auth.uid;
-      allow update, delete: if false;
+        && request.resource.data.to.matches('^[+]?[0-9]{6,15}$')
+        && request.resource.data.body is string;
     }
     match /sms_messages/{messageId} {
-      allow create: if isCodeMessage();
+      allow create: if isCodeText();
       allow read: if request.auth != null && resource.data.uid == request.auth.uid;
       allow update, delete: if false;
     }

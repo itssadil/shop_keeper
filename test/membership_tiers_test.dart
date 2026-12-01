@@ -16,7 +16,7 @@ class _FakeSender implements MemberCodeSender {
   final List<String> codes = [];
 
   @override
-  Future<CodeDelivery> send(MemberChannel c, String a, String code) async {
+  Future<CodeDelivery> send(String phone, String code) async {
     codes.add(code);
     return const CodeDelivery.queued();
   }
@@ -49,7 +49,6 @@ Map<String, dynamic> member(MemberTier tier) => {
   'barcode': 'm-000000000001',
   'name': 'Ann',
   'phone': '07700900123',
-  'email': '',
   'tier': tier.name,
   'joinedAt': DateTime(2026, 1, 1).toIso8601String(),
 };
@@ -320,8 +319,6 @@ void main() {
         'm-000000000001',
       );
       await tester.tap(find.byKey(const Key('link-card-confirm')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('channel-phone')));
       await tester.pumpAndSettle();
       await tester.enterText(
         find.byKey(const Key('member-code-field')),

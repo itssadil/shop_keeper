@@ -12,6 +12,7 @@ Map<String, dynamic> ann({String tier = 'gold'}) => {
   'barcode': 'm-84920878320947',
   'name': 'Ann Lee',
   'phone': '+880 1712-345667',
+  // An older record with an email: never shown on the card.
   'email': 'ann@example.com',
   'tier': tier,
 };
@@ -29,7 +30,9 @@ void main() {
     expect(card.memberName, 'Ann Lee');
     expect(card.contact, '+880********67');
     expect(card.cardNumber, 'm-84920878320947');
-    expect(MemberCardInfo.maskContact('ann@example.com'), 'a***@example.com');
+    expect(MemberCardInfo.maskPhone('07700 900123'), '0770*****23');
+    expect(MemberCardInfo.maskPhone(''), '');
+    expect(memberCardInfo({...ann()}..remove('phone')).contact, '');
     expect(memberCardInfo(ann(tier: 'bronze')).tierTitle, 'BRONZE CARD');
     expect(memberCardInfo({...ann()}..remove('tier')).tierTitle, 'BLUE CARD');
   });
@@ -109,6 +112,7 @@ void main() {
       expect(find.text('Shopkeeper'), findsOneWidget);
       expect(find.text('Ann Lee'), findsOneWidget);
       expect(find.text('+880********67'), findsOneWidget);
+      expect(find.textContaining('@'), findsNothing, reason: 'no email');
       expect(find.text('m-84920878320947'), findsOneWidget);
       expect(find.text('Print 1'), findsOneWidget);
     });

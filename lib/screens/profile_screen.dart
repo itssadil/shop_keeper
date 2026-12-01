@@ -613,7 +613,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
-  /// Membership cards: see members, the activity policy, add a member.
+  /// Membership cards (phone-only): see members, the activity policy, add a member.
   Widget _buildMembershipCard() {
     Widget action(String label, IconData icon, Key key, VoidCallback onTap) =>
         ListTile(

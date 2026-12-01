@@ -6,9 +6,6 @@ import 'package:shopkeeper/sync/sync_logic.dart';
 import 'package:shopkeeper/utils/lists.dart';
 import 'package:shopkeeper/utils/product_pricing_helper.dart';
 
-/// How a confirmation code reaches a member.
-enum MemberChannel { phone, email }
-
 /// Membership card tiers. Blue is free (every new member); Bronze and Gold
 /// are bought at the till and add extra discount on top of the tier below.
 enum MemberTier {
@@ -230,8 +227,11 @@ enum MemberStatus {
 /// A member is a map in [Members.members] (synced to the store database's
 /// `members` collection):
 ///
-///     memberId, barcode (m-…), name, phone, email, frozen,
-///     joinedAt, unfrozenAt, verifiedVia ('phone' | 'email')
+///     memberId, barcode (m-…), name, phone, tier, frozen,
+///     joinedAt, unfrozenAt, verifiedVia ('phone')
+///
+/// Membership is phone-only: the phone number identifies the member and
+/// receives every confirmation code.
 ///
 /// Spend is never stored on the member: it is summed from the sales that
 /// carry the member's id, so sales on several tills always add up.
@@ -289,66 +289,40 @@ class Membership {
   static String normalisePhone(String phone) =>
       phone.trim().replaceAll(RegExp(r'[^0-9+]'), '');
 
-  static bool looksLikeEmail(String email) =>
-      RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(email.trim());
-
   static bool looksLikePhone(String phone) =>
       RegExp(r'^\+?[0-9]{6,15}$').hasMatch(normalisePhone(phone));
 
   /// Problems with a new member's details, or empty when they can be saved.
-  static List<String> validate({
-    required String name,
-    required String phone,
-    required String email,
-  }) {
+  /// The phone number is required: it is how the member is identified and
+  /// where confirmation codes go.
+  static List<String> validate({required String name, required String phone}) {
     final List<String> problems = [];
     if (name.trim().isEmpty) problems.add('Enter the member\'s name.');
-    if (phone.trim().isEmpty && email.trim().isEmpty) {
-      problems.add('Enter a phone number, an email address, or both.');
-    }
-    if (phone.trim().isNotEmpty && !looksLikePhone(phone)) {
+    if (phone.trim().isEmpty) {
+      problems.add('Enter the member\'s phone number.');
+    } else if (!looksLikePhone(phone)) {
       problems.add('The phone number doesn\'t look right.');
-    }
-    if (email.trim().isNotEmpty && !looksLikeEmail(email)) {
-      problems.add('The email address doesn\'t look right.');
-    }
-    final String p = normalisePhone(phone);
-    final String e = email.trim().toLowerCase();
-    for (final dynamic m in Members.members) {
-      if (m is! Map) continue;
-      if (p.isNotEmpty && normalisePhone(m['phone']?.toString() ?? '') == p) {
+    } else {
+      final String p = normalisePhone(phone);
+      final bool taken = Members.members.any(
+        (m) => m is Map && normalisePhone(m['phone']?.toString() ?? '') == p,
+      );
+      if (taken) {
         problems.add('A member with this phone number already exists.');
-      }
-      if (e.isNotEmpty && _clean(m['email']?.toString()).toLowerCase() == e) {
-        problems.add('A member with this email address already exists.');
       }
     }
     return problems;
   }
 
-  /// The ways [member] can get a confirmation code.
-  static List<MemberChannel> channelsOf(Map member) => [
-    if (_clean(member['phone']?.toString()).isNotEmpty) MemberChannel.phone,
-    if (_clean(member['email']?.toString()).isNotEmpty) MemberChannel.email,
-  ];
+  /// The member's phone number (where codes go), or ''.
+  static String phoneOf(Map member) => _clean(member['phone']?.toString());
 
-  /// Where a code goes on [channel].
-  static String addressOf(Map member, MemberChannel channel) => _clean(
-    member[channel == MemberChannel.phone ? 'phone' : 'email']?.toString(),
-  );
-
-  /// A short hint of an address ("•••• 4567", "j•••@mail.com").
-  static String mask(String address, MemberChannel channel) {
-    final String a = address.trim();
-    if (channel == MemberChannel.phone) {
-      final String digits = normalisePhone(a);
-      return digits.length <= 4
-          ? digits
-          : '•••• ${digits.substring(digits.length - 4)}';
-    }
-    final int at = a.indexOf('@');
-    if (at <= 1) return a;
-    return '${a[0]}•••${a.substring(at)}';
+  /// A short hint of a phone number for staff ("•••• 4567").
+  static String maskPhone(String phone) {
+    final String digits = normalisePhone(phone);
+    return digits.length <= 4
+        ? digits
+        : '•••• ${digits.substring(digits.length - 4)}';
   }
 
   /// A new member (not yet added to [Members.members]), with a unique
@@ -356,7 +330,6 @@ class Membership {
   static Map<String, dynamic> newMember({
     required String name,
     String phone = '',
-    String email = '',
     String? barcode,
     DateTime? now,
   }) => {
@@ -365,15 +338,15 @@ class Membership {
     'barcode': barcode ?? BarcodeNumbers.newMemberCode(),
     'name': name.trim(),
     'phone': phone.trim(),
-    'email': email.trim(),
     'tier': MemberTier.blue.name,
     'frozen': false,
     'joinedAt': (now ?? DateTime.now()).toIso8601String(),
   };
 
-  /// Adds a verified member.
-  static void add(Map<String, dynamic> member, MemberChannel verifiedVia) {
-    member['verifiedVia'] = verifiedVia.name;
+  /// Adds a member whose phone was verified with a code.
+  static void add(Map<String, dynamic> member) {
+    member.remove('email'); // membership is phone-only
+    member['verifiedVia'] = 'phone';
     Members.members.add(member);
   }
 
@@ -485,7 +458,7 @@ class Membership {
     return Members.members.length != before;
   }
 
-  /// Members whose name, card barcode, phone or email contains [query].
+  /// Members whose name, `m-` card number or phone number contains [query].
   static List<Map<String, dynamic>> search(String query) {
     final String q = query.trim().toLowerCase();
     final List<Map<String, dynamic>> all = [
@@ -498,7 +471,6 @@ class Membership {
       for (final Map<String, dynamic> m in all)
         if ((m['name']?.toString() ?? '').toLowerCase().contains(q) ||
             (m['barcode']?.toString() ?? '').toLowerCase().contains(q) ||
-            (m['email']?.toString() ?? '').toLowerCase().contains(q) ||
             (qPhone.length >= 3 &&
                 normalisePhone(m['phone']?.toString() ?? '').contains(qPhone)))
           m,

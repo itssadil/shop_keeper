@@ -33,17 +33,13 @@ class _ScriptedRandom implements Random {
   double nextDouble() => 0;
 }
 
-/// Records codes instead of opening SMS / email apps.
+/// Records texted codes instead of queuing them in Firestore.
 class _FakeSender implements MemberCodeSender {
-  final List<(MemberChannel, String, String)> sent = [];
+  final List<(String, String)> sent = [];
 
   @override
-  Future<CodeDelivery> send(
-    MemberChannel c,
-    String address,
-    String code,
-  ) async {
-    sent.add((c, address, code));
+  Future<CodeDelivery> send(String phone, String code) async {
+    sent.add((phone, code));
     return const CodeDelivery.queued();
   }
 }
@@ -52,7 +48,6 @@ Map<String, dynamic> member({
   String name = 'Ann',
   String barcode = 'm-000000000001',
   String phone = '07700900123',
-  String email = '',
   DateTime? joined,
   bool frozen = false,
 }) => {
@@ -60,7 +55,6 @@ Map<String, dynamic> member({
   'barcode': barcode,
   'name': name,
   'phone': phone,
-  'email': email,
   'frozen': frozen,
   'joinedAt': (joined ?? DateTime(2026, 1, 1)).toIso8601String(),
 };
@@ -517,7 +511,7 @@ void main() {
     });
   });
 
-  group('Registering a member', () {
+  group('Registering a member (phone only)', () {
     Future<void> openRegister(WidgetTester tester) async {
       await pumpHost(
         tester,
@@ -530,14 +524,9 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    Future<void> fill(
-      WidgetTester tester, {
-      String phone = '',
-      String email = '',
-    }) async {
+    Future<void> fill(WidgetTester tester, {String phone = ''}) async {
       await tester.enterText(find.byKey(const Key('member-name')), 'Ann Lee');
       await tester.enterText(find.byKey(const Key('member-phone')), phone);
-      await tester.enterText(find.byKey(const Key('member-email')), email);
       await tester.tap(find.byKey(const Key('member-submit')));
       await tester.pumpAndSettle();
     }
@@ -548,7 +537,16 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('phone only: code goes by phone, card is created', (
+    testWidgets('the form asks only for name and phone', (tester) async {
+      await openRegister(tester);
+      expect(find.byKey(const Key('member-name')), findsOneWidget);
+      expect(find.byKey(const Key('member-phone')), findsOneWidget);
+      expect(find.byKey(const Key('member-email')), findsNothing);
+      expect(find.textContaining('Email'), findsNothing);
+      expect(find.text('Phone number *'), findsOneWidget);
+    });
+
+    testWidgets('code is texted straight away, card is created', (
       tester,
     ) async {
       await openRegister(tester);
@@ -559,44 +557,47 @@ void main() {
       expect(card, matches(RegExp(r'^m-\d{12}$')));
       await fill(tester, phone: '07700 900123');
       expect(find.byKey(const Key('member-channel-chooser')), findsNothing);
-      expect(sender.sent.single.$1, MemberChannel.phone);
+      expect(sender.sent.single.$1, '07700 900123');
       expect(Members.members, isEmpty, reason: 'not before the code');
       await enterCode(tester, '000000x');
       expect(find.byKey(const Key('member-code-error')), findsOneWidget);
-      await enterCode(tester, sender.sent.single.$3);
+      await enterCode(tester, sender.sent.single.$2);
       final Map m = Members.members.single as Map;
       expect(m['barcode'], card);
+      expect(m['phone'], '07700 900123');
       expect(m['verifiedVia'], 'phone');
+      expect(m.containsKey('email'), isFalse);
     });
 
-    testWidgets('email only: code goes by email', (tester) async {
+    testWidgets('the phone number is required', (tester) async {
       await openRegister(tester);
-      await fill(tester, email: 'ann@example.com');
-      expect(find.byKey(const Key('member-channel-chooser')), findsNothing);
-      expect(sender.sent.single.$1, MemberChannel.email);
-      expect(sender.sent.single.$2, 'ann@example.com');
-      await enterCode(tester, sender.sent.single.$3);
-      expect((Members.members.single as Map)['verifiedVia'], 'email');
-    });
-
-    testWidgets('both: the member chooses phone or email', (tester) async {
-      await openRegister(tester);
-      await fill(tester, phone: '07700900123', email: 'ann@example.com');
-      expect(find.byKey(const Key('member-channel-chooser')), findsOneWidget);
+      await fill(tester);
+      expect(find.text('Enter the member\'s phone number.'), findsOneWidget);
       expect(sender.sent, isEmpty);
-      await tester.tap(find.byKey(const Key('channel-email')));
-      await tester.pumpAndSettle();
-      expect(sender.sent.single.$1, MemberChannel.email);
-      await enterCode(tester, sender.sent.single.$3);
-      expect(Members.members, hasLength(1));
     });
 
-    testWidgets('needs a name and a phone or email', (tester) async {
+    testWidgets('one member per phone number', (tester) async {
+      Members.members.add(member(phone: '+44 7700 900123'));
       await openRegister(tester);
-      await tester.tap(find.byKey(const Key('member-submit')));
-      await tester.pumpAndSettle();
-      expect(find.textContaining('phone number, an email'), findsOneWidget);
+      await fill(tester, phone: '+447700900123');
+      expect(find.textContaining('already exists'), findsOneWidget);
       expect(sender.sent, isEmpty);
+    });
+
+    test('validation: name and phone only', () {
+      expect(Membership.validate(name: '', phone: ''), [
+        'Enter the member\'s name.',
+        'Enter the member\'s phone number.',
+      ]);
+      expect(
+        Membership.validate(name: 'Ann', phone: 'abc'),
+        contains('The phone number doesn\'t look right.'),
+      );
+      expect(Membership.validate(name: 'Ann', phone: '07700900123'), isEmpty);
+      expect(
+        Membership.newMember(name: 'Ann', phone: '0770').containsKey('email'),
+        isFalse,
+      );
     });
   });
 
@@ -615,12 +616,12 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('search by name or card, freeze/unfreeze and delete', (
+    testWidgets('search by name, card number or phone; freeze and delete', (
       tester,
     ) async {
       Members.members.addAll([
         member(name: 'Ann', barcode: 'm-000000000001'),
-        member(name: 'Bob', barcode: 'm-000000000002'),
+        member(name: 'Bob', barcode: 'm-000000000002', phone: '07700900456'),
       ]);
       await openList(tester);
       expect(find.text('Ann'), findsOneWidget);
@@ -635,6 +636,10 @@ void main() {
       );
       await tester.pump();
       expect(find.text('Ann'), findsOneWidget);
+      expect(find.text('Bob'), findsNothing);
+      await tester.enterText(find.byKey(const Key('member-search')), '0123');
+      await tester.pump();
+      expect(find.text('Ann'), findsOneWidget, reason: 'by phone');
       expect(find.text('Bob'), findsNothing);
 
       await tester.tap(find.byKey(const Key('freeze-m-000000000001')));
@@ -654,7 +659,7 @@ void main() {
     });
   });
 
-  group('Member card at checkout', () {
+  group('Member card at checkout (phone only)', () {
     Future<void> openCheckout(WidgetTester tester, String code) async {
       await pumpHost(
         tester,
@@ -682,18 +687,18 @@ void main() {
       expect(Cart.member, isNull);
     });
 
-    testWidgets('customer chooses phone or email, code unlocks discounts', (
+    testWidgets('no chooser: the code is texted, then discounts unlock', (
       tester,
     ) async {
-      Members.members.add(member(email: 'ann@example.com'));
+      // An older member record that still has an email: it is ignored.
+      Members.members.add({...member(), 'email': 'ann@example.com'});
       await openCheckout(tester, 'M-000000000001');
-      expect(find.byKey(const Key('member-channel-chooser')), findsOneWidget);
-      await tester.tap(find.byKey(const Key('channel-phone')));
-      await tester.pumpAndSettle();
-      expect(sender.sent.single.$1, MemberChannel.phone);
+      expect(find.byKey(const Key('member-channel-chooser')), findsNothing);
+      expect(find.byKey(const Key('member-code-dialog')), findsOneWidget);
+      expect(sender.sent.single.$1, '07700900123');
       await tester.enterText(
         find.byKey(const Key('member-code-field')),
-        sender.sent.single.$3,
+        sender.sent.single.$2,
       );
       await tester.tap(find.byKey(const Key('member-code-confirm')));
       await tester.pumpAndSettle();
@@ -702,14 +707,21 @@ void main() {
       expect(ProductPricingHelper.lineDiscountAmount(soap()), 2);
     });
 
+    testWidgets('a card without a phone number can\'t be confirmed', (
+      tester,
+    ) async {
+      Members.members.add(member(phone: ''));
+      await openCheckout(tester, 'm-000000000001');
+      expect(find.textContaining('no phone number'), findsOneWidget);
+      expect(sender.sent, isEmpty);
+      expect(Cart.member, isNull);
+    });
+
     testWidgets('cancelling the code leaves the sale without a member', (
       tester,
     ) async {
       Members.members.add(member());
       await openCheckout(tester, 'm-000000000001');
-      // One way only, but the customer is still asked to confirm it.
-      await tester.tap(find.byKey(const Key('channel-phone')));
-      await tester.pumpAndSettle();
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
       expect(Cart.member, isNull);

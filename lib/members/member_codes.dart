@@ -42,23 +42,21 @@ class CodeDelivery {
   final String note;
 }
 
-/// Delivers a confirmation code to a member's phone or email.
+/// Delivers a confirmation code to a member's phone (membership is
+/// phone-only).
 abstract class MemberCodeSender {
-  Future<CodeDelivery> send(MemberChannel channel, String address, String code);
+  Future<CodeDelivery> send(String phone, String code);
 }
 
-/// Queues codes in the store's own Firebase project, for its Firebase
-/// extensions to send (no browser tab or messaging app opens):
+/// Queues codes as text messages in the store's own Firebase project, for
+/// its SMS extension to send (nothing opens on the device):
+/// `sms_messages/{id}` = `{to, body, type: 'membership_code', uid,
+/// createdAt}`, the format of the *Send Messages with Twilio* extension (set
+/// its collection to `sms_messages`).
 ///
-/// - email → `mail/{id}`, the format of the official *Trigger Email from
-///   Firestore* extension: `{to, message: {subject, text, html}}`;
-/// - phone → `sms_messages/{id}`: `{to, body}`, the format of the *Send
-///   Messages with Twilio* extension (set its collection to `sms_messages`).
-///
-/// Both carry `type: 'membership_code'`, `createdAt` and the signed-in
-/// store user's `uid` (the security rules only allow that user to create
-/// and read its own messages). The extensions write `delivery.state`
-/// (PENDING / PROCESSING / SUCCESS / ERROR) back, which is shown live.
+/// The security rules only let the signed-in store user create, and read
+/// back, its own messages. The extension writes `delivery.state` (PENDING /
+/// PROCESSING / SUCCESS / ERROR) back, which is shown live.
 class FirestoreCodeSender implements MemberCodeSender {
   FirestoreCodeSender({
     FirebaseFirestore? Function()? firestore,
@@ -67,7 +65,6 @@ class FirestoreCodeSender implements MemberCodeSender {
   }) : _firestore = firestore ?? (() => FirebaseService.instance.firestore),
        _uid = uid ?? (() => FirebaseService.instance.auth?.currentUser?.uid);
 
-  static const String mailCollection = 'mail';
   static const String smsCollection = 'sms_messages';
   static const String type = 'membership_code';
 
@@ -80,45 +77,22 @@ class FirestoreCodeSender implements MemberCodeSender {
     return n.isEmpty ? 'Shopkeeper' : n;
   }
 
-  static String _escape(String s) => s
-      .replaceAll('&', '&amp;')
-      .replaceAll('<', '&lt;')
-      .replaceAll('>', '&gt;');
-
-  /// The document queued for [channel] (also used by tests).
+  /// The text message queued for [phone] (also used by tests).
   static Map<String, dynamic> messageFor(
-    MemberChannel channel,
-    String address,
+    String phone,
     String code, {
     required String uid,
     String? store,
-  }) {
-    final String shop = store ?? storeName();
-    final String text =
-        '$shop membership code: $code. Tell this code at the till to '
-        'confirm your membership card. It is valid for 10 minutes.';
-    final Map<String, dynamic> common = {
-      'type': type,
-      'uid': uid,
-      'createdAt': FieldValue.serverTimestamp(),
-    };
-    if (channel == MemberChannel.email) {
-      return {
-        ...common,
-        'to': address.trim(),
-        'message': {
-          'subject': '$shop membership code: $code',
-          'text': text,
-          'html':
-              '<p>Your <b>${_escape(shop)}</b> membership code is</p>'
-              '<p style="font-size:28px;letter-spacing:4px"><b>$code</b></p>'
-              '<p>Tell this code at the till to confirm your membership '
-              'card. It is valid for 10 minutes.</p>',
-        },
-      };
-    }
-    return {...common, 'to': Membership.normalisePhone(address), 'body': text};
-  }
+  }) => {
+    'to': Membership.normalisePhone(phone),
+    'body':
+        '${store ?? storeName()} membership code: $code. Tell this code at '
+        'the till to confirm your membership card. It is valid for 10 '
+        'minutes.',
+    'type': type,
+    'uid': uid,
+    'createdAt': FieldValue.serverTimestamp(),
+  };
 
   static CodeDeliveryUpdate? _updateFrom(Map<String, dynamic>? data) {
     final dynamic delivery = data?['delivery'];
@@ -138,11 +112,10 @@ class FirestoreCodeSender implements MemberCodeSender {
   }
 
   @override
-  Future<CodeDelivery> send(
-    MemberChannel channel,
-    String address,
-    String code,
-  ) async {
+  Future<CodeDelivery> send(String phone, String code) async {
+    if (Membership.normalisePhone(phone).isEmpty) {
+      return const CodeDelivery.failed('This member has no phone number.');
+    }
     final FirebaseFirestore? db = _firestore();
     final String? uid = _uid();
     if (db == null || uid == null) {
@@ -152,9 +125,7 @@ class FirestoreCodeSender implements MemberCodeSender {
       );
     }
     final DocumentReference<Map<String, dynamic>> doc = db
-        .collection(
-          channel == MemberChannel.email ? mailCollection : smsCollection,
-        )
+        .collection(smsCollection)
         .doc();
     final Stream<CodeDeliveryUpdate> updates = doc
         .snapshots()
@@ -163,28 +134,25 @@ class FirestoreCodeSender implements MemberCodeSender {
         .cast<CodeDeliveryUpdate>()
         .handleError((Object _) {}); // reading back is optional
     try {
-      await doc
-          .set(messageFor(channel, address, code, uid: uid))
-          .timeout(timeout);
+      await doc.set(messageFor(phone, code, uid: uid)).timeout(timeout);
       return CodeDelivery.queued(updates: updates);
     } on TimeoutException {
       // Saved on this device; Firestore sends it once online.
       return CodeDelivery.queued(
         updates: updates,
         note:
-            'No connection right now: the message goes out when this '
-            'device is back online.',
+            'No connection right now: the text goes out when this device '
+            'is back online.',
       );
     } on FirebaseException catch (e) {
       return CodeDelivery.failed(
         e.code == 'permission-denied'
             ? 'The store database refused the message. Publish the latest '
-                  'Shopkeeper security rules (they allow the mail and '
-                  'sms_messages collections).'
-            : 'Could not queue the message: ${e.message ?? e.code}',
+                  'Shopkeeper security rules (they allow sms_messages).'
+            : 'Could not queue the text: ${e.message ?? e.code}',
       );
     } catch (e) {
-      return CodeDelivery.failed('Could not queue the message: $e');
+      return CodeDelivery.failed('Could not queue the text: $e');
     }
   }
 }
@@ -235,74 +203,26 @@ class PendingCode {
   }
 }
 
-/// Asks which way the code should go. With a single way available it is
-/// used straight away (null when cancelled).
-Future<MemberChannel?> chooseMemberChannel(
-  BuildContext context,
-  Map member, {
-  String title = 'Send the confirmation code',
-  bool alwaysAsk = false,
-}) async {
-  final List<MemberChannel> ways = Membership.channelsOf(member);
-  if (ways.isEmpty) return null;
-  if (ways.length == 1 && !alwaysAsk) return ways.single;
-  return showDialog<MemberChannel>(
-    context: context,
-    builder: (context) => SimpleDialog(
-      key: const Key('member-channel-chooser'),
-      title: Text(title),
-      children: [
-        for (final MemberChannel c in MemberChannel.values)
-          if (ways.contains(c))
-            SimpleDialogOption(
-              key: Key('channel-${c.name}'),
-              onPressed: () => Navigator.of(context).pop(c),
-              child: ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: Icon(
-                  c == MemberChannel.phone
-                      ? Icons.sms_rounded
-                      : Icons.email_rounded,
-                ),
-                title: Text(
-                  c == MemberChannel.phone ? 'Phone (text)' : 'Email',
-                ),
-                subtitle: Text(
-                  Membership.mask(Membership.addressOf(member, c), c),
-                ),
-              ),
-            ),
-      ],
-    ),
-  );
-}
-
-/// Sends a code to [member] by [channel] and asks for it. True once the
-/// right code was typed in; false when cancelled.
+/// Texts a code to [member]'s phone and asks for it. True once the right
+/// code was typed in; false when cancelled. There is no channel choice:
+/// membership codes only go to the member's phone.
 Future<bool> verifyMemberCode(
   BuildContext context,
-  Map member,
-  MemberChannel channel, {
+  Map member, {
   String title = 'Enter the confirmation code',
 }) async {
   final bool? ok = await showDialog<bool>(
     context: context,
     barrierDismissible: false,
-    builder: (_) =>
-        _VerifyCodeDialog(member: member, channel: channel, title: title),
+    builder: (_) => _VerifyCodeDialog(member: member, title: title),
   );
   return ok == true;
 }
 
 class _VerifyCodeDialog extends StatefulWidget {
-  const _VerifyCodeDialog({
-    required this.member,
-    required this.channel,
-    required this.title,
-  });
+  const _VerifyCodeDialog({required this.member, required this.title});
 
   final Map member;
-  final MemberChannel channel;
   final String title;
 
   @override
@@ -326,9 +246,8 @@ class _VerifyCodeDialogState extends State<_VerifyCodeDialog> {
   StreamSubscription<CodeDeliveryUpdate>? _updates;
   Timer? _noAnswer;
 
-  String get _address => Membership.addressOf(widget.member, widget.channel);
-  String get _where => Membership.mask(_address, widget.channel);
-  String get _how => widget.channel == MemberChannel.phone ? 'text' : 'email';
+  String get _phone => Membership.phoneOf(widget.member);
+  String get _where => Membership.maskPhone(_phone);
 
   @override
   void initState() {
@@ -356,13 +275,9 @@ class _VerifyCodeDialogState extends State<_VerifyCodeDialog> {
       _showCode = false;
       _pending = PendingCode(code);
       _code.clear();
-      _status = 'Sending a code by $_how to $_where…';
+      _status = 'Texting a code to $_where…';
     });
-    final CodeDelivery delivery = await MemberCodes.sender.send(
-      widget.channel,
-      _address,
-      code,
-    );
+    final CodeDelivery delivery = await MemberCodes.sender.send(_phone, code);
     if (!mounted) return;
     setState(() {
       _sending = false;
@@ -375,19 +290,19 @@ class _VerifyCodeDialogState extends State<_VerifyCodeDialog> {
       _state = CodeDeliveryState.queued;
       _status = delivery.note.isNotEmpty
           ? delivery.note
-          : 'Code queued: a 6-digit code is on its way by $_how to $_where.';
+          : 'Code queued: a 6-digit code is on its way by text to $_where.';
     });
     if (!delivery.queued) return;
     _updates = delivery.updates?.listen(_onUpdate);
-    // No answer from an SMS/email service (e.g. the extension isn't
+    // No answer from an SMS service (e.g. the extension isn't
     // installed): offer the on-screen fallback.
     _noAnswer = Timer(MemberCodes.noAnswerAfter, () {
       if (!mounted || _state == CodeDeliveryState.delivered) return;
       setState(() {
         _canShowCode = true;
         _status =
-            '$_status\nNo delivery report yet. If ${widget.channel == MemberChannel.phone ? 'SMS' : 'email'} '
-            'sending isn\'t set up for this store, show the code here.';
+            '$_status\nNo delivery report yet. If SMS sending isn\'t set '
+            'up for this store, show the code here.';
       });
     });
   }
@@ -398,7 +313,7 @@ class _VerifyCodeDialogState extends State<_VerifyCodeDialog> {
       _state = u.state;
       switch (u.state) {
         case CodeDeliveryState.delivered:
-          _status = 'Delivered by $_how to $_where.';
+          _status = 'Delivered by text to $_where.';
           _noAnswer?.cancel();
         case CodeDeliveryState.failed:
           _status =
@@ -451,7 +366,7 @@ class _VerifyCodeDialogState extends State<_VerifyCodeDialog> {
                       : Icon(
                           switch (_state) {
                             CodeDeliveryState.delivered =>
-                              Icons.mark_email_read_rounded,
+                              Icons.mark_chat_read_rounded,
                             CodeDeliveryState.failed =>
                               Icons.error_outline_rounded,
                             _ => Icons.schedule_send_rounded,
