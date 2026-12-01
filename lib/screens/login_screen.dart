@@ -151,7 +151,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         ),
                         title: 'Sign in with Google',
                         subtitle: !googleSupported
-                            ? 'Available in the Android and web apps.'
+                            ? AuthService.instance.unsupportedReason
                             : 'Open your Shopkeeper store on this device. '
                                   'No store yet? You\'ll set one up next.',
                         primary: true,
@@ -165,8 +165,8 @@ class _LoginScreenState extends State<LoginScreen> {
                             ? 'Store details, then your store database (your '
                                   'own Firebase project), then sign in with '
                                   'Google to finish.'
-                            : 'Needs Google sign-in: set up your store in '
-                                  'the Android or web app.',
+                            : 'Needs Google sign-in: '
+                                  '${AuthService.instance.unsupportedReason}',
                         // Setup can only be finished by signing in, so it
                         // isn't offered where Google sign-in doesn't work.
                         onTap: _busy || !googleSupported
@@ -194,6 +194,19 @@ class _LoginScreenState extends State<LoginScreen> {
                       if (_busy) ...[
                         const SizedBox(height: 16),
                         const Center(child: CircularProgressIndicator()),
+                        if (AuthService.instance.signsInWithBrowser) ...[
+                          const SizedBox(height: 10),
+                          Text(
+                            'Finish signing in with Google in your browser, '
+                            'then come back here.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(fontSize: 12, color: p.textMuted),
+                          ),
+                          TextButton(
+                            onPressed: AuthService.instance.cancelPendingSignIn,
+                            child: const Text('Cancel sign-in'),
+                          ),
+                        ],
                       ],
                       if (_error != null) ...[
                         const SizedBox(height: 12),

@@ -7,6 +7,7 @@ import 'package:shopkeeper/sync/sync_logic.dart';
 import 'package:shopkeeper/services/store_profile.dart';
 import 'package:shopkeeper/utils/amounts.dart';
 import 'package:shopkeeper/utils/barcode_actions.dart';
+import 'package:shopkeeper/utils/scanner_settings.dart';
 import 'package:shopkeeper/utils/custom_texts.dart';
 import 'package:shopkeeper/utils/lists.dart';
 import 'package:shopkeeper/utils/product_pricing_helper.dart';
@@ -17,6 +18,7 @@ import 'package:shopkeeper/widgets/cart_summary_card.dart';
 import 'package:shopkeeper/widgets/empty_cart_placeholder.dart';
 import 'package:shopkeeper/tills/till_service.dart';
 import 'package:shopkeeper/widgets/inline_barcode_scanner_box.dart';
+import 'package:shopkeeper/widgets/pos_scanner_listener.dart';
 import 'package:shopkeeper/widgets/print_receipt_widget.dart';
 import 'package:shopkeeper/widgets/show_products.dart';
 
@@ -47,8 +49,9 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _isDiscountRow(dynamic item) {
     if (item is! Map) return false;
     final String type = (item['type'] ?? '').toString().toLowerCase().trim();
-    final String barcode =
-    (item['barcode']?.toString() ?? '').trim().toLowerCase();
+    final String barcode = (item['barcode']?.toString() ?? '')
+        .trim()
+        .toLowerCase();
     return type == 'discount' ||
         barcode == Discounts.additionalDiscountBarcode ||
         barcode == 'discount' ||
@@ -59,8 +62,10 @@ class _HomeScreenState extends State<HomeScreen> {
     return Cart.cart
         .where(
           (item) =>
-      item is Map && item['isSelected'] == true && !_isDiscountRow(item),
-    )
+              item is Map &&
+              item['isSelected'] == true &&
+              !_isDiscountRow(item),
+        )
         .length;
   }
 
@@ -147,13 +152,14 @@ class _HomeScreenState extends State<HomeScreen> {
       if (ProductPricingHelper.isDiscountExpired(applied)) continue;
       if (!ProductPricingHelper.meetsMinSpend(applied, saleSubtotal)) continue;
 
-      final String barcode =
-      (applied['barcode']?.toString() ?? '').trim().toLowerCase();
+      final String barcode = (applied['barcode']?.toString() ?? '')
+          .trim()
+          .toLowerCase();
       if (barcode.isEmpty) continue;
 
       final int index = Discounts.discounts.indexWhere(
-            (d) =>
-        d is Map &&
+        (d) =>
+            d is Map &&
             (d['barcode']?.toString() ?? '').trim().toLowerCase() == barcode,
       );
       if (index == -1 || Discounts.discounts[index] is! Map) continue;
@@ -199,17 +205,18 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Map<String, dynamic> _buildSaleRecord(
-      DateTime now, {
-        required double amountTendered,
-        required String paymentMethod,
-      }) {
+    DateTime now, {
+    required double amountTendered,
+    required String paymentMethod,
+  }) {
     final identifiers = _generateReceiptIdentifiers(now);
 
     // Each product line records what the customer actually paid for it
     // (its share of cart discounts and tax), so refunds and replacements
     // later return exactly that amount.
     final List soldItems = ProductPricingHelper.withPaidAmounts(
-      Cart.cart.where((item) => item is Map && item['isSelected'] == true)
+      Cart.cart
+          .where((item) => item is Map && item['isSelected'] == true)
           .toList(),
       grandTotal: _grandTotal,
       tax: _tax,
@@ -218,8 +225,8 @@ class _HomeScreenState extends State<HomeScreen> {
     final List appliedDiscounts = Cart.cart
         .where(
           (item) =>
-      item is Map && item['isSelected'] == true && _isDiscountRow(item),
-    )
+              item is Map && item['isSelected'] == true && _isDiscountRow(item),
+        )
         .map((d) => Map<String, dynamic>.from(d as Map))
         .toList();
 
@@ -347,72 +354,101 @@ class _HomeScreenState extends State<HomeScreen> {
     super.dispose();
   }
 
+  /// A scanned code (physical scanner or camera) goes into the cart: added,
+  /// +1 up to the stock, or a warning (unknown, out of stock, stock limit).
+  void _scan(String code) {
+    BarcodeActions.addScannedCodeToCart(
+      context: context,
+      code: code,
+      onCartUpdated: () => setState(_recomputeCartTotals),
+    );
+  }
+
+  /// Enter in the search bar: a physical scanner typing into the focused
+  /// field. An exact barcode (or something that looks like one) is
+  /// scanned; a name search just stays a search.
+  void _onSearchSubmitted(String value) {
+    final String code = value.trim();
+    if (code.isEmpty) return;
+    final String lower = code.toLowerCase();
+    bool matches(dynamic item) =>
+        item is Map &&
+        (item['barcode']?.toString() ?? '').trim().toLowerCase() == lower;
+    final bool known =
+        Products.products.any(matches) || Discounts.discounts.any(matches);
+    final bool looksLikeBarcode =
+        RegExp(r'^[0-9A-Za-z-]{6,}$').hasMatch(code) &&
+        RegExp(r'[0-9]').hasMatch(code);
+    if (!known && !looksLikeBarcode) return;
+    _searchController.clear();
+    setState(() => _searchQuery = '');
+    _scan(code);
+  }
+
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: ListView(
-        children: [
-          CartSearchBar(
-            controller: _searchController,
-            onChanged: (value) =>
-                setState(() => _searchQuery = value.trim().toLowerCase()),
-            onScanPressed: () {
-              setState(() => _isScanningCart = !_isScanningCart);
-            },
-          ),
-          if (_isScanningCart) ...[
-            const SizedBox(height: 10),
-            InlineBarcodeScannerBox(
-              height: 220,
-              onClose: () => setState(() => _isScanningCart = false),
-              onBarcodeDetected: (code) {
-                BarcodeActions.addScannedCodeToCart(
-                  context: context,
-                  code: code,
-                  onCartUpdated: () => setState(() {
-                    _recomputeCartTotals();
-                  }),
-                );
-              },
+    final bool camera = ScannerSettings.cameraEnabled;
+    return PosScannerListener(
+      onScan: _scan,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: ListView(
+          children: [
+            CartSearchBar(
+              controller: _searchController,
+              onChanged: (value) =>
+                  setState(() => _searchQuery = value.trim().toLowerCase()),
+              onSubmitted: _onSearchSubmitted,
+              // The camera button only when this device uses the camera.
+              onScanPressed: camera
+                  ? () => setState(() => _isScanningCart = !_isScanningCart)
+                  : null,
             ),
-          ],
-          const SizedBox(height: 10),
-          ShowProducts(
-            products: Cart.cart,
-            title: 'Active Cart',
-            isForCart: true,
-            filteredCondition: _matchesCartItem,
-            onProductEdited: () => setState(() {
-              _recomputeCartTotals();
-            }),
-            onTotalsChanged: (totals) {
-              if (!mounted) return;
-              setState(() {
-                _subtotal = totals['subtotal'] ?? 0.0;
-                _discounts = totals['discounts'] ?? 0.0;
-                _tax = totals['tax'] ?? 0.0;
-                _grandTotal = totals['grandTotal'] ?? 0.0;
-                _activeCart = _countActiveCartItems();
-              });
-            },
-          ),
-          const SizedBox(height: 10),
-          if (_activeCart > 0)
-            CartSummaryCard(
-              subtotal: _subtotal,
-              discounts: _discounts,
-              tax: _tax,
-              grandTotal: _grandTotal,
-              onCartUpdated: () => setState(() {
+            if (_isScanningCart && camera) ...[
+              const SizedBox(height: 10),
+              InlineBarcodeScannerBox(
+                height: 220,
+                onClose: () => setState(() => _isScanningCart = false),
+                onBarcodeDetected: _scan,
+              ),
+            ],
+            const SizedBox(height: 10),
+            ShowProducts(
+              products: Cart.cart,
+              title: 'Active Cart',
+              isForCart: true,
+              filteredCondition: _matchesCartItem,
+              onProductEdited: () => setState(() {
                 _recomputeCartTotals();
               }),
-              onCompleteSale: _completeSale,
-            )
-          else
-            const EmptyCartPlaceholder(),
-          const SizedBox(height: 10),
-        ],
+              onTotalsChanged: (totals) {
+                if (!mounted) return;
+                setState(() {
+                  _subtotal = totals['subtotal'] ?? 0.0;
+                  _discounts = totals['discounts'] ?? 0.0;
+                  _tax = totals['tax'] ?? 0.0;
+                  _grandTotal = totals['grandTotal'] ?? 0.0;
+                  _activeCart = _countActiveCartItems();
+                });
+              },
+            ),
+            const SizedBox(height: 10),
+            if (_activeCart > 0)
+              CartSummaryCard(
+                subtotal: _subtotal,
+                discounts: _discounts,
+                tax: _tax,
+                grandTotal: _grandTotal,
+                onCartUpdated: () => setState(() {
+                  _recomputeCartTotals();
+                }),
+                onCompleteSale: _completeSale,
+              )
+            else
+              const EmptyCartPlaceholder(),
+            const SizedBox(height: 10),
+          ],
+        ),
       ),
     );
   }

@@ -1,6 +1,7 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
+import 'package:shopkeeper/services/desktop_sign_in/desktop_google_sign_in.dart';
 import 'package:shopkeeper/services/error_reporter.dart';
 import 'package:shopkeeper/services/firebase_service.dart';
 import 'package:shopkeeper/services/shopkeeper_firebase_config.dart';
@@ -36,15 +37,32 @@ class GoogleLogin {
 ///
 /// 1. the Shopkeeper database (the app's project) with Google: web uses
 ///    Firebase's popup, Android/iOS get an ID token from google_sign_in
-///    (Shopkeeper's Web client ID);
+///    (Shopkeeper's Web client ID); Windows / macOS / Linux use the
+///    browser with a local redirect ([DesktopGoogleSignIn], Shopkeeper's
+///    desktop OAuth client);
 /// 2. the store database (the shop's project) with the same credential.
-/// - Windows / Linux / macOS desktop: not supported by Google Sign-In, so
-///   a new store can't be set up there (the demo still works).
 class AuthService {
   AuthService._();
   static final AuthService instance = AuthService._();
 
   Future<void>? _googleInit;
+
+  /// The desktop browser sign-in (Windows, macOS, Linux).
+  @visibleForTesting
+  DesktopGoogleSignIn desktop = DesktopGoogleSignIn(
+    clientId: DesktopOAuthClient.clientId,
+    clientSecret: DesktopOAuthClient.clientSecret,
+  );
+
+  /// Test hook: whether the desktop OAuth client is set up.
+  @visibleForTesting
+  bool? debugDesktopConfigured;
+
+  static bool get _isDesktop =>
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.windows ||
+          defaultTargetPlatform == TargetPlatform.macOS ||
+          defaultTargetPlatform == TargetPlatform.linux);
 
   /// The Shopkeeper account signed in on this device.
   User? get currentUser => FirebaseService.instance.registryAuth?.currentUser;
@@ -54,9 +72,28 @@ class AuthService {
 
   bool get isGoogleSignInSupported {
     if (kIsWeb) return true;
+    if (_isDesktop) return desktopSignInConfigured;
     return defaultTargetPlatform == TargetPlatform.android ||
         defaultTargetPlatform == TargetPlatform.iOS;
   }
+
+  /// Desktop builds can sign in once the desktop OAuth client is in
+  /// firebase_config.json (GOOGLE_DESKTOP_CLIENT_ID).
+  bool get desktopSignInConfigured =>
+      debugDesktopConfigured ?? DesktopOAuthClient.isConfigured;
+
+  /// Sign-in happens in the browser (desktop): the screen should say so
+  /// and offer [cancelPendingSignIn].
+  bool get signsInWithBrowser => _isDesktop;
+
+  /// Stops a desktop sign-in that is waiting for the browser.
+  void cancelPendingSignIn() => desktop.cancel();
+
+  /// Explains why sign-in isn't offered on this device.
+  String get unsupportedReason => _isDesktop
+      ? 'Google sign-in on this computer needs the desktop OAuth client '
+            '(GOOGLE_DESKTOP_CLIENT_ID in firebase_config.json, see SETUP).'
+      : 'Available in the Android and web apps.';
 
   /// Signs in to the Shopkeeper database with Google. Throws [AuthFailure]
   /// with a readable message.
@@ -74,6 +111,8 @@ class AuthService {
       }
       final (UserCredential result, AuthCredential credential) = kIsWeb
           ? await _signInWeb(auth, forceAccountPicker)
+          : _isDesktop
+          ? await _signInDesktop(auth, forceAccountPicker)
           : await _signInMobile(auth, forceAccountPicker);
       final User? user = result.user;
       if (user == null) {
@@ -215,6 +254,25 @@ class AuthService {
         accessToken: google.accessToken,
       ),
     );
+  }
+
+  /// Windows / macOS / Linux: Google in the browser, then Firebase with
+  /// the returned tokens.
+  Future<(UserCredential, AuthCredential)> _signInDesktop(
+    FirebaseAuth auth,
+    bool forceAccountPicker,
+  ) async {
+    final DesktopGoogleTokens tokens;
+    try {
+      tokens = await desktop.signIn(forceAccountPicker: forceAccountPicker);
+    } on DesktopSignInException catch (e) {
+      throw AuthFailure(e.message, cancelled: e.cancelled);
+    }
+    final AuthCredential credential = GoogleAuthProvider.credential(
+      idToken: tokens.idToken,
+      accessToken: tokens.accessToken,
+    );
+    return (await auth.signInWithCredential(credential), credential);
   }
 
   Future<(UserCredential, AuthCredential)> _signInMobile(

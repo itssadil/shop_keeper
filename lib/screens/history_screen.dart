@@ -4,6 +4,7 @@ import 'package:shopkeeper/theme/app_theme.dart';
 import 'package:shopkeeper/theme/app_widgets.dart';
 import 'package:shopkeeper/utils/amounts.dart';
 import 'package:shopkeeper/utils/barcode_actions.dart';
+import 'package:shopkeeper/utils/scanner_settings.dart';
 import 'package:shopkeeper/utils/currencies.dart';
 import 'package:shopkeeper/utils/custom_texts.dart';
 import 'package:shopkeeper/utils/lists.dart';
@@ -2263,7 +2264,9 @@ class _HistoryScreenState extends State<HistoryScreen> {
                     icon: const Icon(Icons.clear),
                     onPressed: () => _searchController.clear(),
                   ),
-                IconButton(
+                // The camera only when this device uses it (Profile).
+                if (ScannerSettings.cameraEnabled)
+                  IconButton(
                   tooltip: 'Scan receipt barcode',
                   icon: Icon(
                     _showScanner ? Icons.videocam_off : Icons.qr_code_scanner,
@@ -2274,7 +2277,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
             ),
           ),
         ),
-        if (_showScanner) ...[
+        if (_showScanner && ScannerSettings.cameraEnabled) ...[
           const SizedBox(height: 10),
           InlineBarcodeScannerBox(
             height: 210,

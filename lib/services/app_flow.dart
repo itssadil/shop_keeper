@@ -15,6 +15,7 @@ import 'package:shopkeeper/services/local_store.dart';
 import 'package:shopkeeper/services/shopkeeper_accounts.dart';
 import 'package:shopkeeper/services/store_profile.dart';
 import 'package:shopkeeper/tills/till_service.dart';
+import 'package:shopkeeper/utils/scanner_settings.dart';
 import 'package:shopkeeper/payments/payment_methods.dart';
 
 /// Named routes used across the app.
@@ -97,6 +98,7 @@ class AppFlow {
     if (_started) return;
     await AppData.instance.init();
     PrinterSettingsStore.load();
+    ScannerSettings.load();
     CloudSync.instance.attach();
     // Store details are saved to the Shopkeeper database.
     AppData.instance.onProfileSaved = ShopkeeperAccounts.instance.onProfileSaved;

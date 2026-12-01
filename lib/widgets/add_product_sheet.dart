@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
-import 'package:shopkeeper/utils/barcode_actions.dart';
 import 'package:shopkeeper/utils/currencies.dart';
 import 'package:shopkeeper/utils/custom_texts.dart';
 import 'package:shopkeeper/utils/lists.dart';
 import 'package:shopkeeper/utils/product_pricing_helper.dart';
 import 'package:shopkeeper/utils/product_promo_helper.dart';
+import 'package:shopkeeper/utils/scanner_settings.dart';
 import 'package:shopkeeper/widgets/free_item_discount_section.dart';
 import 'package:shopkeeper/widgets/inline_barcode_scanner_box.dart';
 import 'package:shopkeeper/theme/app_theme.dart';
@@ -95,6 +95,40 @@ class _AddProductSheetState extends State<AddProductSheet> {
       p is Map &&
           (p['barcode']?.toString() ?? '').trim().toLowerCase() == barcodeLower,
     );
+  }
+
+  /// The values filled in from an existing product, so they can be cleared
+  /// again (only if still unchanged) when the barcode stops matching.
+  Map<TextEditingController, String>? _autofilled;
+
+  /// An existing product's barcode fills in its name and prices; Initial
+  /// Stock stays as entered (the amount to add) and the discount section is
+  /// locked. Another barcode unlocks it and clears what was filled in.
+  void _onBarcodeChanged(String value) {
+    final int index = _findExistingProductIndex(value.trim().toLowerCase());
+    final List list = widget.products ?? Products.products;
+    setState(() {
+      _errorMessage = null;
+      if (index != -1 && list[index] is Map) {
+        final Map product = list[index] as Map;
+        String text(dynamic v) => v == null ? '' : v.toString();
+        final Map<TextEditingController, String> filled = {
+          _nameController: text(product['name']),
+          _ogPriceController: text(product['ogPrice']),
+          _sellPriceController: text(product['price']),
+        };
+        filled.forEach((controller, v) => controller.text = v);
+        _autofilled = filled;
+        return;
+      }
+      final Map<TextEditingController, String>? filled = _autofilled;
+      if (filled != null) {
+        filled.forEach((controller, v) {
+          if (controller.text == v) controller.clear();
+        });
+        _autofilled = null;
+      }
+    });
   }
 
   void _submit() {
@@ -261,58 +295,43 @@ class _AddProductSheetState extends State<AddProductSheet> {
             ),
             const SizedBox(height: 10),
             TextField(
+              key: const ValueKey('product-barcode'),
               controller: _barcodeController,
-              // Rebuild so an existing barcode switches to restock mode.
-              onChanged: (_) => setState(() => _errorMessage = null),
+              // Typed, or from a physical scanner (it types like a
+              // keyboard): an existing barcode fills in that product.
+              onChanged: _onBarcodeChanged,
+              onSubmitted: _onBarcodeChanged,
               decoration: InputDecoration(
                 labelText: 'Barcode (Optional)',
                 hintText: 'Auto-generated if left empty',
-                suffixIcon: IconButton(
-                  tooltip: 'Scan barcode',
-                  icon: Icon(
-                    _showScanner ? Icons.videocam_off : Icons.qr_code_scanner,
-                  ),
-                  onPressed: () {
-                    setState(() => _showScanner = !_showScanner);
-                  },
-                ),
+                // The camera only when this device uses it (Profile).
+                suffixIcon: ScannerSettings.cameraEnabled
+                    ? IconButton(
+                        key: const ValueKey('product-camera-scan'),
+                        tooltip: 'Scan with camera',
+                        icon: Icon(
+                          _showScanner
+                              ? Icons.videocam_off
+                              : Icons.qr_code_scanner,
+                        ),
+                        onPressed: () {
+                          setState(() => _showScanner = !_showScanner);
+                        },
+                      )
+                    : null,
               ),
             ),
-            if (_showScanner) ...[
+            if (_showScanner && ScannerSettings.cameraEnabled) ...[
               const SizedBox(height: 10),
               InlineBarcodeScannerBox(
                 height: 210,
                 onClose: () => setState(() => _showScanner = false),
                 onBarcodeDetected: (code) {
-                  BarcodeActions.applyScannedCodeToForm(
-                    context: context,
-                    code: code,
-                    barcodeController: _barcodeController,
-                    nameController: _nameController,
-                    ogPriceController: _ogPriceController,
-                    sellPriceController: _sellPriceController,
-                    stockController: _stockController,
-                    discountController: _discountController,
-                    onDiscountTypeChanged: (type) {
-                      setState(() {
-                        _discountType = type;
-                        _selectedOption =
-                            ProductPromoHelper.initialOption(type);
-                        _discountTitleName =
-                            ProductPromoHelper.discountLabelForOption(
-                              _selectedOption,
-                            );
-                      });
-                    },
-                    onApplied: () {
-                      if (mounted) {
-                        setState(() {
-                          _showScanner = false;
-                          _errorMessage = null;
-                        });
-                      }
-                    },
-                  );
+                  final String cleaned = code.trim();
+                  if (cleaned.isEmpty) return;
+                  _barcodeController.text = cleaned;
+                  _showScanner = false;
+                  _onBarcodeChanged(cleaned);
                 },
               ),
             ],

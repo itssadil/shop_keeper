@@ -12,6 +12,7 @@ import 'package:shopkeeper/theme/app_theme.dart';
 import 'package:shopkeeper/tills/tills_card.dart';
 import 'package:shopkeeper/utils/custom_texts.dart';
 import 'package:shopkeeper/utils/lists.dart';
+import 'package:shopkeeper/utils/scanner_settings.dart';
 import 'package:shopkeeper/widgets/todays_sales_value_text.dart';
 import 'package:shopkeeper/widgets/total_sales_filter_card.dart';
 
@@ -580,6 +581,38 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
+  /// Camera barcode scanner on or off for this device. A USB / Bluetooth
+  /// scanner always works; the camera isn't available on Windows.
+  Widget _buildScannerTile() {
+    final bool supported = ScannerSettings.cameraSupported;
+    return _surfaceCard(
+      padding: EdgeInsets.zero,
+      child: ValueListenableBuilder<bool>(
+        valueListenable: ScannerSettings.camera,
+        builder: (context, on, _) => SwitchListTile(
+          key: const ValueKey('camera-scanner-toggle'),
+          secondary: Icon(
+            supported && on
+                ? Icons.qr_code_scanner
+                : Icons.barcode_reader,
+            color: _primary,
+          ),
+          title: const Text('Camera barcode scanner'),
+          subtitle: Text(
+            !supported
+                ? 'Not available on this computer. A USB or Bluetooth '
+                      'scanner always works.'
+                : on
+                ? 'Camera and USB/Bluetooth scanners on this device.'
+                : 'Only a USB/Bluetooth scanner on this device.',
+          ),
+          value: supported && on,
+          onChanged: supported ? (v) => ScannerSettings.setCamera(v) : null,
+        ),
+      ),
+    );
+  }
+
   Widget _buildPrinterTile() {
     return _surfaceCard(
       padding: EdgeInsets.zero,
@@ -820,6 +853,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
               _buildStoreSettings(),
               const SizedBox(height: 10),
               _buildPrinterTile(),
+              const SizedBox(height: 10),
+              _buildScannerTile(),
               const SizedBox(height: 10),
               const TillsCard(),
               const SizedBox(height: 10),

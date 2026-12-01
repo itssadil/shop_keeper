@@ -177,8 +177,8 @@ class _SetupSignInScreenState extends State<SetupSignInScreen> {
                     if (!canSignIn)
                       Text(
                         'Google sign-in is not available on this device, so '
-                        'the setup can\'t be finished here. Set up your store '
-                        'in the Android or web app, then sign in there.',
+                        'the setup can\'t be finished here. '
+                        '${AuthService.instance.unsupportedReason}',
                         textAlign: TextAlign.center,
                         style: TextStyle(color: p.warning),
                       )
@@ -189,6 +189,19 @@ class _SetupSignInScreenState extends State<SetupSignInScreen> {
                             ? () => _run(flow.finishNewStoreSetup)
                             : null,
                       ),
+                      if (_busy && AuthService.instance.signsInWithBrowser) ...[
+                        const SizedBox(height: 8),
+                        Text(
+                          'Finish signing in with Google in your browser, then '
+                          'come back here.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(fontSize: 12, color: p.textMuted),
+                        ),
+                        TextButton(
+                          onPressed: AuthService.instance.cancelPendingSignIn,
+                          child: const Text('Cancel sign-in'),
+                        ),
+                      ],
                       if (!firebaseReady) ...[
                         const SizedBox(height: 8),
                         Text(

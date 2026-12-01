@@ -8,6 +8,7 @@ import 'package:shopkeeper/services/firebase_service.dart';
 import 'package:shopkeeper/services/shopkeeper_accounts.dart';
 import 'package:shopkeeper/theme/app_theme.dart';
 import 'package:shopkeeper/theme/app_widgets.dart';
+import 'package:shopkeeper/widgets/account_avatar.dart';
 import 'package:shopkeeper/widgets/google_mark.dart';
 
 /// Profile-tab card: who is signed in, cloud backup state, and the account
@@ -172,16 +173,12 @@ class _AccountSyncCardState extends State<AccountSyncCard> {
         children: [
           Row(
             children: [
-              CircleAvatar(
-                radius: 20,
-                backgroundColor: p.primarySoft,
-                foregroundImage: user?.photoURL != null
-                    ? NetworkImage(user!.photoURL!)
-                    : null,
-                child: Icon(
-                  signedIn ? Icons.person_rounded : Icons.cloud_off_rounded,
-                  color: p.primary,
-                ),
+              // Falls back to initials if Google's photo can't load
+              // (e.g. HTTP 429).
+              AccountAvatar(
+                photoUrl: user?.photoURL,
+                name: user?.displayName,
+                email: user?.email,
               ),
               const SizedBox(width: 12),
               Expanded(

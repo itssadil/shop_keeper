@@ -43,7 +43,17 @@ class ShopkeeperAccount {
   bool get isRegistered => storeSetupComplete || profile.setupComplete;
 
   FirebaseUserConfig? get storeDatabaseHere =>
-      storeDatabases[ShopkeeperAccounts.platformKey];
+      storeDatabaseFor(ShopkeeperAccounts.platformKey);
+
+  /// The store database settings for [platform] ("web", "android",
+  /// "windows", …). Desktop apps use the store project's Web app, so a
+  /// desktop without its own entry uses the web one.
+  FirebaseUserConfig? storeDatabaseFor(String platform) {
+    final FirebaseUserConfig? own = storeDatabases[platform];
+    if (own != null) return own;
+    const Set<String> desktop = {'windows', 'macos', 'linux'};
+    return desktop.contains(platform) ? storeDatabases['web'] : null;
+  }
 
   factory ShopkeeperAccount.fromData(String uid, Map<String, dynamic> data) {
     final dynamic rawProfile = data['storeProfile'];

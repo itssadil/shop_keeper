@@ -142,6 +142,13 @@ class LocalStore {
 
   static const String _deviceIdKey = 'device.id';
   static const String _deviceNameKey = 'device.name';
+  static const String _cameraScannerKey = 'device.cameraScanner';
+
+  /// Whether this device uses the camera to scan barcodes (Profile).
+  /// Null until chosen: the default depends on the platform.
+  bool? get cameraScanner => _prefs?.getBool(_cameraScannerKey);
+
+  Future<void> setCameraScanner(bool on) => _p.setBool(_cameraScannerKey, on);
 
   /// A random id for this install, created on first use. Used to keep each
   /// till's cash drawer and receipt numbers apart.

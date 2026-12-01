@@ -18,7 +18,10 @@ the **Shopkeeper database**: the app's own Firebase project
 `FIREBASE_MESSAGING_SENDER_ID`, `FIREBASE_AUTH_DOMAIN`,
 `FIREBASE_STORAGE_BUCKET`, `FIREBASE_WEB_API_KEY`, `FIREBASE_WEB_APP_ID`,
 `FIREBASE_ANDROID_API_KEY`, `FIREBASE_ANDROID_APP_ID`, `GOOGLE_WEB_CLIENT_ID`
-(Authentication → Sign-in method → Google → Web SDK configuration). On
+(Authentication → Sign-in method → Google → Web SDK configuration). Windows
+/ macOS / Linux builds also need `GOOGLE_DESKTOP_CLIENT_ID` and
+`GOOGLE_DESKTOP_CLIENT_SECRET` (§4). A template without secrets is in
+`firebase_config.example.json`. On
 Android the same project also comes from `google-services.json`. Without the
 file, sign-in isn't available (the demo still works).
 
@@ -210,8 +213,49 @@ flutter build windows --release --dart-define-from-file=firebase_config.json
 ```
 
 The first build downloads the Firebase C++ SDK and SQLite, so it takes a
-while. Google Sign-In is not available on Windows, so a new store can't be
-set up there (setup ends with Google sign-in); the demo works.
+while.
+
+### Google sign-in on Windows (and macOS / Linux)
+
+`google_sign_in` has no Windows support, so desktop builds sign in through
+the browser: the app opens Google's sign-in page, Google sends the result
+back to `http://127.0.0.1:<random port>` on the same computer (loopback,
+with PKCE), and the returned Google tokens sign in to the Shopkeeper
+database and the store database, like on the other platforms. While it
+waits, the app says "Finish signing in with Google in your browser" and
+offers **Cancel sign-in**; it gives up after 5 minutes.
+
+One-time setup (Shopkeeper project, Google Cloud console):
+
+1. **APIs & Services → Credentials → Create credentials → OAuth client ID
+   → Application type: Desktop app** (name e.g. "Shopkeeper Desktop").
+   Desktop clients accept any `http://127.0.0.1:<port>` redirect, so no
+   redirect URI needs to be entered.
+2. Add its values to `firebase_config.json`:
+   `GOOGLE_DESKTOP_CLIENT_ID` and `GOOGLE_DESKTOP_CLIENT_SECRET` (Google
+   doesn't treat a desktop client's secret as confidential, but the file
+   stays git-ignored). See `firebase_config.example.json`.
+3. In each **store** project, safelist this desktop client ID too (same
+   place as the Web client ID: Authentication → Google → *Safelist client
+   IDs from external projects*), so the same sign-in opens the store
+   database.
+
+Without `GOOGLE_DESKTOP_CLIENT_ID`, "Sign in with Google" and "Set up a new
+store" are disabled on Windows with that explanation; the demo works.
+
+The store database on Windows uses the store project's **Web app**
+settings. An account that has saved web settings connects on Windows
+without asking; Windows then saves its own entry with the account.
+
+### Barcode scanners
+
+The camera scanner (`mobile_scanner`) doesn't run on Windows, so
+**Profile → Camera barcode scanner** is off and locked there and no camera
+is ever started. USB / Bluetooth POS scanners (keyboard-wedge) always work:
+on the Sell screen a scan adds the item (quantity 1), each repeat scan
+adds 1 up to the stock, and unknown, out-of-stock and stock-limit scans show
+a warning. On phones and in the browser the camera scanner is on by default
+and can be turned off per device.
 
 ---
 
