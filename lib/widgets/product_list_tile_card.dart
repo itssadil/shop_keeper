@@ -34,8 +34,8 @@ class ProductListTileCard extends StatelessWidget {
     final String barcode = target['barcode']?.toString() ?? '';
     if (barcode.isNotEmpty) {
       return Cart.cart.any(
-            (c) =>
-        c is Map &&
+        (c) =>
+            c is Map &&
             c['isSelected'] == true &&
             c['barcode']?.toString() == barcode,
       );
@@ -89,57 +89,74 @@ class ProductListTileCard extends StatelessWidget {
     final double minSpend = ProductPricingHelper.minSpendFor(item);
 
     final String discountType = item['discountType']?.toString() ?? '';
-    final double discountVal = Membership.discountUnlocked(item)
-        ? ProductPricingHelper.toDouble(
-            item['discountValue'] ?? item['discount'],
-            0.0,
-          )
-        : 0.0;
+    // Members-only discounts show in the catalogue like any discount (as a
+    // member price); in the cart they count only once a member is verified.
+    final bool membersOnly = !isDiscount && item['membersOnly'] == true;
+    final bool unlocked = Membership.discountUnlocked(item);
+    final double offeredVal = ProductPricingHelper.toDouble(
+      item['discountValue'] ?? item['discount'],
+      0.0,
+    );
+    final double discountVal = isForCart && !unlocked ? 0.0 : offeredVal;
+    final bool lockedMemberOffer =
+        isForCart && membersOnly && !unlocked && offeredVal > 0;
     final bool isPercent = ProductPricingHelper.isPercentageType(discountType);
     final bool isFree = _isFreeItemType(discountType);
 
     final double unitDiscountAmt = !isDiscount && !isFree && discountVal > 0
         ? (isPercent
-        ? ProductPricingHelper.percentageToAmount(sellPrice, discountVal)
-        : discountVal.clamp(0.0, sellPrice))
+              ? ProductPricingHelper.percentageToAmount(sellPrice, discountVal)
+              : discountVal.clamp(0.0, sellPrice))
         : 0.0;
-    final double discountedSellPrice =
-    (sellPrice - unitDiscountAmt).clamp(0.0, sellPrice);
+    final double discountedSellPrice = (sellPrice - unitDiscountAmt).clamp(
+      0.0,
+      sellPrice,
+    );
     final bool hasPriceDiscount = !isDiscount && !isFree && unitDiscountAmt > 0;
 
     final int freeCount = ProductPricingHelper.toInt(item['freeCount'], 0);
-    final int freeProductQty =
-    ProductPricingHelper.toInt(item['freeProductQty'], 1);
+    final int freeProductQty = ProductPricingHelper.toInt(
+      item['freeProductQty'],
+      1,
+    );
     final String freeProductName = item['freeProductName']?.toString() ?? '';
     final int freeSets = freeCount > 0 ? (qty ~/ freeCount) : 0;
     final int totalFreeQty = freeSets * freeProductQty;
     final double resolvedFreePrice =
-    ProductPricingHelper.toDouble(item['freeProductPrice'], 0.0) > 0
+        ProductPricingHelper.toDouble(item['freeProductPrice'], 0.0) > 0
         ? ProductPricingHelper.toDouble(item['freeProductPrice'], 0.0) *
-        (isForCart ? totalFreeQty : freeProductQty)
+              (isForCart ? totalFreeQty : freeProductQty)
         : ProductPromoHelper.resolveFreeProductPrice(
-      freeProductName,
-      isForCart ? totalFreeQty : freeProductQty,
-    );
+            freeProductName,
+            isForCart ? totalFreeQty : freeProductQty,
+          );
 
     final String valText = isPercent
-        ? '${discountVal.toStringAsFixed(discountVal % 1 == 0 ? 0 : 1)}% OFF'
-        : '$currency${discountVal.toStringAsFixed(2)} OFF';
+        ? '${offeredVal.toStringAsFixed(offeredVal % 1 == 0 ? 0 : 1)}% OFF'
+        : '$currency${offeredVal.toStringAsFixed(2)} OFF';
 
     final String discountSummaryText = isFree
         ? (freeProductName.isNotEmpty
-        ? 'Free: ${isForCart ? totalFreeQty : freeProductQty}x $freeProductName (buy ${freeCount > 0 ? freeCount : 1})'
-        : 'Free Item Promo')
+              ? 'Free: ${isForCart ? totalFreeQty : freeProductQty}x $freeProductName (buy ${freeCount > 0 ? freeCount : 1})'
+              : 'Free Item Promo')
         : isDiscount
         ? 'Discount: $valText minimum: $currency${minSpend.toStringAsFixed(2)}'
+        : membersOnly
+        ? (lockedMemberOffer
+              ? 'Membership Discount: $valText with a member card'
+              : 'Membership Discount: $valText')
         : 'Discount: $valText';
 
+    // The cart line before and after its own discount.
+    final double cartGross = sellPrice * qty;
+    final double cartNet = ProductPricingHelper.unitFinalPrice(item) * qty;
+    final bool cartDiscounted = cartNet < cartGross - 0.0001;
     final String trailingMainText = isDiscount
         ? (isPercent
-        ? '-%${discountVal.toStringAsFixed(discountVal % 1 == 0 ? 0 : 1)}'
-        : '-$currency${discountVal.toStringAsFixed(discountVal % 1 == 0 ? 0 : 2)}')
+              ? '-%${discountVal.toStringAsFixed(discountVal % 1 == 0 ? 0 : 1)}'
+              : '-$currency${discountVal.toStringAsFixed(discountVal % 1 == 0 ? 0 : 2)}')
         : isForCart
-        ? '$currency${(ProductPricingHelper.unitFinalPrice(item) * qty).toStringAsFixed(2)}'
+        ? '$currency${cartNet.toStringAsFixed(2)}'
         : hasPriceDiscount
         ? '$currency${discountedSellPrice.toStringAsFixed(2)}'
         : '$currency${sellPrice.toStringAsFixed(2)}';
@@ -147,12 +164,12 @@ class ProductListTileCard extends StatelessWidget {
     final String? trailingSubText = isDiscount
         ? '$currency${minSpend.toStringAsFixed(2)}'
         : isForCart
-        ? '$currency${(sellPrice * qty).toStringAsFixed(2)}'
+        ? (cartDiscounted ? '$currency${cartGross.toStringAsFixed(2)}' : null)
         : hasPriceDiscount
         ? '$currency${sellPrice.toStringAsFixed(2)}'
         : (ogPrice > sellPrice
-        ? '$currency${ogPrice.toStringAsFixed(2)}'
-        : null);
+              ? '$currency${ogPrice.toStringAsFixed(2)}'
+              : null);
 
     final bool inCart = _isItemInCart(item);
     final bool canPressCart = inCart || !isOutOfStock;
@@ -166,114 +183,107 @@ class ProductListTileCard extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
         onTap: onTap,
         child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      CustomTexts.titleText(
-                        title: isForCart && !isDiscount ? '$name (x$qty)' : name,
-                        fontSize: 15,
-                        isLightColor: false,
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  CustomTexts.titleText(
+                    title: isForCart && !isDiscount ? '$name (x$qty)' : name,
+                    fontSize: 15,
+                    isLightColor: false,
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    isDiscount
+                        ? 'code: $barcode'
+                        : isForCart
+                        ? 'barcode: $barcode  •  qty: $qty'
+                        : 'barcode: $barcode  •  stock: $stock',
+                    style: TextStyle(fontSize: 12, color: p.textMuted),
+                  ),
+                  if (isDiscount ||
+                      discountVal > 0 ||
+                      isFree ||
+                      lockedMemberOffer) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      discountSummaryText,
+                      key: membersOnly
+                          ? const ValueKey('membership-discount')
+                          : null,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w500,
+                        color: isInactiveDiscount || lockedMemberOffer
+                            ? p.textMuted
+                            : p.success,
                       ),
+                    ),
+                    if (isDiscount) ...[
                       const SizedBox(height: 2),
                       Text(
-                        isDiscount
-                            ? 'code: $barcode'
-                            : isForCart
-                            ? 'barcode: $barcode  •  qty: $qty'
-                            : 'barcode: $barcode  •  stock: $stock',
+                        _expiryLabel(item),
                         style: TextStyle(
-                          fontSize: 12,
-                          color: p.textMuted,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w500,
+                          color: isInactiveDiscount ? p.danger : p.textMuted,
                         ),
                       ),
-                      if (isDiscount || discountVal > 0 || isFree) ...[
-                        const SizedBox(height: 2),
-                        Text(
-                          discountSummaryText,
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w500,
-                            color: isInactiveDiscount
-                                ? p.textMuted
-                                : p.success,
-                          ),
-                        ),
-                        if (isDiscount) ...[
-                          const SizedBox(height: 2),
-                          Text(
-                            _expiryLabel(item),
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w500,
-                              color: isInactiveDiscount
-                                  ? p.danger
-                                  : p.textMuted,
-                            ),
-                          ),
-                        ],
-                        if (isForCart && isFree && totalFreeQty > 0)
-                          Text(
-                            'Bonus: +$totalFreeQty $freeProductName${resolvedFreePrice > 0 ? ' (val $currency${resolvedFreePrice.toStringAsFixed(2)})' : ''}',
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: p.success,
-                            ),
-                          ),
-                      ],
                     ],
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Text(
-                      trailingMainText,
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.bold,
-                        color: isInactiveDiscount
-                            ? p.textMuted
-                            : (isDiscount
-                            ? p.success
-                            : p.primary),
-                      ),
-                    ),
-                    if (trailingSubText != null)
+                    if (isForCart && isFree && totalFreeQty > 0)
                       Text(
-                        trailingSubText,
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: p.textMuted,
-                          decoration: isDiscount
-                              ? TextDecoration.none
-                              : TextDecoration.lineThrough,
-                        ),
+                        'Bonus: +$totalFreeQty $freeProductName${resolvedFreePrice > 0 ? ' (val $currency${resolvedFreePrice.toStringAsFixed(2)})' : ''}',
+                        style: TextStyle(fontSize: 11, color: p.success),
                       ),
                   ],
+                ],
+              ),
+            ),
+            const SizedBox(width: 10),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Text(
+                  trailingMainText,
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.bold,
+                    color: isInactiveDiscount
+                        ? p.textMuted
+                        : (isDiscount ? p.success : p.primary),
+                  ),
                 ),
-                if (!isDiscount) ...[
-                  const SizedBox(width: 8),
-                  IconButton(
-                    tooltip: inCart
-                        ? 'Remove from cart'
-                        : (isOutOfStock ? 'Out of stock' : 'Add to cart'),
-                    onPressed: canPressCart ? onCartAction : null,
-                    icon: Icon(
-                      inCart
-                          ? Icons.remove_shopping_cart
-                          : Icons.add_shopping_cart,
-                      color: inCart
-                          ? p.danger
-                          : (isOutOfStock
-                          ? p.textMuted
-                          : p.primary),
+                if (trailingSubText != null)
+                  Text(
+                    trailingSubText,
+                    key: isDiscount ? null : const ValueKey('struck-price'),
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: p.textMuted,
+                      decoration: isDiscount
+                          ? TextDecoration.none
+                          : TextDecoration.lineThrough,
                     ),
                   ),
-                ],
               ],
+            ),
+            if (!isDiscount) ...[
+              const SizedBox(width: 8),
+              IconButton(
+                tooltip: inCart
+                    ? 'Remove from cart'
+                    : (isOutOfStock ? 'Out of stock' : 'Add to cart'),
+                onPressed: canPressCart ? onCartAction : null,
+                icon: Icon(
+                  inCart ? Icons.remove_shopping_cart : Icons.add_shopping_cart,
+                  color: inCart
+                      ? p.danger
+                      : (isOutOfStock ? p.textMuted : p.primary),
+                ),
+              ),
+            ],
+          ],
         ),
       ),
     );

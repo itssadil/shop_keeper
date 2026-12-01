@@ -38,13 +38,17 @@ class ReceiptView extends StatelessWidget {
           ),
           if (r.value.isNotEmpty) ...[
             const SizedBox(width: 8),
-            Text(
-              r.value,
-              style: TextStyle(
-                fontSize: size,
-                color: color,
-                fontWeight: r.bold ? FontWeight.w900 : FontWeight.w700,
-                fontFeatures: _digits,
+            // Long values (e.g. the member line) wrap instead of overflowing.
+            Flexible(
+              child: Text(
+                r.value,
+                textAlign: TextAlign.right,
+                style: TextStyle(
+                  fontSize: size,
+                  color: color,
+                  fontWeight: r.bold ? FontWeight.w900 : FontWeight.w700,
+                  fontFeatures: _digits,
+                ),
               ),
             ),
           ],

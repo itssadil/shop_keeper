@@ -286,7 +286,13 @@ class ReceiptData {
         );
         notes.add(
           ReceiptRow(
-            percent ? '  Disc (-${_number(discountValue)}%)' : '  Item disc',
+            raw['membersOnly'] == true
+                ? (percent
+                      ? '  Membership Discount (-${_number(discountValue)}%)'
+                      : '  Membership Discount')
+                : (percent
+                      ? '  Disc (-${_number(discountValue)}%)'
+                      : '  Item disc'),
             '-${itemDiscount.toStringAsFixed(2)}',
             tone: ReceiptTone.discount,
           ),
@@ -376,7 +382,7 @@ class ReceiptData {
               if (it is Map)
                 ReceiptRow(
                   '${it['name'] ?? 'Item'} '
-                      '(x${ProductPricingHelper.safeQuantity(it)})',
+                  '(x${ProductPricingHelper.safeQuantity(it)})',
                   money(lineValue(it)),
                 ),
             ReceiptRow(
@@ -430,14 +436,14 @@ class ReceiptData {
               if (it is Map)
                 ReceiptRow(
                   'Returned: ${it['name'] ?? 'Item'} '
-                      '(x${ProductPricingHelper.safeQuantity(it)})',
+                  '(x${ProductPricingHelper.safeQuantity(it)})',
                   money(lineValue(it)),
                 ),
             for (final it in newItems)
               if (it is Map)
                 ReceiptRow(
                   'New: ${it['name'] ?? 'Item'} '
-                      '(x${ProductPricingHelper.safeQuantity(it)})',
+                  '(x${ProductPricingHelper.safeQuantity(it)})',
                   money(lineValue(it)),
                 ),
             ReceiptRow('Returned value', money(oldAmount)),
@@ -473,6 +479,11 @@ class ReceiptData {
         ReceiptRow('Receipt', receiptNumber.isEmpty ? 'N/A' : receiptNumber),
         ReceiptRow('Date', formatDate(completedAt)),
         if (till.isNotEmpty) ReceiptRow('Till', till),
+        if ((sale['memberName']?.toString() ?? '').isNotEmpty)
+          ReceiptRow(
+            'Member',
+            '${sale['memberName']} (${sale['memberCard'] ?? ''})',
+          ),
       ],
       items: items,
       appliedDiscounts: appliedDiscounts,
