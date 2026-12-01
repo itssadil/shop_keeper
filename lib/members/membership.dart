@@ -6,6 +6,9 @@ import 'package:shopkeeper/sync/sync_logic.dart';
 import 'package:shopkeeper/utils/lists.dart';
 import 'package:shopkeeper/utils/product_pricing_helper.dart';
 
+/// How a confirmation code reaches a member.
+enum MemberChannel { phone, email }
+
 /// Membership card tiers. Blue is free (every new member); Bronze and Gold
 /// are bought at the till and add extra discount on top of the tier below.
 enum MemberTier {
@@ -227,11 +230,11 @@ enum MemberStatus {
 /// A member is a map in [Members.members] (synced to the store database's
 /// `members` collection):
 ///
-///     memberId, barcode (m-…), name, phone, tier, frozen,
-///     joinedAt, unfrozenAt, verifiedVia ('phone')
+///     memberId, barcode (m-…), name, phone, email, tier, frozen,
+///     joinedAt, unfrozenAt, verifiedVia ('phone' | 'email')
 ///
-/// Membership is phone-only: the phone number identifies the member and
-/// receives every confirmation code.
+/// A member has a phone number, an email address or both (each unique);
+/// confirmation codes go to either.
 ///
 /// Spend is never stored on the member: it is summed from the sales that
 /// carry the member's id, so sales on several tills always add up.
@@ -292,40 +295,60 @@ class Membership {
   static bool looksLikePhone(String phone) =>
       RegExp(r'^\+?[0-9]{6,15}$').hasMatch(normalisePhone(phone));
 
-  /// A full international (E.164) number, the only form SMS can be sent
-  /// to: "+", the country code and the number, 8 to 15 digits.
-  static bool isTextablePhone(String phone) =>
-      RegExp(r'^\+[1-9][0-9]{7,14}$').hasMatch(normalisePhone(phone));
+  static bool looksLikeEmail(String email) =>
+      RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(email.trim());
 
   /// Problems with a new member's details, or empty when they can be saved.
-  /// The phone number is required: it is how the member is identified and
-  /// where confirmation codes go (by text, so with its country code).
-  static List<String> validate({required String name, required String phone}) {
+  /// A phone number, an email address or both; each belongs to one member
+  /// only.
+  static List<String> validate({
+    required String name,
+    required String phone,
+    String email = '',
+  }) {
     final List<String> problems = [];
     if (name.trim().isEmpty) problems.add('Enter the member\'s name.');
-    if (phone.trim().isEmpty) {
-      problems.add('Enter the member\'s phone number.');
-    } else if (!looksLikePhone(phone)) {
+    if (phone.trim().isEmpty && email.trim().isEmpty) {
+      problems.add('Enter a phone number, an email address, or both.');
+    }
+    if (phone.trim().isNotEmpty && !looksLikePhone(phone)) {
       problems.add('The phone number doesn\'t look right.');
-    } else if (!isTextablePhone(phone)) {
-      problems.add(
-        'Enter the number with its country code, e.g. +8801712345667 '
-        '(codes are sent by text).',
-      );
-    } else {
-      final String p = normalisePhone(phone);
-      final bool taken = Members.members.any(
-        (m) => m is Map && normalisePhone(m['phone']?.toString() ?? '') == p,
-      );
-      if (taken) {
-        problems.add('A member with this phone number already exists.');
-      }
+    }
+    if (email.trim().isNotEmpty && !looksLikeEmail(email)) {
+      problems.add('The email address doesn\'t look right.');
+    }
+    final String p = normalisePhone(phone);
+    final String e = email.trim().toLowerCase();
+    if (p.isNotEmpty &&
+        Members.members.any(
+          (m) => m is Map && normalisePhone(m['phone']?.toString() ?? '') == p,
+        )) {
+      problems.add('A member with this phone number already exists.');
+    }
+    if (e.isNotEmpty &&
+        Members.members.any(
+          (m) => m is Map && _clean(m['email']?.toString()).toLowerCase() == e,
+        )) {
+      problems.add('A member with this email address already exists.');
     }
     return problems;
   }
 
-  /// The member's phone number (where codes go), or ''.
+  /// The member's phone number, or ''.
   static String phoneOf(Map member) => _clean(member['phone']?.toString());
+
+  /// The member's email address, or ''.
+  static String emailOf(Map member) => _clean(member['email']?.toString());
+
+  /// The ways [member] can get a confirmation code (phone first).
+  static List<MemberChannel> channelsOf(Map member) => [
+    if (phoneOf(member).isNotEmpty) MemberChannel.phone,
+    if (emailOf(member).isNotEmpty) MemberChannel.email,
+  ];
+
+  /// Where a code goes on [channel].
+  static String addressOf(Map member, MemberChannel channel) =>
+      channel == MemberChannel.phone ? phoneOf(member) : emailOf(member);
 
   /// A short hint of a phone number for staff ("•••• 4567").
   static String maskPhone(String phone) {
@@ -335,11 +358,24 @@ class Membership {
         : '•••• ${digits.substring(digits.length - 4)}';
   }
 
+  /// A short hint of an email address ("j•••@mail.com").
+  static String maskEmail(String email) {
+    final String a = email.trim();
+    final int at = a.indexOf('@');
+    if (at <= 1) return a;
+    return '${a[0]}•••${a.substring(at)}';
+  }
+
+  /// A short hint of [address] on [channel].
+  static String mask(String address, MemberChannel channel) =>
+      channel == MemberChannel.phone ? maskPhone(address) : maskEmail(address);
+
   /// A new member (not yet added to [Members.members]), with a unique
   /// `m-…` card barcode.
   static Map<String, dynamic> newMember({
     required String name,
     String phone = '',
+    String email = '',
     String? barcode,
     DateTime? now,
   }) => {
@@ -348,15 +384,15 @@ class Membership {
     'barcode': barcode ?? BarcodeNumbers.newMemberCode(),
     'name': name.trim(),
     'phone': phone.trim(),
+    'email': email.trim(),
     'tier': MemberTier.blue.name,
     'frozen': false,
     'joinedAt': (now ?? DateTime.now()).toIso8601String(),
   };
 
-  /// Adds a member whose phone was verified with a code.
-  static void add(Map<String, dynamic> member) {
-    member.remove('email'); // membership is phone-only
-    member['verifiedVia'] = 'phone';
+  /// Adds a member whose phone or email was confirmed with a code.
+  static void add(Map<String, dynamic> member, MemberChannel verifiedVia) {
+    member['verifiedVia'] = verifiedVia.name;
     Members.members.add(member);
   }
 
@@ -468,7 +504,7 @@ class Membership {
     return Members.members.length != before;
   }
 
-  /// Members whose name, `m-` card number or phone number contains [query].
+  /// Members whose name, `m-` card number, phone or email contains [query].
   static List<Map<String, dynamic>> search(String query) {
     final String q = query.trim().toLowerCase();
     final List<Map<String, dynamic>> all = [
@@ -481,6 +517,7 @@ class Membership {
       for (final Map<String, dynamic> m in all)
         if ((m['name']?.toString() ?? '').toLowerCase().contains(q) ||
             (m['barcode']?.toString() ?? '').toLowerCase().contains(q) ||
+            emailOf(m).toLowerCase().contains(q) ||
             (qPhone.length >= 3 &&
                 normalisePhone(m['phone']?.toString() ?? '').contains(qPhone)))
           m,

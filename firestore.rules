@@ -47,33 +47,6 @@ service cloud.firestore {
       }
     }
 
-    // Membership confirmation codes (membership is phone-only): texts
-    // queued in sms_messages/ for the "Send Messages with Twilio" extension
-    // (twilio/send-message, message collection sms_messages). A signed-in
-    // store user may only create its own membership-code texts, with
-    // exactly the fields the app writes: an E.164 `to` and a short `body`.
-    // `from` and `delivery` can't be set by clients (the extension writes
-    // `delivery` with admin access). The user can read its own texts back
-    // for the delivery status; nobody can change or delete them.
-    function isCodeText() {
-      let d = request.resource.data;
-      return request.auth != null
-        && d.keys().hasOnly(['to', 'body', 'type', 'uid', 'createdAt'])
-        && d.uid == request.auth.uid
-        && d.type == 'membership_code'
-        && d.to is string
-        && d.to.matches('^[+][1-9][0-9]{7,14}$')
-        && d.body is string
-        && d.body.size() > 0
-        && d.body.size() <= 320
-        && d.createdAt == request.time;
-    }
-    match /sms_messages/{messageId} {
-      allow create: if isCodeText();
-      allow read: if request.auth != null && resource.data.uid == request.auth.uid;
-      allow update, delete: if false;
-    }
-
     // Deny everything else.
     match /{document=**} {
       allow read, write: if false;

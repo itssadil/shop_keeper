@@ -12,8 +12,10 @@ MemberCardInfo memberCardInfo(Map member, {String? storeName}) {
     storeName: store.isEmpty ? 'Shopkeeper' : store,
     memberName: member['name']?.toString() ?? '',
     cardNumber: member['barcode']?.toString() ?? '',
-    // Phone only: an older member's email is never shown on the card.
-    contact: MemberCardInfo.maskPhone(Membership.phoneOf(member)),
+    // The masked phone; a member with only an email shows it masked.
+    contact: Membership.phoneOf(member).isNotEmpty
+        ? MemberCardInfo.maskPhone(Membership.phoneOf(member))
+        : MemberCardInfo.maskEmail(Membership.emailOf(member)),
     tier: Membership.tierOf(member),
   );
 }

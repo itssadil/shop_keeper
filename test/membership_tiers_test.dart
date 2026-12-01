@@ -16,9 +16,9 @@ class _FakeSender implements MemberCodeSender {
   final List<String> codes = [];
 
   @override
-  Future<CodeDelivery> send(String phone, String code) async {
+  Future<String?> send(MemberChannel c, String a, String code) async {
     codes.add(code);
-    return const CodeDelivery.queued();
+    return null;
   }
 }
 
@@ -292,7 +292,7 @@ void main() {
     ) async {
       final _FakeSender sender = _FakeSender();
       MemberCodes.sender = sender;
-      addTearDown(() => MemberCodes.sender = FirestoreCodeSender());
+      addTearDown(() => MemberCodes.sender = const DeviceAppCodeSender());
       Members.members.add(member(MemberTier.blue));
       bool? linked;
       await tester.pumpWidget(

@@ -9,8 +9,8 @@ import 'package:shopkeeper/utils/currencies.dart';
 import 'package:shopkeeper/utils/lists.dart';
 import 'package:shopkeeper/members/member_card_view.dart';
 
-/// "See members": search by name, m- card number or phone; freeze/unfreeze,
-/// delete.
+/// "See members": search by name, m- card number, phone or email;
+/// freeze/unfreeze, delete.
 class MembersScreen extends StatefulWidget {
   const MembersScreen({super.key});
 
@@ -91,7 +91,7 @@ class _MembersScreenState extends State<MembersScreen> {
                 onChanged: (_) => setState(() {}),
                 decoration: const InputDecoration(
                   prefixIcon: Icon(Icons.search_rounded),
-                  hintText: 'Search by name, m- card number or phone',
+                  hintText: 'Search by name, card number, phone or email',
                 ),
               ),
             ),
@@ -131,7 +131,10 @@ class _MembersScreenState extends State<MembersScreen> {
     final p = context.pal;
     final MemberStatus status = Membership.statusOf(m);
     final double spend = Membership.recentSpend(m);
-    final String contact = Membership.phoneOf(m);
+    final String contact = [
+      Membership.phoneOf(m),
+      Membership.emailOf(m),
+    ].where((s) => s.isNotEmpty).join(' · ');
     return Material(
       key: Key('member-${m['barcode']}'),
       color: p.surface,
@@ -428,18 +431,25 @@ class _PolicyDialogState extends State<_PolicyDialog> {
   }
 }
 
-/// "Add membership user": name and phone number, then a confirmation code
-/// texted to that phone.
-/// Returns the new member, or null when cancelled.
+/// "Add membership user": name with a phone number, an email address or
+/// both, then a confirmation code (by text or email; the member chooses
+/// when both are given). Returns the new member, or null when cancelled.
 Future<Map<String, dynamic>?> registerMember(BuildContext context) async {
   final Map<String, dynamic>? draft = await showDialog<Map<String, dynamic>>(
     context: context,
     builder: (_) => const _AddMemberDialog(),
   );
   if (draft == null || !context.mounted) return null;
+  final MemberChannel? channel = await chooseMemberChannel(
+    context,
+    draft,
+    title: 'Where should the code go?',
+  );
+  if (channel == null || !context.mounted) return null;
   final bool ok = await verifyMemberCode(
     context,
     draft,
+    channel,
     title: 'Confirm the new member',
   );
   if (!ok || !context.mounted) return null;
@@ -447,7 +457,7 @@ Future<Map<String, dynamic>?> registerMember(BuildContext context) async {
   if (Membership.find(draft['barcode'].toString()) != null) {
     draft['barcode'] = BarcodeNumbers.newMemberCode();
   }
-  Membership.add(draft);
+  Membership.add(draft, channel);
   AppData.instance.saveSoon();
   ScaffoldMessenger.maybeOf(context)?.showSnackBar(
     SnackBar(
@@ -467,6 +477,7 @@ class _AddMemberDialog extends StatefulWidget {
 class _AddMemberDialogState extends State<_AddMemberDialog> {
   final TextEditingController _name = TextEditingController();
   final TextEditingController _phone = TextEditingController();
+  final TextEditingController _email = TextEditingController();
   late final Map<String, dynamic> _draft = Membership.newMember(name: '');
   List<String> _problems = const [];
 
@@ -474,6 +485,7 @@ class _AddMemberDialogState extends State<_AddMemberDialog> {
   void dispose() {
     _name.dispose();
     _phone.dispose();
+    _email.dispose();
     super.dispose();
   }
 
@@ -481,14 +493,18 @@ class _AddMemberDialogState extends State<_AddMemberDialog> {
     final List<String> problems = Membership.validate(
       name: _name.text,
       phone: _phone.text,
+      email: _email.text,
     );
     if (problems.isNotEmpty) {
       setState(() => _problems = problems);
       return;
     }
-    Navigator.of(
-      context,
-    ).pop({..._draft, 'name': _name.text.trim(), 'phone': _phone.text.trim()});
+    Navigator.of(context).pop({
+      ..._draft,
+      'name': _name.text.trim(),
+      'phone': _phone.text.trim(),
+      'email': _email.text.trim(),
+    });
   }
 
   @override
@@ -519,16 +535,19 @@ class _AddMemberDialogState extends State<_AddMemberDialog> {
               key: const Key('member-phone'),
               controller: _phone,
               keyboardType: TextInputType.phone,
-              decoration: const InputDecoration(
-                labelText: 'Phone number *',
-                hintText: '+8801712345667',
-                helperText: 'With country code',
-              ),
+              decoration: const InputDecoration(labelText: 'Phone number'),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              key: const Key('member-email'),
+              controller: _email,
+              keyboardType: TextInputType.emailAddress,
+              decoration: const InputDecoration(labelText: 'Email'),
             ),
             const SizedBox(height: 6),
             Text(
-              'A confirmation code is texted to this phone before the card '
-              'is created.',
+              'Phone, email or both. A confirmation code is sent before the '
+              'card is created.',
               style: TextStyle(color: p.textMuted, fontSize: 12),
             ),
             for (final String problem in _problems)
@@ -557,9 +576,10 @@ class _AddMemberDialogState extends State<_AddMemberDialog> {
   }
 }
 
-/// At the till: a scanned or typed `m-…` card. Checks the card, texts a
-/// code to the member's phone, and attaches the member to the sale once the
-/// code is confirmed. Returns true when the member was attached.
+/// At the till: a scanned or typed `m-…` card. Checks the card, sends a
+/// code to the member's phone or email (the customer chooses when both are
+/// on the card), and attaches the member to the sale once the code is
+/// confirmed. Returns true when the member was attached.
 Future<bool> applyMemberCard(BuildContext context, String code) async {
   void say(String text, {bool warning = true}) {
     final ScaffoldMessengerState? m = ScaffoldMessenger.maybeOf(context);
@@ -592,14 +612,20 @@ Future<bool> applyMemberCard(BuildContext context, String code) async {
     );
     return false;
   }
-  if (Membership.phoneOf(member).isEmpty) {
-    say('${member['name']}\'s card has no phone number to confirm it.');
+  if (Membership.channelsOf(member).isEmpty) {
+    say('${member['name']}\'s card has no phone or email to confirm it.');
     return false;
   }
-  // The code always goes to the member's phone: no channel choice.
+  final MemberChannel? channel = await chooseMemberChannel(
+    context,
+    member,
+    title: 'Confirm ${member['name']}\'s card',
+  );
+  if (channel == null || !context.mounted) return false;
   final bool ok = await verifyMemberCode(
     context,
     member,
+    channel,
     title: 'Confirm ${member['name']}\'s card',
   );
   if (!ok || !context.mounted) return false;

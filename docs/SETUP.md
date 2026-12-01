@@ -102,6 +102,13 @@ protected by the Firestore rules (and App Check once enforced).
   doubles as a store database, so it keeps `firestore.rules` (which also
   allows the account document).
 
+Deploy the store rules from the repo folder, signed in to the Firebase CLI
+as the store project's owner (the repo's `firebase.json` points at
+`firestore.rules`):
+`firebase deploy --only firestore:rules --project <store-project-id>`
+(e.g. `myshop-fc424`), or paste `firestore.rules` in Firebase console →
+Firestore → Rules → Publish.
+
 ### Data layout (store database)
 
 ```
@@ -406,84 +413,35 @@ extra percent it was sold with.
 
 **Profile → Membership:**
 
-- **See members**: search by name, `m-` card number or phone number;
+- **See members**: search by name, `m-` card number, phone or email;
   freeze/unfreeze, delete, open the member's card.
 - **Membership policy**: minimum spend (default 0 = off) over 3 or 6
   months. A card spending less over that period is shown as
   *Auto-frozen*. New and just-unfrozen cards get a full period first. Spend
   is summed from the sales carrying the member (voids/refunds excluded).
-- **Add membership user**: name and **phone number with country code**
-  (required, e.g. `+8801712345667`; one member per phone) and a new `m-…` card number. A confirmation code is texted to
-  that phone; the card is created once the code is typed in.
+- **Add membership user**: name plus a phone number, an email address or
+  both (each can belong to one member only), and a new `m-…` card number.
+  A confirmation code goes to the phone or email (the member chooses when
+  both are given); the card is created once the code is typed in.
 
-Membership is **phone-only**: members have no email address, codes only go
-by text, and the card shows the masked phone (`+880********67`).
+The card shows the masked phone (`+880********67`), or the masked email for
+a member without a phone.
 
 **At the till:** scan an `m-…` card or type it in the Sell search bar and
-press Enter. A frozen or unknown card is refused with a warning. Otherwise a
-code is texted to the member's phone straight away (no channel choice), the
-code is confirmed, and a green banner shows the member; members-only
-discounts are unlocked for that sale.
+press Enter. A frozen or unknown card is refused with a warning. Otherwise
+the customer chooses phone or email (when the card has both), the code is
+confirmed, and a green banner shows the member; members-only discounts are
+unlocked for that sale.
 
-**How codes are sent (Firebase + Twilio SMS):** nothing opens on the
-device. The app queues a text in the **store's own Firebase project**; the
-**Send Messages with Twilio** extension (`twilio/send-message`) sends it.
-Codes are 6 digits, valid 10 minutes, 5 tries.
-
-`sms_messages/{id}`, written by the app (the rules allow exactly these
-fields):
-
-| Field | Value |
-|---|---|
-| `to` | the member's number in **E.164** (`+8801712345667`); Twilio can't text a number without its country code |
-| `body` | `<Store> membership code: 123456. Tell this code at the till…` |
-| `type` | `membership_code` |
-| `uid` | the signed-in store user (only they can read it back) |
-| `createdAt` | server time |
-
-Written back by the extension, shown live in the code dialog:
-`delivery.state` PENDING → PROCESSING → **SUCCESS** ("Sent": Twilio
-accepted it) or **ERROR** (`delivery.errorMessage`); later Twilio's status
-callback sets `delivery.info.status` (`delivered` → "Delivered";
-`undelivered` / `failed` → failed).
-
-**Setup, signed in as the store project's owner** (for Sonia Store:
-`myshop-fc424`). The project must be on the **Blaze** plan (Cloud
-Functions and Secret Manager); Twilio charges per text, and a Twilio trial
-account can only text numbers verified in Twilio.
-
-1. Twilio console: note the **Account SID** (`AC…`) and **Auth Token**, and
-   buy or pick an SMS-capable **phone number** (or create a Messaging
-   Service, `MG…`).
-2. Rules: from the repo folder,
-   `firebase deploy --only firestore:rules --project myshop-fc424`
-   (or Firebase console → Firestore → Rules → paste `firestore.rules` →
-   Publish).
-3. Extension, either way:
-   - **CLI:** copy `extensions/send-message.env.example` to
-     `extensions/send-message.env` (git-ignored), fill in `LOCATION`,
-     `TWILIO_ACCOUNT_SID` and `TWILIO_PHONE_NUMBER` (or
-     `TWILIO_MESSAGING_SERVICE_SID`), keep `MESSAGE_COLLECTION=sms_messages`,
-     then `firebase deploy --only extensions --project myshop-fc424`. The
-     CLI asks for the Auth Token and stores it in Secret Manager.
-   - **Console:** Extensions → Explore → **Send Messages with Twilio** →
-     Install. Cloud Functions location: near your Firestore; Account Sid;
-     Auth Token; Twilio phone number (E.164) and/or Messaging Service Sid;
-     **Message documents collection: `sms_messages`**.
-4. Optional (delivery reports): in Twilio, set the number's / Messaging
-   Service's **status callback URL** to the extension's `statusCallback`
-   function URL (Firebase console → Functions). Without it the dialog stops
-   at "Sent".
-
-Members must be registered with the country code (the form asks for it).
-Older members saved without one can't be texted: their code dialog says so
-and offers **Show code on this screen**.
-
-The verification dialog shows the status live. Without a connection the
-text is kept on the device and sent once it is back online. If it can't be
-queued, fails, or no service reports back within 20 seconds (e.g. the
-extension isn't installed yet), staff can tap **Show code on this screen**
-and pass the code on themselves.
+**How codes are sent:** with this device's own apps, through
+`url_launcher`. A text (`sms:`) or an email (`mailto:`) opens with the
+6-digit code filled in, and staff tap Send. No SMS or email service, Firebase
+extension or extra security rule is needed. Codes are valid 10 minutes, 5
+tries. In a browser the link opens in the same tab (no empty tab is left
+behind). A device without a messaging or email app (e.g. a Windows till
+without a mail app) reports that clearly. **Show code on this screen** is
+always offered in the code dialog, so staff can read the code to the
+customer instead.
 
 ## 8. Where data is stored on the device
 

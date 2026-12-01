@@ -68,7 +68,3 @@ android/build/
 # Built-in Firebase config passed with --dart-define-from-file (see docs/SETUP.md)
 firebase_config.json
 
-# Twilio extension settings for a store project (see extensions/*.example)
-extensions/*.env
-extensions/*.secret.local
-.firebaserc

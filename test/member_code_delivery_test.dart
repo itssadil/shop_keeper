@@ -1,252 +1,255 @@
-import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shopkeeper/members/member_codes.dart';
+import 'package:shopkeeper/members/membership.dart';
 import 'package:shopkeeper/services/store_profile.dart';
 import 'package:shopkeeper/theme/app_theme.dart';
 
-class _FailingSender implements MemberCodeSender {
+/// Records the links url_launcher would open.
+class _Launcher {
+  _Launcher({this.opens = true});
+  final bool opens;
+  final List<Uri> opened = [];
+
+  Future<bool> call(Uri uri) async {
+    opened.add(uri);
+    return opens;
+  }
+}
+
+/// A sender that remembers the code it was asked to send.
+class _RecordingSender implements MemberCodeSender {
+  _RecordingSender(this.inner);
+  final MemberCodeSender inner;
   String? code;
 
   @override
-  Future<CodeDelivery> send(String phone, String code) async {
+  Future<String?> send(MemberChannel c, String address, String code) {
     this.code = code;
-    return const CodeDelivery.failed('No connection to the store database.');
+    return inner.send(c, address, code);
   }
 }
 
 void main() {
-  late FakeFirebaseFirestore db;
-  late FirestoreCodeSender sender;
-
   setUp(() {
     StoreProfileState.notifier.value = const StoreProfile(name: 'Sonia Store');
-    db = FakeFirebaseFirestore();
-    sender = FirestoreCodeSender(firestore: () => db, uid: () => 'store-uid');
   });
 
-  test('codes are texted: sms_messages/ as {to, body}', () async {
-    final CodeDelivery d = await sender.send('+880 1712-345667', '654321');
-    expect(d.queued, isTrue);
-    final Map<String, dynamic> m = (await db.collection('sms_messages').get())
-        .docs
-        .single
-        .data();
-    expect(m['to'], '+8801712345667');
-    expect(m['body'], contains('Sonia Store membership code: 654321'));
-    expect(m['type'], 'membership_code');
-    expect(m['uid'], 'store-uid');
-    expect(m['createdAt'], isNotNull);
-    expect(m.containsKey('message'), isFalse);
-  });
+  tearDown(() => MemberCodes.sender = const DeviceAppCodeSender());
 
-  test('nothing is ever queued for email', () async {
-    await sender.send('+447700900123', '111111');
-    expect((await db.collection('mail').get()).docs, isEmpty);
-  });
-
-  test('no phone number: a clear failure, nothing queued', () async {
-    final CodeDelivery d = await sender.send('  ', '111111');
-    expect(d.queued, isFalse);
-    expect(d.error, contains('no phone number'));
-    expect((await db.collection('sms_messages').get()).docs, isEmpty);
-  });
-
-  test('delivery reports from the SMS extension are passed on', () async {
-    final CodeDelivery d = await sender.send('+447700900123', '123456');
-    final List<CodeDeliveryState> seen = [];
-    final sub = d.updates!.listen((u) => seen.add(u.state));
-    final doc =
-        (await db.collection('sms_messages').get()).docs.single.reference;
-    await doc.update({
-      'delivery': {'state': 'PROCESSING'},
+  group('url_launcher links', () {
+    test('phone: an sms: link to the number with the code', () async {
+      final _Launcher launch = _Launcher();
+      final String? problem = await DeviceAppCodeSender(launch: launch.call)
+          .send(MemberChannel.phone, '+880 1712-345667', '654321');
+      expect(problem, isNull);
+      final Uri uri = launch.opened.single;
+      expect(uri.scheme, 'sms');
+      expect(uri.path, '+8801712345667');
+      expect(
+        uri.queryParameters['body'],
+        startsWith('Sonia Store membership code: 654321.'),
+      );
     });
-    await doc.update({
-      'delivery': {'state': 'ERROR', 'errorMessage': 'Invalid number'},
+
+    test('email: a mailto: link with subject and body', () async {
+      final _Launcher launch = _Launcher();
+      await DeviceAppCodeSender(launch: launch.call)
+          .send(MemberChannel.email, ' ann@example.com ', '123456');
+      final Uri uri = launch.opened.single;
+      expect(uri.scheme, 'mailto');
+      expect(uri.path, 'ann@example.com');
+      // mailto uses %20 for spaces, not "+".
+      expect(uri.query, contains('subject=Sonia%20Store%20membership%20code'));
+      expect(uri.query, isNot(contains('+')));
+      expect(Uri.decodeComponent(uri.query), contains('code: 123456.'));
     });
-    await Future<void>.delayed(Duration.zero);
-    await sub.cancel();
-    expect(seen, contains(CodeDeliveryState.queued));
-    expect(seen.last, CodeDeliveryState.failed);
+
+    test('no app to open the link: a clear reason', () async {
+      final _Launcher launch = _Launcher(opens: false);
+      final DeviceAppCodeSender sender = DeviceAppCodeSender(
+        launch: launch.call,
+      );
+      expect(
+        await sender.send(MemberChannel.phone, '07700900123', '1'),
+        contains('No messaging app'),
+      );
+      expect(
+        await sender.send(MemberChannel.email, 'a@b.co', '1'),
+        contains('No email app'),
+      );
+    });
+
+    test('a launcher error is reported, not thrown', () async {
+      final String? problem = await DeviceAppCodeSender(
+        launch: (_) async => throw Exception('boom'),
+      ).send(MemberChannel.phone, '07700900123', '1');
+      expect(problem, contains('No messaging app'));
+    });
+
+    test('no address: nothing is opened', () async {
+      final _Launcher launch = _Launcher();
+      final DeviceAppCodeSender sender = DeviceAppCodeSender(
+        launch: launch.call,
+      );
+      expect(
+        await sender.send(MemberChannel.phone, ' ', '1'),
+        contains('no phone number'),
+      );
+      expect(
+        await sender.send(MemberChannel.email, '', '1'),
+        contains('no email address'),
+      );
+      expect(launch.opened, isEmpty);
+    });
   });
 
-  test('not connected to a store database: a clear failure', () async {
-    final CodeDelivery d = await FirestoreCodeSender(
-      firestore: () => null,
-      uid: () => null,
-    ).send('+447700900123', '1');
-    expect(d.queued, isFalse);
-    expect(d.error, contains('not connected'));
-  });
-
-  testWidgets('if the text can\'t be sent, staff can show the code on screen', (
-    tester,
-  ) async {
-    final _FailingSender failing = _FailingSender();
-    MemberCodes.sender = failing;
-    addTearDown(() => MemberCodes.sender = FirestoreCodeSender());
-    bool? result;
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: AppTheme.light(),
-        home: Scaffold(
-          body: Builder(
-            builder: (context) => ElevatedButton(
-              onPressed: () async => result = await verifyMemberCode(context, {
-                'name': 'Ann',
-                'phone': '+447700900123',
-              }),
-              child: const Text('open'),
+  group('Channel choice', () {
+    Future<MemberChannel?> choose(WidgetTester tester, Map member) async {
+      MemberChannel? chosen;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light(),
+          home: Scaffold(
+            body: Builder(
+              builder: (c) => ElevatedButton(
+                onPressed: () async =>
+                    chosen = await chooseMemberChannel(c, member),
+                child: const Text('go'),
+              ),
             ),
           ),
         ),
-      ),
-    );
-    await tester.tap(find.text('open'));
-    await tester.pumpAndSettle();
-    expect(
-      tester.widget<Text>(find.byKey(const Key('member-code-status'))).data,
-      contains('No connection'),
-    );
-    await tester.tap(find.byKey(const Key('member-code-fallback')));
-    await tester.pump();
-    expect(find.text('Code: ${failing.code}'), findsOneWidget);
-    await tester.enterText(
-      find.byKey(const Key('member-code-field')),
-      failing.code!,
-    );
-    await tester.tap(find.byKey(const Key('member-code-confirm')));
-    await tester.pumpAndSettle();
-    expect(result, isTrue);
+      );
+      await tester.tap(find.text('go'));
+      await tester.pumpAndSettle();
+      return chosen;
+    }
+
+    testWidgets('one way: used straight away, no chooser', (tester) async {
+      expect(
+        await choose(tester, {'phone': '07700900123'}),
+        MemberChannel.phone,
+      );
+      expect(find.byKey(const Key('member-channel-chooser')), findsNothing);
+    });
+
+    testWidgets('both: phone or email chooser', (tester) async {
+      await choose(tester, {'phone': '07700900123', 'email': 'ann@b.co'});
+      expect(find.byKey(const Key('member-channel-chooser')), findsOneWidget);
+      expect(find.text('•••• 0123'), findsOneWidget);
+      expect(find.text('a•••@b.co'), findsOneWidget);
+    });
   });
 
-  testWidgets('no SMS service answers: the fallback appears after a while', (
-    tester,
-  ) async {
-    final FakeFirebaseFirestore quiet = FakeFirebaseFirestore();
-    MemberCodes.sender = FirestoreCodeSender(
-      firestore: () => quiet,
-      uid: () => 'store-uid',
-    );
-    addTearDown(() => MemberCodes.sender = FirestoreCodeSender());
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: AppTheme.light(),
-        home: Scaffold(
-          body: Builder(
-            builder: (context) => ElevatedButton(
-              onPressed: () => verifyMemberCode(context, {
-                'name': 'Ann',
-                'phone': '+447700900123',
-              }),
-              child: const Text('open'),
+  group('Code dialog', () {
+    Future<void> openDialog(
+      WidgetTester tester,
+      MemberChannel channel, {
+      void Function(bool)? onResult,
+    }) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light(),
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => ElevatedButton(
+                onPressed: () async {
+                  final bool ok = await verifyMemberCode(context, {
+                    'name': 'Ann',
+                    'phone': '07700900123',
+                    'email': 'ann@example.com',
+                  }, channel);
+                  onResult?.call(ok);
+                },
+                child: const Text('open'),
+              ),
             ),
           ),
         ),
-      ),
-    );
-    await tester.tap(find.text('open'));
-    await tester.pump();
-    await tester.pump();
-    expect(
-      tester.widget<Text>(find.byKey(const Key('member-code-status'))).data,
-      contains('by text to •••• 0123'),
-    );
-    expect(find.byKey(const Key('member-code-fallback')), findsNothing);
-    await tester.pump(MemberCodes.noAnswerAfter + const Duration(seconds: 1));
-    expect(find.byKey(const Key('member-code-fallback')), findsOneWidget);
-    await tester.tap(find.text('Cancel'));
-    await tester.pumpAndSettle();
-  });
-
-  group('Twilio extension status fields', () {
-    CodeDeliveryUpdate? read(Map<String, dynamic> data) =>
-        FirestoreCodeSender.updateFrom(data);
-
-    test('PENDING / PROCESSING: still queued', () {
-      expect(
-        read({
-          'delivery': {'state': 'PENDING'},
-        })!.state,
-        CodeDeliveryState.queued,
       );
-      expect(
-        read({
-          'delivery': {'state': 'PROCESSING'},
-        })!.state,
-        CodeDeliveryState.queued,
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+    }
+
+    String status(WidgetTester tester) =>
+        tester.widget<Text>(find.byKey(const Key('member-code-status'))).data!;
+
+    testWidgets('opened in the app: staff tap Send there; code confirms', (
+      tester,
+    ) async {
+      final _Launcher launch = _Launcher();
+      final _RecordingSender sender = _RecordingSender(
+        DeviceAppCodeSender(launch: launch.call),
       );
-      expect(read({'to': '+447700900123'}), isNull);
+      MemberCodes.sender = sender;
+      bool? result;
+      await openDialog(
+        tester,
+        MemberChannel.email,
+        onResult: (r) => result = r,
+      );
+      expect(launch.opened.single.scheme, 'mailto');
+      expect(status(tester), contains('email app: tap Send'));
+      // The on-screen code is always on offer.
+      expect(find.byKey(const Key('member-code-fallback')), findsOneWidget);
+      await tester.enterText(
+        find.byKey(const Key('member-code-field')),
+        sender.code!,
+      );
+      await tester.tap(find.byKey(const Key('member-code-confirm')));
+      await tester.pumpAndSettle();
+      expect(result, isTrue);
     });
 
-    test('SUCCESS means sent (accepted by Twilio), not yet delivered', () {
-      expect(
-        read({
-          'delivery': {
-            'state': 'SUCCESS',
-            'info': {'status': 'queued'},
-          },
-        })!.state,
-        CodeDeliveryState.sent,
+    testWidgets('no messaging app: the reason, and the code on screen', (
+      tester,
+    ) async {
+      final _RecordingSender sender = _RecordingSender(
+        DeviceAppCodeSender(launch: _Launcher(opens: false).call),
       );
+      MemberCodes.sender = sender;
+      bool? result;
+      await openDialog(
+        tester,
+        MemberChannel.phone,
+        onResult: (r) => result = r,
+      );
+      expect(status(tester), contains('No messaging app'));
+      await tester.tap(find.byKey(const Key('member-code-fallback')));
+      await tester.pump();
+      expect(find.text('Code: ${sender.code}'), findsOneWidget);
+      await tester.enterText(
+        find.byKey(const Key('member-code-field')),
+        sender.code!,
+      );
+      await tester.tap(find.byKey(const Key('member-code-confirm')));
+      await tester.pumpAndSettle();
+      expect(result, isTrue);
     });
 
-    test('the status callback reports delivered or failed', () {
-      expect(
-        read({
-          'delivery': {
-            'state': 'SUCCESS',
-            'info': {'status': 'delivered'},
-          },
-        })!.state,
-        CodeDeliveryState.delivered,
+    testWidgets('Send again opens a new message with a new code', (
+      tester,
+    ) async {
+      final _Launcher launch = _Launcher();
+      final _RecordingSender sender = _RecordingSender(
+        DeviceAppCodeSender(launch: launch.call),
       );
-      final CodeDeliveryUpdate u = read({
-        'delivery': {
-          'state': 'SUCCESS',
-          'info': {'status': 'undelivered'},
-        },
-      })!;
-      expect(u.state, CodeDeliveryState.failed);
-      expect(u.message, contains('undelivered'));
+      MemberCodes.sender = sender;
+      await openDialog(tester, MemberChannel.phone);
+      final String first = sender.code!;
+      await tester.tap(find.text('Send again'));
+      await tester.pumpAndSettle();
+      expect(launch.opened, hasLength(2));
+      // The first code no longer works (unless the new one happens to match).
+      await tester.enterText(find.byKey(const Key('member-code-field')), first);
+      await tester.tap(find.byKey(const Key('member-code-confirm')));
+      await tester.pumpAndSettle();
+      if (first != sender.code) {
+        expect(find.byKey(const Key('member-code-error')), findsOneWidget);
+      }
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
     });
-
-    test('ERROR carries the extension\'s errorMessage', () {
-      final CodeDeliveryUpdate u = read({
-        'delivery': {
-          'state': 'ERROR',
-          'errorCode': '21211',
-          'errorMessage': 'Invalid To number',
-        },
-      })!;
-      expect(u.state, CodeDeliveryState.failed);
-      expect(u.message, 'Invalid To number');
-      // A lease timeout puts its message outside `delivery`.
-      expect(
-        read({
-          'delivery': {'state': 'ERROR'},
-          'errorMessage': 'Message processing lease expired.',
-        })!.message,
-        'Message processing lease expired.',
-      );
-    });
-  });
-
-  test('a number without its country code is not queued', () async {
-    final CodeDelivery d = await sender.send('07700 900123', '111111');
-    expect(d.queued, isFalse);
-    expect(d.error, contains('country code'));
-    expect((await db.collection('sms_messages').get()).docs, isEmpty);
-  });
-
-  test('the queued document has exactly the fields the rules allow', () async {
-    await sender.send('+44 7700 900123', '222222');
-    final Map<String, dynamic> m = (await db.collection('sms_messages').get())
-        .docs
-        .single
-        .data();
-    expect(m.keys.toSet(), {'to', 'body', 'type', 'uid', 'createdAt'});
-    expect(m['to'], matches(RegExp(r'^\+[1-9][0-9]{7,14}$')));
-    expect((m['body'] as String).length, lessThanOrEqualTo(320));
   });
 }

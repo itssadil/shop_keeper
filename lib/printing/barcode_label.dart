@@ -61,7 +61,8 @@ class MemberCardInfo {
   final String memberName;
   final String cardNumber;
 
-  /// The member's masked phone number ("+880********67"), or empty.
+  /// The member's masked phone number ("+880********67"), or the masked
+  /// email for a member without a phone ("a***@mail.com"), or empty.
   final String contact;
   final MemberTier tier;
 
@@ -81,6 +82,14 @@ class MemberCardInfo {
     return '${phone.substring(0, 4)}'
         '${'*' * (phone.length - 6)}'
         '${phone.substring(phone.length - 2)}';
+  }
+
+  /// An email with only its first letter and domain shown
+  /// ("ann@mail.com" → "a***@mail.com"); '' for none.
+  static String maskEmail(String email) {
+    final String e = email.trim();
+    final int at = e.indexOf('@');
+    return at <= 0 ? e : '${e[0]}***${e.substring(at)}';
   }
 }
 
