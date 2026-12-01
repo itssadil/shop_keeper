@@ -219,11 +219,6 @@ class _AccountSyncCardState extends State<AccountSyncCard> {
                             },
                           );
                         },
-                      )
-                    else
-                      Text(
-                        'Data is saved on this device only.',
-                        style: TextStyle(fontSize: 12, color: p.textMuted),
                       ),
                   ],
                 ),
@@ -251,16 +246,7 @@ class _AccountSyncCardState extends State<AccountSyncCard> {
                   icon: Icon(Icons.logout_rounded, size: 18, color: p.danger),
                   label: Text('Sign out', style: TextStyle(color: p.danger)),
                 ),
-              ] else if (AuthService.instance.isGoogleSignInSupported)
-                ElevatedButton.icon(
-                  onPressed: _busy
-                      ? null
-                      : () => _runAndRoute(
-                          () => AppFlow.instance.signInWithGoogle(),
-                        ),
-                  icon: const Icon(Icons.login_rounded, size: 18),
-                  label: const Text('Sign in to back up'),
-                ),
+              ],
               TextButton.icon(
                 onPressed: _busy
                     ? null

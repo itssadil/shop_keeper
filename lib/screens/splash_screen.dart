@@ -209,7 +209,7 @@ class _SplashScreenState extends State<SplashScreen>
                                 key: const ValueKey('error'),
                                 message: _error!,
                                 onRetry: _boot,
-                                onOffline: () =>
+                                onSignIn: () =>
                                     _goTo(AppRoutes.login),
                               ),
                       ),
@@ -239,12 +239,12 @@ class _ErrorPanel extends StatelessWidget {
     super.key,
     required this.message,
     required this.onRetry,
-    required this.onOffline,
+    required this.onSignIn,
   });
 
   final String message;
   final VoidCallback onRetry;
-  final VoidCallback onOffline;
+  final VoidCallback onSignIn;
 
   @override
   Widget build(BuildContext context) {
@@ -269,7 +269,7 @@ class _ErrorPanel extends StatelessWidget {
               child: const Text('Try again'),
             ),
             TextButton(
-              onPressed: onOffline,
+              onPressed: onSignIn,
               style: TextButton.styleFrom(foregroundColor: Colors.white),
               child: const Text('Go to sign in'),
             ),

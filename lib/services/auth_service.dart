@@ -23,7 +23,7 @@ class AuthFailure implements Exception {
 /// - Android / iOS: the google_sign_in package gets a Google ID token, which
 ///   is exchanged for a Firebase user.
 /// - Windows / Linux / macOS desktop: not supported by Google Sign-In, so
-///   the app offers offline mode instead.
+///   a new store can't be set up there (the demo still works).
 class AuthService {
   AuthService._();
   static final AuthService instance = AuthService._();
@@ -62,7 +62,7 @@ class AuthService {
     if (!isGoogleSignInSupported) {
       throw const AuthFailure(
         'Google Sign-In is not available on this platform. '
-        'Use the Android or web app, or continue offline.',
+        'Use the Android or web app.',
       );
     }
 

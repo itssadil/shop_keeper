@@ -58,59 +58,6 @@ class SurfaceCard extends StatelessWidget {
   }
 }
 
-/// Section heading with a small accent bar, optional subtitle and trailing
-/// widget (for example a count or a button).
-class SectionTitle extends StatelessWidget {
-  const SectionTitle(this.title, {super.key, this.subtitle, this.trailing});
-
-  final String title;
-  final String? subtitle;
-  final Widget? trailing;
-
-  @override
-  Widget build(BuildContext context) {
-    final AppPalette p = context.pal;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            Container(
-              width: 4,
-              height: 16,
-              decoration: BoxDecoration(
-                color: p.primary,
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                title,
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
-                  color: p.textPrimary,
-                ),
-              ),
-            ),
-            ?trailing,
-          ],
-        ),
-        if (subtitle != null)
-          Padding(
-            padding: const EdgeInsets.only(top: 4, left: 12),
-            child: Text(
-              subtitle!,
-              style: TextStyle(fontSize: 12, color: p.textMuted),
-            ),
-          ),
-      ],
-    );
-  }
-}
-
 /// Rounded square holding an icon. Tinted by default, solid when [selected].
 class IconBadge extends StatelessWidget {
   const IconBadge(

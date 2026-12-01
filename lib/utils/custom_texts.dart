@@ -40,6 +40,4 @@ class CustomTexts {
   static String get storeAddress => StoreProfileState.current.address;
   static String get storePhoneNumber => StoreProfileState.current.phone;
   static String get storeVatNo => StoreProfileState.current.vatNumber;
-  static String get returnedDateBeforeDays =>
-      StoreProfileState.current.returnDays.toString();
 }

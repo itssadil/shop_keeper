@@ -13,7 +13,6 @@ dependencies:
   mobile_scanner: ^7.5.0
   barcode_widget: ^2.0.4
   audioplayers: ^6.8.1
-  lottie: ^3.8.2
   
 
   cupertino_icons: ^1.0.8
@@ -43,7 +42,6 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   assets:
-    - assets/lottie/
     - assets/sounds/
     # Security rules the owner copies into their own Firebase project.
     - firestore.rules

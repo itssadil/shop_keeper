@@ -10,7 +10,7 @@ import 'package:shopkeeper/theme/app_widgets.dart';
 /// Lets the shop owner connect the app to their own Firebase project.
 ///
 /// The values are saved on this device only and Firebase is restarted with
-/// them straight away. "Use built-in settings" forgets them again.
+/// them straight away. "Disconnect this device" forgets them again.
 class FirebaseSettingsScreen extends StatefulWidget {
   const FirebaseSettingsScreen({super.key});
 

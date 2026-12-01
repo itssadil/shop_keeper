@@ -1,17 +1,23 @@
-# shopkeeper
+# Shopkeeper
 
-A new Flutter project.
+Point of sale and cash book for small shops: Flutter app for Android, the
+web and Windows.
 
-## Getting Started
+- Sell, refund, replace and void with stock kept right, discounts and VAT.
+- Receipts on screen, as PDF and on ESC/POS thermal printers (Bluetooth or
+  network), all identical.
+- Cash book with shifts and end-of-day (Z) reports.
+- Multiple tills per store, each optionally protected by a PIN.
+- Each shop uses its own Firebase project: sign in with the same Google
+  account on every device and they share one store, in sync.
+- A demo store that resets every time and saves nothing.
 
-This project is a starting point for a Flutter application.
+Setup, Firebase, Android signing, building and printers:
+[docs/SETUP.md](docs/SETUP.md).
 
-A few resources to get you started if this is your first Flutter project:
-
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
-
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+```powershell
+flutter pub get
+flutter analyze
+flutter test
+flutter run
+```

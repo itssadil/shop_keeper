@@ -545,13 +545,10 @@ class _CashbookScreenState extends State<CashbookScreen> {
               ),
               SurfaceCard(
                 padding: const EdgeInsets.symmetric(horizontal: 12),
-                child: Material(
-                  type: MaterialType.transparency,
-                  child: Column(
-                    children: [
-                      for (final e in summary.entries.reversed) _entryTile(e),
-                    ],
-                  ),
+                child: Column(
+                  children: [
+                    for (final e in summary.entries.reversed) _entryTile(e),
+                  ],
                 ),
               ),
             ],
@@ -566,11 +563,8 @@ class _CashbookScreenState extends State<CashbookScreen> {
               ),
               SurfaceCard(
                 padding: const EdgeInsets.symmetric(horizontal: 12),
-                child: Material(
-                  type: MaterialType.transparency,
-                  child: Column(
-                    children: [for (final s in past) _pastShiftTile(s)],
-                  ),
+                child: Column(
+                  children: [for (final s in past) _pastShiftTile(s)],
                 ),
               ),
             ],

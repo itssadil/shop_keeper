@@ -39,13 +39,6 @@ class PrinterSettings {
   final bool autoPrint;
   final int copies;
 
-  /// A printer has been chosen for the selected mode.
-  bool get isConfigured => switch (mode) {
-    PrinterMode.system => true,
-    PrinterMode.bluetooth => bluetoothAddress.isNotEmpty,
-    PrinterMode.network => host.trim().isNotEmpty,
-  };
-
   String get description => switch (mode) {
     PrinterMode.system => 'System printer / PDF',
     PrinterMode.bluetooth =>

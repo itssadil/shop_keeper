@@ -100,7 +100,8 @@ class AppData with WidgetsBindingObserver {
   SnapshotListener? onSnapshotSaved;
   ProfileListener? onProfileSaved;
 
-  /// Account whose data is loaded: `local` (offline) or a Firebase user id.
+  /// Account whose data is loaded: `local` (a new store being set up), `demo`, or a
+  /// Firebase user id.
   String get namespace => _namespace;
   bool get isAccountLoaded => _accountLoaded;
   DateTime? get updatedAt => _updatedAt;
@@ -153,10 +154,10 @@ class AppData with WidgetsBindingObserver {
   ///
   /// When the account has no local data yet:
   /// - [adoptCurrentIfEmpty] keeps whatever is loaded now and saves it under
-  ///   the new account (used when an offline shop signs in for the first
-  ///   time, so its data moves with it);
-  /// - otherwise the offline namespace starts from the demo catalogue and a
-  ///   signed-in account starts empty (its cloud data is pulled afterwards).
+  ///   the new account (used when a new store finishes setup by signing
+  ///   in, so its details move with it);
+  /// - otherwise the store starts empty (a signed-in account's cloud data
+  ///   is pulled afterwards).
   Future<void> useAccount(
     String namespace, {
     bool adoptCurrentIfEmpty = false,
@@ -203,7 +204,7 @@ class AppData with WidgetsBindingObserver {
     } else if (!adopt) {
       _setProfile(const StoreProfile());
     } else {
-      // Keep the offline shop's profile and store it for this account.
+      // Keep the new store's profile and store it for this account.
       await LocalStore.instance.writeStoreProfile(
         namespace,
         StoreProfileState.current.toJson(),

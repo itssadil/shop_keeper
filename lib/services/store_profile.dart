@@ -3,17 +3,16 @@ import 'package:shopkeeper/tills/till.dart';
 
 /// The shop's own details, shown in headers, receipts and the profile page.
 ///
-/// The defaults are the values the app used to hard-code, so nothing changes
-/// on screen until the shop owner fills in the setup form.
+/// A new store starts blank; the owner fills it in during store setup.
 @immutable
 class StoreProfile {
   const StoreProfile({
-    this.name = "Nuraiza's tiny Toes",
-    this.receiptPrefix = 'NT',
-    this.address = '14 High Street, Bristol',
-    this.phone = '0117 496 0123',
+    this.name = '',
+    this.receiptPrefix = 'SK',
+    this.address = '',
+    this.phone = '',
     this.email = '',
-    this.vatNumber = 'GB123456789',
+    this.vatNumber = '',
     this.returnDays = 15,
     this.taxPercent = 7.5,
     this.defaultDiscountPercent = 0.0,

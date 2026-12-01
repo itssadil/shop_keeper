@@ -229,7 +229,7 @@ The welcome screen offers:
 
 | Option | What happens |
 |---|---|
-| **Sign in with Google** | Opens the account's existing store (synced from the cloud). An account without a store fills in its store details first. |
+| **Sign in with Google** | If this device has no Firebase settings yet, they are asked for first (the shop's own project). Then Google sign-in: an account with a store opens it (/home); an account without one goes through the same three setup steps (Firebase and sign-in already ticked). |
 | **Set up a new store** | Three steps, in this order: **1 Store details** → **2 Your own Firebase project** → **3 Sign in with Google**. The store then lives in that account and syncs to every device signed in to it (web and Android). Not offered on Windows, where Google sign-in isn't available. |
 | **Try the demo** | A sample store with products, discounts and three sales. Nothing is saved anywhere: restarting the app or tapping **Exit demo** resets it to the original demo, and nothing from the demo reaches a real store. |
 
@@ -247,6 +247,21 @@ The welcome screen offers:
 - Closing the app mid-setup resumes at the same step.
 - The main app opens only for the demo or a signed-in, set-up store; any
   other way in goes back through the splash to the right step.
+
+## 7a. Tills
+
+Profile → **Tills** lists the store's tills (shared by every device; at least
+one). Each device picks the till it works as; sales, receipts and cash-book
+reports show it.
+
+- **Add till**: name plus a 4–8 digit PIN entered twice, or tick **No PIN
+  required**.
+- A till with a PIN asks for it when a device starts using it (only a
+  salted hash is stored).
+- Rename, set/change/remove the PIN, or remove a till (never the last one).
+  A device whose till was removed is asked to choose again.
+- A new store starts with "Till 1"; a device without a till is asked to pick
+  one when it opens the main screen.
 
 ## 8. Where data is stored on the device
 

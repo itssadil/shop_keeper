@@ -23,7 +23,7 @@ enum OnboardingStep {
   /// Enter the shop's details (name, address, tax, currency…).
   storeDetails,
 
-  /// Choose and confirm the Firebase project (built-in or your own).
+  /// Connect the shop's own Firebase project.
   firebase,
 
   /// Sign in with Google; this links the store and finishes setup.
@@ -32,7 +32,7 @@ enum OnboardingStep {
 
 /// Thin wrapper around [SharedPreferences].
 ///
-/// Shop data is kept per account ("namespace"): `local` for offline use, or
+/// Shop data is kept per account ("namespace"): `local` for a new store being set up on this device, or
 /// the Firebase user id once someone signs in. That way switching Google
 /// accounts never mixes one store's products and sales into another's.
 class LocalStore {
@@ -104,11 +104,6 @@ class LocalStore {
     final dynamic data = readJson(_dataKey(ns));
     return data is Map<String, dynamic> ? data : null;
   }
-
-  /// [encoded] is the already-encoded JSON (see [AppJson.encode]) so the
-  /// caller can reuse it for change detection without encoding twice.
-  Future<void> writeShopDataEncoded(String ns, String encoded) =>
-      writeRawString(_dataKey(ns), encoded);
 
   /// Removes the old single-blob save once it has moved into the database.
   Future<void> removeShopData(String ns) => _p.remove(_dataKey(ns));

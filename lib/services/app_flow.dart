@@ -96,7 +96,7 @@ class AppFlow {
   bool get canLinkToCloud =>
       debugSignIn != null || AuthService.instance.isGoogleSignInSupported;
 
-  /// Firebase is running with either the built-in or the owner's project.
+  /// Firebase is running with the shop's own project.
   bool get firebaseReady =>
       debugFirebaseReady ?? FirebaseService.instance.status.value.isReady;
 
@@ -195,14 +195,14 @@ class AppFlow {
     return goToStep(OnboardingStep.firebase);
   }
 
-  /// Step 2 done: Firebase must be running (built-in or own project).
+  /// Step 2 done: Firebase must be running with the shop's own project.
   /// Throws [AuthFailure] when it isn't.
   Future<String> confirmFirebaseSetup() async {
     if (!hasStoreDetails) return goToStep(OnboardingStep.storeDetails);
     if (!firebaseReady) {
       throw const AuthFailure(
-        'Firebase is not connected yet. Choose the built-in project or '
-        'enter your own Firebase settings first.',
+        'Firebase is not connected yet. Enter your Firebase project '
+        'settings first.',
       );
     }
     return goToStep(OnboardingStep.signIn);
