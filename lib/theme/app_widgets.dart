@@ -43,16 +43,17 @@ class SurfaceCard extends StatelessWidget {
           ),
         ],
       ),
-      child: onTap == null
-          ? content
-          : Material(
-              type: MaterialType.transparency,
-              child: InkWell(
-                borderRadius: shape,
-                onTap: onTap,
-                child: content,
-              ),
-            ),
+      // A Material inside the coloured decoration, so ListTiles, ink splashes
+      // and tile colours inside the card paint on top of it (otherwise the
+      // decoration hides them and ListTile asserts).
+      child: Material(
+        type: MaterialType.transparency,
+        borderRadius: shape,
+        clipBehavior: Clip.antiAlias,
+        child: onTap == null
+            ? content
+            : InkWell(borderRadius: shape, onTap: onTap, child: content),
+      ),
     );
   }
 }

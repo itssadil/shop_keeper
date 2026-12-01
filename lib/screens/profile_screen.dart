@@ -179,7 +179,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ),
         ],
       ),
-      child: child,
+      // Tiles inside need a Material above the coloured decoration.
+      child: Material(
+        type: MaterialType.transparency,
+        borderRadius: BorderRadius.circular(16),
+        clipBehavior: Clip.antiAlias,
+        child: child,
+      ),
     );
   }
 
