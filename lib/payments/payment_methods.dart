@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 
 /// A way the shop takes money (Cash, Card, …), offered at checkout when
 /// [enabled].
@@ -91,6 +92,31 @@ class PaymentMethods {
     'Cheque',
     'Gift Voucher',
   ];
+
+  /// The icon for a method, by its name; custom methods get a general
+  /// payment icon. Used by Profile, checkout and the picker.
+  static IconData iconFor(String method) {
+    final String m = method.toLowerCase().trim();
+    if (m == 'cash') return Icons.payments_outlined;
+    if (m.contains('contactless') || m.contains('tap')) {
+      return Icons.contactless_outlined;
+    }
+    if (m.contains('card')) return Icons.credit_card;
+    if (m.contains('bank') || m.contains('transfer')) {
+      return Icons.account_balance_outlined;
+    }
+    if (m.contains('wallet') || m.contains('mobile') || m == 'bkash') {
+      return Icons.phone_android;
+    }
+    if (m.contains('cheque') || m.contains('check')) {
+      return Icons.receipt_long_outlined;
+    }
+    if (m.contains('voucher') || m.contains('gift')) {
+      return Icons.card_giftcard_outlined;
+    }
+    if (m.contains('credit')) return Icons.account_balance_wallet_outlined;
+    return Icons.payment_outlined;
+  }
 
   /// What a new store starts with.
   static const List<String> starter = ['Cash', 'Card'];

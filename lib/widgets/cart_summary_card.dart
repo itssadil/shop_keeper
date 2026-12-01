@@ -173,19 +173,6 @@ class _CartSummaryCardState extends State<CartSummaryCard> {
     setState(() => _userEditedTendered = true);
   }
 
-  IconData _iconForMethod(String method) {
-    switch (method.toLowerCase()) {
-      case 'cash':
-        return Icons.payments_outlined;
-      case 'bkash':
-        return Icons.phone_android;
-      case 'card':
-        return Icons.credit_card;
-      default:
-        return Icons.account_balance_outlined;
-    }
-  }
-
   String _formatTaxRateLabel(double rate) {
     final double percent = rate * 100;
     final bool isWholeNumber = percent == percent.roundToDouble();
@@ -453,7 +440,7 @@ class _CartSummaryCardState extends State<CartSummaryCard> {
                   selected: selected,
                   showCheckmark: false,
                   avatar: Icon(
-                    _iconForMethod(method),
+                    PaymentMethods.iconFor(method),
                     size: 16,
                     color: selected ? p.onPrimary : p.primary,
                   ),

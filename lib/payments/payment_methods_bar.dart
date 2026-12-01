@@ -9,19 +9,6 @@ import 'package:shopkeeper/theme/app_theme.dart';
 class PaymentMethodsBar extends StatelessWidget {
   const PaymentMethodsBar({super.key});
 
-  static IconData iconFor(String method) {
-    final String m = method.toLowerCase();
-    if (m == 'cash') return Icons.payments_outlined;
-    if (m.contains('contactless')) return Icons.contactless_outlined;
-    if (m.contains('card')) return Icons.credit_card;
-    if (m.contains('wallet') || m == 'bkash') return Icons.phone_android;
-    if (m.contains('cheque')) return Icons.receipt_long_outlined;
-    if (m.contains('voucher') || m.contains('gift')) {
-      return Icons.card_giftcard_outlined;
-    }
-    return Icons.account_balance_outlined;
-  }
-
   static void _run(BuildContext context, VoidCallback action) {
     try {
       action();
@@ -52,7 +39,7 @@ class PaymentMethodsBar extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             ListTile(
-              leading: Icon(iconFor(m.name)),
+              leading: Icon(PaymentMethods.iconFor(m.name)),
               title: Text(
                 m.name,
                 style: const TextStyle(fontWeight: FontWeight.w700),
@@ -178,7 +165,7 @@ class PaymentMethodsBar extends StatelessWidget {
                       ? '${m.name}: on at checkout'
                       : '${m.name}: off at checkout',
                   avatar: Icon(
-                    m.enabled ? iconFor(m.name) : Icons.block_rounded,
+                    m.enabled ? PaymentMethods.iconFor(m.name) : Icons.block_rounded,
                     size: 16,
                     color: m.enabled ? p.primary : p.textMuted,
                   ),
@@ -332,7 +319,7 @@ class _AddPaymentMethodDialogState extends State<AddPaymentMethodDialog> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Icon(
-                      PaymentMethodsBar.iconFor(name),
+                      PaymentMethods.iconFor(name),
                       size: 26,
                       color: selected ? p.primary : p.textMuted,
                     ),

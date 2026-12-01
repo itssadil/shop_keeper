@@ -124,12 +124,6 @@ class _AddProductSheetState extends State<AddProductSheet> {
       return;
     }
 
-    final int? parsedStock = int.tryParse(_stockController.text.trim());
-    if (parsedStock == null || parsedStock < 0) {
-      setState(() => _errorMessage = 'Stock must be 0 or a positive number.');
-      return;
-    }
-
     final String barcodeLower = rawBarcode.toLowerCase();
 
     // 1. Block if barcode matches an existing discount barcode
@@ -141,7 +135,8 @@ class _AddProductSheetState extends State<AddProductSheet> {
       return;
     }
 
-    // 2. If product barcode already exists, increment stock by 1 instead of duplicating
+    // 2. If the barcode already exists, restock that product by the Initial
+    // Stock entered (1 when empty, zero or invalid) instead of duplicating.
     final List targetList = widget.products ?? Products.products;
     final int existingIndex = _findExistingProductIndex(barcodeLower);
     if (existingIndex != -1 && targetList[existingIndex] is Map) {
@@ -149,7 +144,9 @@ class _AddProductSheetState extends State<AddProductSheet> {
       Map<String, dynamic>.from(targetList[existingIndex] as Map);
       final int currentStock =
       ProductPricingHelper.toInt(existingProduct['stock'], 0);
-      final int updatedStock = currentStock + 1;
+      final int? typed = int.tryParse(_stockController.text.trim());
+      final int addStock = (typed != null && typed > 0) ? typed : 1;
+      final int updatedStock = currentStock + addStock;
       existingProduct['stock'] = updatedStock;
 
       targetList[existingIndex] = existingProduct;
@@ -176,11 +173,17 @@ class _AddProductSheetState extends State<AddProductSheet> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            'Barcode already exists: "${existingProduct['name']}" stock increased to $updatedStock.',
+            'Barcode already exists: "${existingProduct['name']}" stock +$addStock, now $updatedStock.',
           ),
           duration: const Duration(seconds: 2),
         ),
       );
+      return;
+    }
+
+    final int? parsedStock = int.tryParse(_stockController.text.trim());
+    if (parsedStock == null || parsedStock < 0) {
+      setState(() => _errorMessage = 'Stock must be 0 or a positive number.');
       return;
     }
 
@@ -229,6 +232,11 @@ class _AddProductSheetState extends State<AddProductSheet> {
   @override
   Widget build(BuildContext context) {
     final p = context.pal;
+    // An existing product's barcode: saving restocks it, so its discount
+    // can't be set here.
+    final bool restock =
+        _findExistingProductIndex(_barcodeController.text.trim().toLowerCase()) !=
+        -1;
     final String currency = Currencies.selectedSymbol;
     final double bottomInset = MediaQuery.of(context).viewInsets.bottom;
 
@@ -254,9 +262,8 @@ class _AddProductSheetState extends State<AddProductSheet> {
             const SizedBox(height: 10),
             TextField(
               controller: _barcodeController,
-              onChanged: (_) {
-                if (_errorMessage != null) setState(() => _errorMessage = null);
-              },
+              // Rebuild so an existing barcode switches to restock mode.
+              onChanged: (_) => setState(() => _errorMessage = null),
               decoration: InputDecoration(
                 labelText: 'Barcode (Optional)',
                 hintText: 'Auto-generated if left empty',
@@ -368,6 +375,24 @@ class _AddProductSheetState extends State<AddProductSheet> {
               ],
             ),
             const SizedBox(height: 10),
+            if (restock)
+              Padding(
+                key: const ValueKey('restock-note'),
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Text(
+                  'This barcode belongs to an existing product: saving adds the '
+                  'Initial Stock to it. Discounts are edited on the product.',
+                  style: TextStyle(fontSize: 12, color: p.warning),
+                ),
+              ),
+            IgnorePointer(
+              ignoring: restock,
+              child: Opacity(
+                key: const ValueKey('discount-section'),
+                opacity: restock ? 0.35 : 1,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
             CustomTexts.subTitleText(title: 'Promotion / Discount (Optional)'),
             const SizedBox(height: 6),
             Row(
@@ -419,6 +444,10 @@ class _AddProductSheetState extends State<AddProductSheet> {
                 const TextInputType.numberWithOptions(decimal: true),
                 decoration: InputDecoration(labelText: _discountTitleName),
               ),
+                  ],
+                ),
+              ),
+            ),
             if (_errorMessage != null) ...[
               const SizedBox(height: 10),
               Text(
