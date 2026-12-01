@@ -33,6 +33,12 @@ service cloud.firestore {
         allow update, delete: if false;
       }
 
+      // Store settings: the payment methods (settings/paymentMethods), one
+      // document with the whole list; the newest change wins.
+      match /settings/{settingId} {
+        allow read, write: if isOwner(uid);
+      }
+
       // Everything else the app keeps (products with atomic stock counts,
       // discounts, devices, shifts, legacy catalogue).
       match /{collection}/{docId} {

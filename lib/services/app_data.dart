@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:shopkeeper/cashbook/cash_book.dart';
+import 'package:shopkeeper/payments/payment_methods.dart';
 import 'package:shopkeeper/services/json_codec.dart';
 import 'package:shopkeeper/services/local_store.dart';
 import 'package:shopkeeper/services/demo_data.dart';
@@ -45,11 +46,19 @@ class AppData with WidgetsBindingObserver {
   /// Account name used by demo mode. Its data lives in memory only.
   static const String demoNamespace = 'demo';
 
+  /// Where the store's payment methods are kept on this device.
+  static const String paymentMethodsMetaKey = 'paymentMethods';
+
   /// Demo data is never written to the database, preferences or cloud.
   bool get _persistent => _namespace != demoNamespace;
 
   /// The demo store, built from the original sample data every time.
   void _loadDemo() {
+    // The demo's payment methods, in memory only like everything else.
+    PaymentMethods.load(
+      PaymentMethods.starterList(const ['Bank Transfer', 'Mobile Wallet']),
+      PaymentMethods.unsetStamp,
+    );
     final DemoStore demo = DemoStore.build(
       products: DemoStore.sampleProducts(),
       discounts: DemoStore.sampleDiscounts(),
@@ -121,6 +130,8 @@ class AppData with WidgetsBindingObserver {
   /// Opens local storage, restores the saved theme and starts autosave.
   Future<void> init() async {
     if (_initialised) return;
+    // Editing payment methods saves the store (and syncs it).
+    PaymentMethods.onChanged = saveSoon;
     await LocalStore.instance.init();
     await ShopStore.instance.open();
 
@@ -259,6 +270,18 @@ class AppData with WidgetsBindingObserver {
     }
     CashBook.instance.load(cash);
 
+    // Payment methods are kept with the store (and synced to its store
+    // database). Older stores start from what their sales used; that list
+    // is stamped "unset", so a list already in the store database wins.
+    final (List<PaymentMethod>, DateTime)? methods = PaymentMethods.decode(
+      meta[paymentMethodsMetaKey],
+    );
+    if (methods != null) {
+      PaymentMethods.load(methods.$1, methods.$2);
+    } else {
+      PaymentMethods.load(_paymentMethodsFromSales(), PaymentMethods.unsetStamp);
+    }
+
     _savedMeta.addAll(meta);
     final String? currency = meta['currencyCode'];
     if (currency != null) Currencies.selectByCode(currency);
@@ -276,7 +299,7 @@ class AppData with WidgetsBindingObserver {
     // demo) never sees its products, sales, cash book or settings.
     _loadDefaults();
     _setProfile(const StoreProfile());
-    setPaymentMethods(PaymentMethods.defaults);
+    PaymentMethods.reset();
     _accountLoaded = false;
     _namespace = LocalStore.localNamespace;
     _resetSavedState();
@@ -329,6 +352,10 @@ class AppData with WidgetsBindingObserver {
       final String currency = Currencies.selectedCode;
       if (_savedMeta['currencyCode'] != currency) {
         changes.meta['currencyCode'] = currency;
+      }
+      final String methods = PaymentMethods.encode();
+      if (_savedMeta[paymentMethodsMetaKey] != methods) {
+        changes.meta[paymentMethodsMetaKey] = methods;
       }
       if (changes.isEmpty && !force) return;
 
@@ -542,6 +569,7 @@ class AppData with WidgetsBindingObserver {
 
   /// An empty store: no products, only the Additional Discount row.
   void _loadDefaults() {
+    PaymentMethods.reset(); // a new store starts with Cash and Card
     Products.products.clear();
     Discounts.discounts
       ..clear()
@@ -561,13 +589,13 @@ class AppData with WidgetsBindingObserver {
     if (!exists) Discounts.discounts.insert(0, Discounts.additionalDiscountRow());
   }
 
-  /// The payment methods offered at checkout (an account setting).
-  void setPaymentMethods(List<String> methods) {
-    if (methods.isEmpty) return;
-    PaymentMethods.methods
-      ..clear()
-      ..addAll(methods);
-  }
+  /// Payment methods for a store saved before they were kept with the
+  /// store: the starter methods plus every method its past sales used.
+  List<PaymentMethod> _paymentMethodsFromSales() => PaymentMethods.starterList([
+    for (final dynamic s in History.historyNotifier.value)
+      if (s is Map && (s['paymentMethod']?.toString().trim() ?? '').isNotEmpty)
+        s['paymentMethod'].toString(),
+  ]);
 
   /// Saved catalogue rows should not come back looking selected in a cart.
   Map<String, dynamic> _cleanCatalogueRow(Map row) {

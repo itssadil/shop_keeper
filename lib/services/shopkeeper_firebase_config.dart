@@ -6,9 +6,9 @@ import 'package:shopkeeper/models/firebase_user_config.dart';
 ///
 ///     flutter run --dart-define-from-file=firebase_config.json
 ///
-/// It holds Shopkeeper accounts (user, store profile, tills, payment
-/// methods, and which store database each platform connects to). A shop's
-/// products, discounts, sales and cash book live in the shop's own Firebase
+/// It holds Shopkeeper accounts (user, store profile, tills, and which store
+/// database each platform connects to). A shop's products, discounts,
+/// sales, cash book and payment methods live in the shop's own Firebase
 /// project instead (the store database).
 ///
 /// On Android the same project also comes from google-services.json.

@@ -5,6 +5,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shopkeeper/cashbook/cash_book.dart';
 import 'package:shopkeeper/cashbook/cash_entry.dart';
+import 'package:shopkeeper/payments/payment_methods.dart';
 import 'package:shopkeeper/services/app_data.dart';
 import 'package:shopkeeper/services/error_reporter.dart';
 import 'package:shopkeeper/services/firebase_service.dart';
@@ -31,6 +32,9 @@ class SyncState {
   /// Cash book entries already in the cloud.
   final Set<String> cashIds = {};
 
+  /// The payment methods document last uploaded or downloaded.
+  String paymentMethodsFp = '';
+
   /// Per collection: the newest server timestamp already downloaded.
   final Map<String, DateTime> marks = {};
 
@@ -46,6 +50,7 @@ class SyncState {
     'discountFp': discountFp,
     'saleRev': saleRev,
     'cashIds': cashIds.toList(),
+    'paymentMethodsFp': paymentMethodsFp,
     'marks': {for (final e in marks.entries) e.key: e.value.toIso8601String()},
     'initialPullDone': initialPullDone,
     'legacyChecked': legacyChecked,
@@ -79,6 +84,7 @@ class SyncState {
     ints('saleRev', s.saleRev);
     final dynamic ids = json['cashIds'];
     if (ids is List) s.cashIds.addAll(ids.map((e) => e.toString()));
+    s.paymentMethodsFp = json['paymentMethodsFp']?.toString() ?? '';
     final dynamic marks = json['marks'];
     if (marks is Map) {
       for (final e in marks.entries) {
@@ -104,6 +110,7 @@ class SyncState {
 ///     sales/{saleId}             append-only: the sale as first synced
 ///     saleRevisions/{id}         append-only: each later version of a sale
 ///     cashEntries/{entryId}      append-only cash book entries
+///     settings/paymentMethods    the payment methods (whole list, newest wins)
 ///
 /// Stock is never uploaded as a value once a product exists in the cloud:
 /// each device uploads only its own changes as `FieldValue.increment`, so
@@ -121,6 +128,7 @@ class CloudSync {
     'sales',
     'saleRevisions',
     'cashEntries',
+    'settings',
   ];
 
   final ValueNotifier<String?> lastError = ValueNotifier<String?>(null);
@@ -355,6 +363,10 @@ class CloudSync {
             cash.add(e);
             _state.cashIds.add(e.id);
           }
+        case 'settings':
+          if (doc.id == paymentMethodsDoc) {
+            changed |= _applyPaymentMethods(data);
+          }
       }
     }
     if (sales.isNotEmpty) changed |= _applySales(sales);
@@ -554,6 +566,10 @@ class CloudSync {
       }
       _queueSales(writes, db, uid);
       _queueCash(writes, db, uid);
+      // After the first download, so another device's list isn't replaced
+      // by this device's untouched defaults.
+      if (_state.initialPullDone) _queuePaymentMethods(writes, db, uid);
+      if (_state.initialPullDone) _queuePaymentMethods(writes, db, uid);
       if (writes.isEmpty) return;
 
       // Remember what is being uploaded before the writes are queued, so a
@@ -682,6 +698,46 @@ class CloudSync {
         );
       }
     }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Payment methods (settings/paymentMethods): the whole list, newest wins
+  // ---------------------------------------------------------------------------
+
+  /// Document id of the store's payment methods in `settings`.
+  static const String paymentMethodsDoc = 'paymentMethods';
+
+  void _queuePaymentMethods(
+    List<Future<void> Function()> writes,
+    FirebaseFirestore db,
+    String uid,
+  ) {
+    final String encoded = PaymentMethods.encode();
+    if (encoded == _state.paymentMethodsFp) return;
+    _state.paymentMethodsFp = encoded;
+    writes.add(
+      () => _col(db, uid, 'settings').doc(paymentMethodsDoc).set({
+        'json': encoded,
+        'updatedAt': PaymentMethods.updatedAt.toUtc().toIso8601String(),
+        'serverUpdatedAt': FieldValue.serverTimestamp(),
+      }),
+    );
+  }
+
+  /// Applies the payment methods from the store database when they are
+  /// newer than this device's (an untouched default list always loses).
+  bool _applyPaymentMethods(Map<String, dynamic> data) {
+    final String encoded = data['json']?.toString() ?? '';
+    final (List<PaymentMethod>, DateTime)? remote = PaymentMethods.decode(
+      encoded,
+    );
+    if (remote == null) return false;
+    _state.paymentMethodsFp = encoded;
+    final bool newer = remote.$2.isAfter(PaymentMethods.updatedAt);
+    if (!newer || PaymentMethods.encode() == encoded) return false;
+    PaymentMethods.load(remote.$1, remote.$2);
+    AppData.instance.saveSoon(); // keep it on this device too
+    return true;
   }
 
   void _queueCash(

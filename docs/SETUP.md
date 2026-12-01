@@ -31,8 +31,8 @@ Optional: `APP_CHECK_WEB_SITE_KEY` (reCAPTCHA v3 site key, see §5).
 | | Shopkeeper database | Store database |
 |---|---|---|
 | Firebase project | the app's own (`shopkeeper-pos-8cf87`) | each shop's own project |
-| Holds | Shopkeeper accounts: email, **store profile and tills**, **payment methods**, each platform's store database settings | **products, discounts, sales, sale revisions, cash book** |
-| Written when | store setup finishes; store details, tills or payment methods change | products, discounts, sales, refunds, cash entries change |
+| Holds | Shopkeeper accounts: email, **store profile and tills**, each platform's store database settings | **products, discounts, sales, sale revisions, cash book, payment methods** |
+| Written when | store setup finishes; store details or tills change | products, discounts, sales, refunds, cash entries or payment methods change |
 | Path | `users/{uid}` (one document per account) | `users/{storeUid}/…` collections |
 | Rules | `firestore.shopkeeper.rules` | `firestore.rules` |
 
@@ -47,7 +47,7 @@ and setup stops with that instruction (nothing is registered).
 
 - **Sign in with Google** → is the Google account registered in the
   Shopkeeper database?
-  - **yes** → its store profile, tills and payment methods load from the
+  - **yes** → its store profile and tills load from the
     account; this device connects to the account's store database (the
     settings saved with the account for this platform) → **home**. If the
     account has no settings for this platform yet, the store database step
@@ -102,6 +102,7 @@ users/{uid}/discounts/{id}     one per discount; `remainingUses` counter
 users/{uid}/sales/{saleId}     the sale as first synced (never updated)
 users/{uid}/saleRevisions/{id} each later version (refund, exchange, void)
 users/{uid}/cashEntries/{id}   cash book entries (never updated)
+users/{uid}/settings/paymentMethods  payment methods (whole list; newest change wins)
 users/{uid}/data/catalog       old single-document catalogue (migrated once)
 ```
 
@@ -292,6 +293,22 @@ reports show it.
   A device whose till was removed is asked to choose again.
 - A new store starts with "Till 1"; a device without a till is asked to pick
   one when it opens the main screen.
+
+## 7b. Payment methods
+
+Profile → **Payment methods**: *Add new method* (pick Cash, Card,
+Contactless, Bank Transfer, Mobile Wallet, … or type a name), switch methods
+on/off for checkout, rename or delete them. At least one stays on. A new
+store starts with **Cash** and **Card**; a store from an older version starts
+with those plus every method its past sales used. Methods an older version
+kept in the Shopkeeper account move to the store database the next time the
+account opens.
+
+They are saved with the store and synced through the store database
+(`settings/paymentMethods`), so every device of the shop shows the same
+methods; if two devices change them at once, the newest change wins.
+Checkout offers only the methods that are on; the method used is recorded on
+the sale and printed on the receipt (screen, PDF and thermal printer).
 
 ## 8. Where data is stored on the device
 

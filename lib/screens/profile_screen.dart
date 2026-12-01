@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:shopkeeper/payments/payment_methods_card.dart';
 import 'package:shopkeeper/printing/printer_settings.dart';
 import 'package:shopkeeper/services/app_data.dart';
 import 'package:shopkeeper/services/app_flow.dart';
@@ -105,19 +106,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
   int get _lowStockCount => Products.products
       .where((p) => p is Map && ((p['stock'] as num?) ?? 0) <= _lowStockLimit)
       .length;
-
-  IconData _iconForMethod(String method) {
-    switch (method.toLowerCase()) {
-      case 'cash':
-        return Icons.payments_outlined;
-      case 'bkash':
-        return Icons.phone_android;
-      case 'card':
-        return Icons.credit_card;
-      default:
-        return Icons.account_balance_outlined;
-    }
-  }
 
   // ---------------------------------------------------------------------------
   // Small building blocks
@@ -618,9 +606,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
   Widget _buildStoreSettings() {
     final String activeCurrency = Currencies.selectedSymbol;
     final String taxLabel = _formatTaxRate(Amounts.defaultTax);
-    final List<String> methods = PaymentMethods.methods.isNotEmpty
-        ? PaymentMethods.methods
-        : ['Cash'];
 
     return _surfaceCard(
       child: Column(
@@ -632,38 +617,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
               const SizedBox(width: 8),
               _settingTile('Default VAT', taxLabel),
               const SizedBox(width: 8),
-              _settingTile('Receipt prefix', CustomTexts.storeNamePrefix),
+              _settingTile('Shop prefix', CustomTexts.storeNamePrefix),
             ],
-          ),
-          const SizedBox(height: 14),
-          Text(
-            'Payment methods',
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w600,
-              color: context.pal.textMuted,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: methods
-                .map(
-                  (method) => Chip(
-                    avatar: Icon(
-                      _iconForMethod(method),
-                      size: 16,
-                      color: _primary,
-                    ),
-                    label: Text(method, style: const TextStyle(fontSize: 12)),
-                    backgroundColor: _primary.withValues(alpha: 0.06),
-                    side: BorderSide.none,
-                    shape: const StadiumBorder(),
-                    visualDensity: VisualDensity.compact,
-                  ),
-                )
-                .toList(),
           ),
         ],
       ),
@@ -861,6 +816,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
               _sectionTitle('Store settings'),
               const SizedBox(height: 10),
               _buildStoreSettings(),
+              const SizedBox(height: 10),
+              const PaymentMethodsCard(),
               const SizedBox(height: 10),
               _buildPrinterTile(),
               const SizedBox(height: 10),

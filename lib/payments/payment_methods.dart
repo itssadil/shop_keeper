@@ -1,0 +1,261 @@
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+
+/// A way the shop takes money (Cash, Card, …), offered at checkout when
+/// [enabled].
+@immutable
+class PaymentMethod {
+  const PaymentMethod({
+    required this.id,
+    required this.name,
+    this.enabled = true,
+  });
+
+  factory PaymentMethod.named(String name, {bool enabled = true}) =>
+      PaymentMethod(id: idFor(name), name: name.trim(), enabled: enabled);
+
+  final String id;
+  final String name;
+  final bool enabled;
+
+  /// A stable id from the name ("Bank Transfer" → "bank-transfer").
+  static String idFor(String name) => name
+      .trim()
+      .toLowerCase()
+      .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
+      .replaceAll(RegExp(r'^-+|-+$'), '');
+
+  PaymentMethod copyWith({String? name, bool? enabled}) => PaymentMethod(
+    id: id,
+    name: name ?? this.name,
+    enabled: enabled ?? this.enabled,
+  );
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'name': name,
+    'enabled': enabled,
+  };
+
+  static PaymentMethod? fromJson(dynamic json) {
+    if (json is String && json.trim().isNotEmpty) {
+      return PaymentMethod.named(json);
+    }
+    if (json is! Map) return null;
+    final String name = json['name']?.toString().trim() ?? '';
+    if (name.isEmpty) return null;
+    final String id = json['id']?.toString() ?? '';
+    return PaymentMethod(
+      id: id.isEmpty ? idFor(name) : id,
+      name: name,
+      enabled: json['enabled'] != false,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is PaymentMethod &&
+      other.id == id &&
+      other.name == name &&
+      other.enabled == enabled;
+
+  @override
+  int get hashCode => Object.hash(id, name, enabled);
+}
+
+/// A payment method change that isn't allowed, with a message for the
+/// screen.
+class PaymentMethodException implements Exception {
+  const PaymentMethodException(this.message);
+  final String message;
+  @override
+  String toString() => message;
+}
+
+/// The loaded store's payment methods. They belong to the store database:
+/// saved with the store on this device and synced (as one document,
+/// `settings/paymentMethods`) to every device of the shop. When two devices
+/// change them, the newest change ([updatedAt]) wins.
+class PaymentMethods {
+  PaymentMethods._();
+
+  /// Offered by "Add new method"; any other name can be typed too.
+  static const List<String> presets = [
+    'Cash',
+    'Card',
+    'Contactless',
+    'Bank Transfer',
+    'Mobile Wallet',
+    'bKash',
+    'Cheque',
+    'Gift Voucher',
+  ];
+
+  /// What a new store starts with.
+  static const List<String> starter = ['Cash', 'Card'];
+
+  /// The stamp of a list nobody has edited yet: older than any real change,
+  /// so a saved or synced list always replaces it.
+  static final DateTime unsetStamp = DateTime.utc(2000);
+
+  static final ValueNotifier<List<PaymentMethod>> notifier = ValueNotifier(
+    starterList(),
+  );
+
+  static DateTime _updatedAt = unsetStamp;
+  static DateTime get updatedAt => _updatedAt;
+
+  /// Called after every edit (AppData saves, CloudSync uploads).
+  static VoidCallback? onChanged;
+
+  static List<PaymentMethod> get all => notifier.value;
+
+  /// Names offered at checkout: the enabled methods (never empty).
+  static List<String> get methods {
+    final List<String> names = [
+      for (final PaymentMethod m in all)
+        if (m.enabled) m.name,
+    ];
+    return names.isEmpty ? const ['Cash'] : names;
+  }
+
+  /// The starter methods plus [extra] names (e.g. methods past sales used).
+  static List<PaymentMethod> starterList([Iterable<String> extra = const []]) {
+    final List<PaymentMethod> list = [];
+    for (final String name in [...starter, ...extra]) {
+      final String clean = name.trim();
+      if (clean.isEmpty) continue;
+      if (list.any((m) => m.name.toLowerCase() == clean.toLowerCase())) {
+        continue;
+      }
+      list.add(PaymentMethod.named(clean));
+    }
+    return list;
+  }
+
+  /// Replaces the list (loading a store, or a change from another device).
+  static void load(List<PaymentMethod> list, DateTime stamp) {
+    notifier.value = List.unmodifiable(
+      list.isEmpty ? starterList() : list,
+    );
+    _updatedAt = stamp;
+  }
+
+  /// Back to a new store's list (no store loaded).
+  static void reset() => load(starterList(), unsetStamp);
+
+  /// The list as saved and synced.
+  static String encode([List<PaymentMethod>? list, DateTime? stamp]) =>
+      jsonEncode({
+        'updatedAt': (stamp ?? _updatedAt).toUtc().toIso8601String(),
+        'methods': [for (final PaymentMethod m in list ?? all) m.toJson()],
+      });
+
+  /// Reads [encode]'s output (or a plain list of names).
+  static (List<PaymentMethod>, DateTime)? decode(String? raw) {
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      final dynamic data = jsonDecode(raw);
+      final dynamic list = data is Map ? data['methods'] : data;
+      if (list is! List) return null;
+      final List<PaymentMethod> methods = [
+        for (final dynamic m in list) ?PaymentMethod.fromJson(m),
+      ];
+      if (methods.isEmpty) return null;
+      final DateTime stamp = data is Map
+          ? (DateTime.tryParse(data['updatedAt']?.toString() ?? '') ??
+                unsetStamp)
+          : unsetStamp;
+      return (methods, stamp);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Editing (Profile → Payment methods)
+  // ---------------------------------------------------------------------------
+
+  /// Adds [name] (enabled). An existing method of that name is enabled
+  /// again instead of added twice.
+  static void add(String name) {
+    final String clean = name.trim();
+    if (clean.isEmpty) {
+      throw const PaymentMethodException('Enter a payment method name.');
+    }
+    if (clean.length > 30) {
+      throw const PaymentMethodException('Use at most 30 characters.');
+    }
+    final int existing = all.indexWhere(
+      (m) => m.name.toLowerCase() == clean.toLowerCase(),
+    );
+    if (existing >= 0) {
+      if (all[existing].enabled) {
+        throw PaymentMethodException('"$clean" is already a payment method.');
+      }
+      _save([
+        for (int i = 0; i < all.length; i++)
+          i == existing ? all[i].copyWith(enabled: true) : all[i],
+      ]);
+      return;
+    }
+    String id = PaymentMethod.idFor(clean);
+    if (id.isEmpty || all.any((m) => m.id == id)) {
+      id = '${id.isEmpty ? 'method' : id}-${DateTime.now().millisecondsSinceEpoch}';
+    }
+    _save([...all, PaymentMethod(id: id, name: clean)]);
+  }
+
+  static void rename(String id, String name) {
+    final String clean = name.trim();
+    if (clean.isEmpty) {
+      throw const PaymentMethodException('Enter a payment method name.');
+    }
+    if (all.any(
+      (m) => m.id != id && m.name.toLowerCase() == clean.toLowerCase(),
+    )) {
+      throw PaymentMethodException('"$clean" is already a payment method.');
+    }
+    _save([
+      for (final PaymentMethod m in all) m.id == id ? m.copyWith(name: clean) : m,
+    ]);
+  }
+
+  /// Turns a method on or off at checkout. The last enabled method can't be
+  /// turned off, so checkout always has one.
+  static void setEnabled(String id, bool enabled) {
+    if (!enabled && _isLastEnabled(id)) {
+      throw const PaymentMethodException(
+        'Keep at least one payment method turned on for checkout.',
+      );
+    }
+    _save([
+      for (final PaymentMethod m in all)
+        m.id == id ? m.copyWith(enabled: enabled) : m,
+    ]);
+  }
+
+  /// Deletes a method (past sales keep its name). Not the last enabled one.
+  static void remove(String id) {
+    if (_isLastEnabled(id)) {
+      throw const PaymentMethodException(
+        'Keep at least one payment method turned on for checkout.',
+      );
+    }
+    _save([
+      for (final PaymentMethod m in all)
+        if (m.id != id) m,
+    ]);
+  }
+
+  static bool _isLastEnabled(String id) {
+    final List<PaymentMethod> enabled = all.where((m) => m.enabled).toList();
+    return enabled.length == 1 && enabled.single.id == id;
+  }
+
+  static void _save(List<PaymentMethod> list) {
+    load(list, DateTime.now().toUtc());
+    onChanged?.call();
+  }
+}

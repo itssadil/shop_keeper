@@ -8,9 +8,9 @@ web and Windows.
   network), all identical.
 - Cash book with shifts and end-of-day (Z) reports.
 - Multiple tills per store, each optionally protected by a PIN.
-- Two databases: the Shopkeeper database (accounts, store details, tills,
-  payment methods) and each shop's own Firebase project (products,
-  discounts, sales, cash book). Sign in with the same Google account on
+- Two databases: the Shopkeeper database (accounts, store details, tills)
+  and each shop's own Firebase project (products, discounts, sales, cash
+  book, payment methods). Sign in with the same Google account on
   every device and they share one store, in sync.
 - A demo store that resets every time and saves nothing.
 

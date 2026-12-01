@@ -20,7 +20,7 @@ class ShopkeeperAccount {
     this.displayName = '',
     this.storeSetupComplete = false,
     this.storeDatabases = const {},
-    this.paymentMethods = const [],
+    this.legacyPaymentMethods = const [],
   });
 
   final String uid;
@@ -35,8 +35,9 @@ class ShopkeeperAccount {
   /// device of the shop connects on its own after sign-in.
   final Map<String, FirebaseUserConfig> storeDatabases;
 
-  /// App settings: the payment methods offered at checkout.
-  final List<String> paymentMethods;
+  /// Payment methods an older version kept here (`appSettings`). They now
+  /// live in the store database; this is read once to move them there.
+  final List<String> legacyPaymentMethods;
 
   /// This Google account already has a store.
   bool get isRegistered => storeSetupComplete || profile.setupComplete;
@@ -64,7 +65,7 @@ class ShopkeeperAccount {
                 Map<String, dynamic>.from(e.value as Map),
               ),
       },
-      paymentMethods: [
+      legacyPaymentMethods: [
         if (rawSettings is Map && rawSettings['paymentMethods'] is List)
           for (final dynamic m in rawSettings['paymentMethods'] as List)
             if (m.toString().trim().isNotEmpty) m.toString(),
@@ -84,10 +85,10 @@ class DuplicateAccountFailure extends AuthFailure {
   final String storeName;
 }
 
-/// The Shopkeeper database: accounts (user, store profile, tills, payment
-/// methods, store database settings). Store data (products, discounts,
-/// sales, cash book) is never written here; that goes to the store
-/// database through CloudSync.
+/// The Shopkeeper database: accounts (user, store profile, tills, store
+/// database settings). Store data (products, discounts, sales, cash book,
+/// payment methods) is never written here; that goes to the store database
+/// through CloudSync.
 class ShopkeeperAccounts {
   ShopkeeperAccounts._();
   static final ShopkeeperAccounts instance = ShopkeeperAccounts._();
@@ -150,7 +151,6 @@ class ShopkeeperAccounts {
   Future<void> register({
     required User user,
     required StoreProfile profile,
-    required List<String> paymentMethods,
     FirebaseUserConfig? storeDatabase,
   }) async {
     final FirebaseFirestore db = _requireDb();
@@ -178,7 +178,6 @@ class ShopkeeperAccounts {
         'storeDatabases': {
           if (storeDatabase != null) platformKey: storeDatabase.toJson(),
         },
-        'appSettings': {'paymentMethods': paymentMethods},
         'createdAt': FieldValue.serverTimestamp(),
         'updatedAt': FieldValue.serverTimestamp(),
       }, SetOptions(merge: true));
@@ -191,6 +190,14 @@ class ShopkeeperAccounts {
       'storeDatabases': {platformKey: config.trimmed().toJson()},
       'updatedAt': FieldValue.serverTimestamp(),
     }, SetOptions(merge: true)).timeout(_timeout);
+  }
+
+  /// Removes the old payment methods field once they were moved to the
+  /// store database.
+  Future<void> clearLegacyPaymentMethods(String uid) async {
+    await _doc(_requireDb(), uid).update({
+      'appSettings': FieldValue.delete(),
+    }).timeout(_timeout);
   }
 
   /// Starts saving and receiving profile changes for [uid].
@@ -233,12 +240,8 @@ class ShopkeeperAccounts {
     }
   }
 
-  /// A newer profile (from another device) replaces this device's copy;
-  /// payment methods follow the account.
+  /// A newer profile (from another device) replaces this device's copy.
   void _applyRemote(ShopkeeperAccount account) {
-    if (account.paymentMethods.isNotEmpty) {
-      AppData.instance.setPaymentMethods(account.paymentMethods);
-    }
     final StoreProfile remote = account.profile;
     final StoreProfile local = StoreProfileState.current;
     final bool newer = (remote.updatedAt ?? DateTime(2000)).isAfter(

@@ -9,14 +9,6 @@ class Cart {
   static bool defaultDiscountApplied = false;
 }
 
-/// Payment methods offered at checkout. They are app settings kept with the
-/// Shopkeeper account; [defaults] apply until an account is loaded.
-class PaymentMethods {
-  static const List<String> defaults = ['Cash', 'bKash', 'Card', 'Bank Transfer'];
-
-  static final List<String> methods = List.of(defaults);
-}
-
 /// Sales of the loaded store, newest first.
 class History {
   static final ValueNotifier<List> historyNotifier = ValueNotifier<List>([]);

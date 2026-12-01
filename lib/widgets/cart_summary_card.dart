@@ -3,6 +3,7 @@ import 'package:shopkeeper/theme/app_widgets.dart';
 import 'package:shopkeeper/utils/amounts.dart';
 import 'package:shopkeeper/utils/currencies.dart';
 import 'package:shopkeeper/utils/custom_texts.dart';
+import 'package:shopkeeper/payments/payment_methods.dart';
 import 'package:shopkeeper/utils/lists.dart';
 import 'package:shopkeeper/utils/product_pricing_helper.dart';
 import 'package:shopkeeper/theme/app_theme.dart';
@@ -41,11 +42,12 @@ class _CartSummaryCardState extends State<CartSummaryCard> {
   @override
   void initState() {
     super.initState();
+    // Only the store's enabled methods; Cash first when it is one.
     _selectedPaymentMethod = PaymentMethods.methods.contains('Cash')
         ? 'Cash'
-        : (PaymentMethods.methods.isNotEmpty
-        ? PaymentMethods.methods.first
-        : 'Cash');
+        : PaymentMethods.methods.first;
+    // Methods changed in Profile (or on another device): refresh.
+    PaymentMethods.notifier.addListener(_onMethodsChanged);
     _syncAdditionalDiscountFromCart();
     _tenderedController.text = widget.grandTotal.toStringAsFixed(2);
   }
@@ -60,8 +62,13 @@ class _CartSummaryCardState extends State<CartSummaryCard> {
     }
   }
 
+  void _onMethodsChanged() {
+    if (mounted) setState(() {});
+  }
+
   @override
   void dispose() {
+    PaymentMethods.notifier.removeListener(_onMethodsChanged);
     _tenderedController.dispose();
     _extraDiscountController.dispose();
     super.dispose();
@@ -245,9 +252,7 @@ class _CartSummaryCardState extends State<CartSummaryCard> {
     final String taxLabel = _formatTaxRateLabel(Amounts.defaultTax);
     final List<String> ineligibleMsgs = _ineligibleDiscountMessages(currency);
 
-    final List<String> availableMethods = PaymentMethods.methods.isNotEmpty
-        ? PaymentMethods.methods
-        : ['Cash'];
+    final List<String> availableMethods = PaymentMethods.methods;
     final String activeMethod = availableMethods.contains(_selectedPaymentMethod)
         ? _selectedPaymentMethod
         : availableMethods.first;

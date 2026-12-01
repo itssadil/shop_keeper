@@ -3,11 +3,12 @@ rules_version = '2';
 // Shopkeeper database (the app's own Firebase project): accounts only.
 //
 // users/{uid} holds a Shopkeeper account: email, store profile and tills,
-// app settings (payment methods) and each platform's store database
-// settings. Only the signed-in owner can read or write it.
+// and each platform's store database settings. Only the signed-in owner can
+// read or write it.
 //
-// Products, discounts, sales and the cash book are NOT kept here; they live
-// in each shop's own project (its store database, see firestore.rules).
+// Products, discounts, sales, the cash book and payment methods are NOT
+// kept here; they live in each shop's own project (its store database, see
+// firestore.rules).
 //
 // If this project is also used as a shop's store database, publish
 // firestore.rules instead: it allows the same account document plus the

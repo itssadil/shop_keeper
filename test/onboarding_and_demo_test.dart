@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shopkeeper/cashbook/cash_book.dart';
+import 'package:shopkeeper/payments/payment_methods.dart';
 import 'package:shopkeeper/screens/setup_firebase_screen.dart';
 import 'package:shopkeeper/screens/setup_sign_in_screen.dart';
 import 'package:shopkeeper/screens/store_profile_setup_screen.dart';
@@ -190,7 +191,7 @@ void main() {
       );
       expect(DemoStore.sampleProducts(), isNotEmpty);
       expect(DemoStore.sampleDiscounts(), isNotEmpty);
-      expect(PaymentMethods.methods, PaymentMethods.defaults);
+      expect(PaymentMethods.methods, PaymentMethods.starter);
     });
   });
 
@@ -264,7 +265,8 @@ void main() {
       expect(acc?['storeSetupComplete'], isTrue);
       expect((acc?['storeProfile'] as Map)['name'], 'Real Shop');
       expect(acc?['email'], 'owner-1@example.com');
-      expect((acc?['appSettings'] as Map)['paymentMethods'], isNotEmpty);
+      // Payment methods are not part of the Shopkeeper account.
+      expect(acc?['appSettings'], isNull);
 
       // Nothing about the account or the store profile in the store
       // database.
@@ -274,6 +276,17 @@ void main() {
           .doc('store-owner-1')
           .get();
       expect(storeDoc.data()?['storeProfile'], isNull);
+
+      // The new store's payment methods (Cash, Card) are in its store
+      // database.
+      final DocumentSnapshot<Map<String, dynamic>> methods = await storeDb
+          .collection('users')
+          .doc('store-owner-1')
+          .collection('settings')
+          .doc('paymentMethods')
+          .get();
+      expect(methods.data()?['json'], contains('"Cash"'));
+      expect(methods.data()?['json'], contains('"Card"'));
     });
 
     test('editing store details updates the Shopkeeper database, not the '
@@ -499,18 +512,14 @@ void main() {
             updatedAt: DateTime(2026, 6, 1),
           ).toJson(),
           'storeSetupComplete': true,
-          'appSettings': {
-            'paymentMethods': ['Cash', 'Card'],
-          },
         });
 
-    test('a registered account opens home with its Shopkeeper settings', () async {
+    test('a registered account opens home with its store profile', () async {
       await registered('shop-a', 'Shop A');
       googleWill(googleLogin('shop-a'));
 
       expect(await flow.signInWithGoogle(), AppRoutes.home);
       expect(StoreProfileState.current.name, 'Shop A');
-      expect(PaymentMethods.methods, ['Cash', 'Card']);
       expect(flow.canOpenHome, isTrue);
       expect(googlePrompts, 1, reason: 'one Google sign-in opens both');
 
@@ -518,6 +527,53 @@ void main() {
       await AppData.instance.closeAccount();
       expect(await flow.resolveStartRoute(), AppRoutes.home);
       expect(StoreProfileState.current.name, 'Shop A');
+    });
+
+    test('payment methods an older version kept in the Shopkeeper account '
+        'move to the store database', () async {
+      await registered('shop-old', 'Old Shop');
+      await shopkeeperDb.collection('users').doc('shop-old').update({
+        'appSettings': {
+          'paymentMethods': ['Cash', 'Bank Transfer'],
+        },
+      });
+      googleWill(googleLogin('shop-old'));
+
+      expect(await flow.signInWithGoogle(), AppRoutes.home);
+      expect(PaymentMethods.methods, ['Cash', 'Bank Transfer']);
+      expect((await account('shop-old'))?['appSettings'], isNull);
+      await AppData.instance.saveNow();
+      await settle();
+      final methods = await storeDb
+          .collection('users')
+          .doc('store-shop-old')
+          .collection('settings')
+          .doc('paymentMethods')
+          .get();
+      expect(methods.data()?['json'], contains('"Bank Transfer"'));
+    });
+
+    test("a new device takes the store database's payment methods", () async {
+      await registered('shop-c', 'Shop C');
+      await storeDb
+          .collection('users')
+          .doc('store-shop-c')
+          .collection('settings')
+          .doc('paymentMethods')
+          .set({
+            'json': PaymentMethods.encode([
+              PaymentMethod.named('Cash'),
+              PaymentMethod.named('Mobile Wallet'),
+              PaymentMethod.named('Card', enabled: false),
+            ], DateTime.utc(2026, 11, 1)),
+            'serverUpdatedAt': Timestamp.now(),
+          });
+      googleWill(googleLogin('shop-c'));
+
+      await flow.signInWithGoogle();
+      await settle();
+      expect(PaymentMethods.methods, ['Cash', 'Mobile Wallet']);
+      expect(PaymentMethods.all.map((m) => m.name), contains('Card'));
     });
 
     test('an unregistered account goes to store setup, signed out', () async {
@@ -542,7 +598,7 @@ void main() {
 
       await flow.signOut();
       expect(Products.products, isEmpty);
-      expect(PaymentMethods.methods, PaymentMethods.defaults);
+      expect(PaymentMethods.methods, PaymentMethods.starter);
 
       googleWill(googleLogin('shop-b'));
       await flow.signInWithGoogle();

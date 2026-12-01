@@ -15,7 +15,7 @@ import 'package:shopkeeper/services/local_store.dart';
 import 'package:shopkeeper/services/shopkeeper_accounts.dart';
 import 'package:shopkeeper/services/store_profile.dart';
 import 'package:shopkeeper/tills/till_service.dart';
-import 'package:shopkeeper/utils/lists.dart';
+import 'package:shopkeeper/payments/payment_methods.dart';
 
 /// Named routes used across the app.
 class AppRoutes {
@@ -43,9 +43,9 @@ class AppRoutes {
 ///
 /// Two databases:
 /// - the **Shopkeeper database** (the app's project): the account, store
-///   profile, tills, payment methods and which store database to use;
+///   profile, tills and which store database to use;
 /// - the **store database** (the shop's own project): products, discounts,
-///   sales and the cash book.
+///   sales, the cash book and payment methods.
 ///
 /// One Google sign-in opens both.
 ///
@@ -307,7 +307,7 @@ class AppFlow {
         found.profile.copyWith(setupComplete: true),
       );
     }
-    AppData.instance.setPaymentMethods(found.paymentMethods);
+    await _moveLegacyPaymentMethods(found);
     ShopkeeperAccounts.instance.start(user.uid);
 
     // This account's store database: switch this device to it, so data of
@@ -322,6 +322,25 @@ class AppFlow {
       if (error != null) _notice = error;
     }
     return _connectStoreDatabase(user, login: login);
+  }
+
+  /// An older version kept payment methods in the Shopkeeper account. They
+  /// belong to the store database now: take them over (unless this store
+  /// already has its own list) and remove them from the account.
+  Future<void> _moveLegacyPaymentMethods(ShopkeeperAccount found) async {
+    if (found.legacyPaymentMethods.isEmpty) return;
+    if (PaymentMethods.updatedAt == PaymentMethods.unsetStamp) {
+      PaymentMethods.load(
+        [for (final String m in found.legacyPaymentMethods) PaymentMethod.named(m)],
+        DateTime.now().toUtc(),
+      );
+      AppData.instance.saveSoon(); // saved here, then synced
+    }
+    try {
+      await ShopkeeperAccounts.instance.clearLegacyPaymentMethods(found.uid);
+    } catch (e, st) {
+      ErrorReporter.instance.report(e, st, context: 'Shopkeeper account');
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -502,7 +521,6 @@ class AppFlow {
       await ShopkeeperAccounts.instance.register(
         user: login.user,
         profile: profile,
-        paymentMethods: List.of(PaymentMethods.methods),
         storeDatabase: FirebaseService.instance.savedUserConfig,
       );
     } on DuplicateAccountFailure {
@@ -530,7 +548,6 @@ class AppFlow {
           ShopkeeperAccounts.platformKey:
               FirebaseService.instance.savedUserConfig!,
       },
-      paymentMethods: List.of(PaymentMethods.methods),
     );
     ShopkeeperAccounts.instance.start(login.user.uid);
     _startStoreSync(store, login.user.uid);
