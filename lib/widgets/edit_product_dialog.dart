@@ -6,6 +6,8 @@ import 'package:shopkeeper/utils/lists.dart';
 import 'package:shopkeeper/utils/product_pricing_helper.dart';
 import 'package:shopkeeper/utils/product_promo_helper.dart';
 import 'package:shopkeeper/widgets/free_item_discount_section.dart';
+import 'package:shopkeeper/widgets/members_only_switch.dart';
+import 'package:shopkeeper/widgets/print_barcode_sheet.dart';
 import 'package:shopkeeper/widgets/quantity_stock_field.dart';
 import 'package:shopkeeper/theme/app_theme.dart';
 
@@ -45,6 +47,9 @@ class _EditProductDialogState extends State<EditProductDialog> {
   late String discountType;
   late String expiryType; // 'manual' | 'calendar' | 'limited'
   late bool isDiscountActive;
+
+  /// The product's discount only applies with a verified member card.
+  late bool membersOnly;
   DateTime? selectedExpiryDate;
   String? errorMessage;
   String discountTitleName = 'Discount (%)';
@@ -75,6 +80,7 @@ class _EditProductDialogState extends State<EditProductDialog> {
     expiryType = ProductPricingHelper.expiryTypeFor(product);
     selectedExpiryDate = ProductPricingHelper.expiryDateFor(product);
     isDiscountActive = product['isActive'] != false;
+    membersOnly = product['membersOnly'] == true;
 
     final int freeQty = ((product['freeProductQty'] as num?)?.toInt() ?? 1)
         .clamp(1, 999999);
@@ -234,6 +240,7 @@ class _EditProductDialogState extends State<EditProductDialog> {
       product['price'] =
           double.tryParse(priceController.text.trim()) ?? product['price'];
       product['stock'] = int.tryParse(stockController.text.trim()) ?? 0;
+      product['membersOnly'] = membersOnly;
     }
 
     product['discountType'] = discountType;
@@ -487,6 +494,24 @@ class _EditProductDialogState extends State<EditProductDialog> {
                 labelText: isDiscount ? 'Discount Title' : 'Product Title',
               ),
             ),
+            if ((product['barcode']?.toString() ?? '').isNotEmpty &&
+                product['barcode'] != Discounts.additionalDiscountBarcode)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  key: const Key('print-barcode-button'),
+                  onPressed: () => showPrintBarcodeSheet(
+                    context,
+                    name: nameController.text.trim(),
+                    barcode: product['barcode'].toString(),
+                    caption: isDiscount
+                        ? ''
+                        : '${Currencies.selectedSymbol}${priceController.text.trim()}',
+                  ),
+                  icon: const Icon(Icons.qr_code_2_rounded, size: 18),
+                  label: Text('Print barcode (${product['barcode']})'),
+                ),
+              ),
             const SizedBox(height: 10),
             if (isDiscount) ...[
               CustomTexts.subTitleText(title: 'Discount Type'),
@@ -537,6 +562,10 @@ class _EditProductDialogState extends State<EditProductDialog> {
               const SizedBox(height: 10),
               CustomTexts.subTitleText(title: 'Discounts'),
               const SizedBox(height: 8),
+              MembersOnlySwitch(
+                value: membersOnly,
+                onChanged: (v) => setState(() => membersOnly = v),
+              ),
               Row(
                 children: List.generate(optionLabels.length, (i) {
                   final bool isSelected = selectedOption == i;

@@ -83,6 +83,11 @@ Firebase project**, with copy buttons:
 5. Copy that app's `firebaseConfig` snippet → *Paste config snippet* →
    **Save and connect**. The settings are saved with the account, so the
    shop's other devices of the same platform connect on their own.
+   Android and the desktop apps use the **Web app** settings when no
+   settings of their own were saved, so one Web app is enough for every
+   device. To use a separate Android app, open **Store database** on the
+   phone and save its own snippet: it then overrides the web settings for
+   Android (the screen says when the web settings are in use).
 
 These values identify the project; they are not passwords. Access is
 protected by the Firestore rules (and App Check once enforced).
@@ -102,10 +107,12 @@ protected by the Firestore rules (and App Check once enforced).
 ```
 users/{uid}/products/{id}      one per product; `stock` is an atomic counter
 users/{uid}/discounts/{id}     one per discount; `remainingUses` counter
+users/{uid}/members/{id}       one per membership card (m-… barcode)
 users/{uid}/sales/{saleId}     the sale as first synced (never updated)
 users/{uid}/saleRevisions/{id} each later version (refund, exchange, void)
 users/{uid}/cashEntries/{id}   cash book entries (never updated)
 users/{uid}/settings/paymentMethods  payment methods (whole list; newest change wins)
+users/{uid}/settings/membershipPolicy  minimum spend / period (newest change wins)
 users/{uid}/data/catalog       old single-document catalogue (migrated once)
 ```
 
@@ -353,6 +360,49 @@ They are saved with the store and synced through the store database
 methods; if two devices change them at once, the newest change wins.
 Checkout offers only the methods that are on; the method used is recorded on
 the sale and printed on the receipt (screen, PDF and thermal printer).
+
+## 7c. Barcodes, labels and memberships
+
+**Barcode numbers.** Products and receipts keep plain numbers. Discounts
+get `d-` + 12 digits (e.g. `d-672903877892`) and membership cards `m-` + 12
+digits (e.g. `m-027828398290`). A new number is checked against every
+product, discount and membership card and redrawn on a clash. A product
+can't use a `d-`/`m-` barcode; a typed discount barcode must start with
+`d-`. Discounts made before this change keep their old barcodes.
+
+**Print barcode.** Edit Product / Edit Discount (and each member in See
+members) has **Print barcode**: a preview, the number of labels (1 by
+default) and **Print** with this device's receipt printer (system dialog /
+PDF, Bluetooth or network thermal printer), or **Save PDF**.
+
+**Members-only discounts.** Add/Edit Product has a **Members-only
+discount** switch (off by default). When on, the product's discount only
+applies once a member's card is verified for the sale; the sale records the
+member, and each line keeps whether the member price applied.
+
+**Profile → Membership:**
+
+- **See members**: search by name or card barcode, freeze/unfreeze, delete,
+  print a card barcode.
+- **Membership policy**: minimum spend (default 0 = off) over 3 or 6
+  months. A card spending less over that period is shown as
+  *Auto-frozen*. New and just-unfrozen cards get a full period first. Spend
+  is summed from the sales carrying the member (voids/refunds excluded).
+- **Add membership user**: name plus phone, email or both, and a new `m-…`
+  card number. A confirmation code goes to the phone or email (the member
+  chooses when both are given); the card is created once the code is typed in.
+
+**At the till:** scan an `m-…` card or type it in the Sell search bar and
+press Enter. A frozen or unknown card is refused with a warning. Otherwise
+the customer chooses phone or email, the code is confirmed, and a green
+banner shows the member; members-only discounts are unlocked for that sale.
+
+**How codes are sent:** this version opens the device's own messaging app
+(SMS) or email app with the code filled in; staff tap Send. Codes are 6
+digits, valid 10 minutes, 5 tries. Sending automatically needs an SMS/email
+service (e.g. the Firebase *Trigger Email* extension or Twilio); the app
+has one place to plug it in (`MemberCodeSender` in
+`lib/members/member_codes.dart`).
 
 ## 8. Where data is stored on the device
 

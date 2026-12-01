@@ -1,0 +1,503 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:shopkeeper/members/barcode_numbers.dart';
+import 'package:shopkeeper/members/member_codes.dart';
+import 'package:shopkeeper/members/membership.dart';
+import 'package:shopkeeper/services/app_data.dart';
+import 'package:shopkeeper/theme/app_theme.dart';
+import 'package:shopkeeper/utils/currencies.dart';
+import 'package:shopkeeper/utils/lists.dart';
+import 'package:shopkeeper/widgets/print_barcode_sheet.dart';
+
+/// "See members": search by name or card barcode, freeze/unfreeze, delete.
+class MembersScreen extends StatefulWidget {
+  const MembersScreen({super.key});
+
+  @override
+  State<MembersScreen> createState() => _MembersScreenState();
+}
+
+class _MembersScreenState extends State<MembersScreen> {
+  final TextEditingController _search = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    AppData.instance.remoteChanges.addListener(_refresh);
+    Membership.policy.addListener(_refresh);
+  }
+
+  @override
+  void dispose() {
+    AppData.instance.remoteChanges.removeListener(_refresh);
+    Membership.policy.removeListener(_refresh);
+    _search.dispose();
+    super.dispose();
+  }
+
+  void _refresh() {
+    if (mounted) setState(() {});
+  }
+
+  void _toggleFreeze(Map<String, dynamic> m, MemberStatus status) {
+    setState(() => Membership.setFrozen(m, !status.isFrozen));
+    AppData.instance.saveSoon();
+  }
+
+  Future<void> _delete(Map<String, dynamic> m) async {
+    final bool? yes = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Delete member?'),
+        content: Text(
+          '${m['name']} (${m['barcode']}) is removed and the card stops '
+          'working. Past sales keep the member\'s name.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            key: const Key('confirm-delete-member'),
+            onPressed: () => Navigator.of(context).pop(true),
+            child: Text('Delete', style: TextStyle(color: context.pal.danger)),
+          ),
+        ],
+      ),
+    );
+    if (yes != true) return;
+    setState(() => Membership.delete(m));
+    AppData.instance.saveSoon();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.pal;
+    final List<Map<String, dynamic>> found = Membership.search(_search.text);
+    final MembershipPolicy rule = Membership.policy.value;
+    final String currency = Currencies.selectedSymbol;
+    return Scaffold(
+      appBar: AppBar(title: Text('Members (${Members.members.length})')),
+      body: SafeArea(
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+              child: TextField(
+                key: const Key('member-search'),
+                controller: _search,
+                onChanged: (_) => setState(() {}),
+                decoration: const InputDecoration(
+                  prefixIcon: Icon(Icons.search_rounded),
+                  hintText: 'Search by name or card barcode',
+                ),
+              ),
+            ),
+            if (rule.enabled)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Text(
+                  'Cards spending under $currency${rule.minSpend.toStringAsFixed(0)} '
+                  'in ${rule.months} months are frozen automatically.',
+                  style: TextStyle(fontSize: 12, color: p.textMuted),
+                ),
+              ),
+            Expanded(
+              child: found.isEmpty
+                  ? Center(
+                      child: Text(
+                        Members.members.isEmpty
+                            ? 'No members yet.'
+                            : 'No member matches "${_search.text.trim()}".',
+                        style: TextStyle(color: p.textMuted),
+                      ),
+                    )
+                  : ListView.separated(
+                      padding: const EdgeInsets.all(16),
+                      itemCount: found.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 8),
+                      itemBuilder: (context, i) => _tile(found[i], currency),
+                    ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _tile(Map<String, dynamic> m, String currency) {
+    final p = context.pal;
+    final MemberStatus status = Membership.statusOf(m);
+    final double spend = Membership.recentSpend(m);
+    final String contact = [
+      if ((m['phone']?.toString() ?? '').isNotEmpty) m['phone'],
+      if ((m['email']?.toString() ?? '').isNotEmpty) m['email'],
+    ].join(' · ');
+    return Material(
+      key: Key('member-${m['barcode']}'),
+      color: p.surface,
+      borderRadius: BorderRadius.circular(12),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 10, 6, 10),
+        child: Row(
+          children: [
+            Icon(
+              status.isFrozen ? Icons.ac_unit_rounded : Icons.card_membership,
+              color: status.isFrozen ? p.warning : p.success,
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    m['name']?.toString() ?? '',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      color: p.textPrimary,
+                    ),
+                  ),
+                  Text(
+                    '${m['barcode']}  ·  ${status.label}',
+                    key: Key('member-status-${m['barcode']}'),
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: status.isFrozen ? p.warning : p.textMuted,
+                    ),
+                  ),
+                  if (contact.isNotEmpty)
+                    Text(
+                      contact,
+                      style: TextStyle(fontSize: 12, color: p.textMuted),
+                    ),
+                  Text(
+                    'Spent $currency${spend.toStringAsFixed(2)} in the last '
+                    '${Membership.policy.value.months} months',
+                    style: TextStyle(fontSize: 12, color: p.textMuted),
+                  ),
+                ],
+              ),
+            ),
+            IconButton(
+              tooltip: 'Print card barcode',
+              icon: const Icon(Icons.print_rounded),
+              onPressed: () => showPrintBarcodeSheet(
+                context,
+                name: m['name']?.toString() ?? 'Member',
+                barcode: m['barcode']?.toString() ?? '',
+              ),
+            ),
+            IconButton(
+              key: Key('freeze-${m['barcode']}'),
+              tooltip: status.isFrozen ? 'Unfreeze' : 'Freeze',
+              icon: Icon(
+                status.isFrozen
+                    ? Icons.lock_open_rounded
+                    : Icons.ac_unit_rounded,
+              ),
+              onPressed: () => _toggleFreeze(m, status),
+            ),
+            IconButton(
+              key: Key('delete-${m['barcode']}'),
+              tooltip: 'Delete',
+              icon: Icon(Icons.delete_outline_rounded, color: p.danger),
+              onPressed: () => _delete(m),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// "Membership policy": minimum spend over 3 or 6 months.
+Future<void> showMembershipPolicyDialog(BuildContext context) async {
+  final bool? saved = await showDialog<bool>(
+    context: context,
+    builder: (_) => const _PolicyDialog(),
+  );
+  if (saved == true) AppData.instance.saveSoon();
+}
+
+class _PolicyDialog extends StatefulWidget {
+  const _PolicyDialog();
+
+  @override
+  State<_PolicyDialog> createState() => _PolicyDialogState();
+}
+
+class _PolicyDialogState extends State<_PolicyDialog> {
+  late final MembershipPolicy _current = Membership.policy.value;
+  late final TextEditingController _min = TextEditingController(
+    text: _current.minSpend == _current.minSpend.roundToDouble()
+        ? _current.minSpend.toStringAsFixed(0)
+        : _current.minSpend.toString(),
+  );
+  late int _months = _current.months;
+  String? _error;
+
+  @override
+  void dispose() {
+    _min.dispose();
+    super.dispose();
+  }
+
+  void _save() {
+    final String raw = _min.text.trim();
+    final double? value = double.tryParse(raw.isEmpty ? '0' : raw);
+    if (value == null || value < 0) {
+      setState(() => _error = 'Enter 0 or more.');
+      return;
+    }
+    Membership.setPolicy(minSpend: value, months: _months);
+    Navigator.of(context).pop(true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      key: const Key('membership-policy-dialog'),
+      title: const Text('Membership policy'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'A card whose spend over the period is below the minimum is '
+              'frozen automatically. 0 turns this off.',
+              style: TextStyle(color: context.pal.textMuted, fontSize: 13),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              key: const Key('policy-min-spend'),
+              controller: _min,
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              inputFormatters: [
+                FilteringTextInputFormatter.allow(RegExp(r'[0-9.]')),
+              ],
+              decoration: InputDecoration(
+                labelText: 'Minimum spend (${Currencies.selectedSymbol})',
+                errorText: _error,
+              ),
+            ),
+            const SizedBox(height: 12),
+            SegmentedButton<int>(
+              key: const Key('policy-period'),
+              segments: [
+                for (final int m in MembershipPolicy.periods)
+                  ButtonSegment(value: m, label: Text('$m months')),
+              ],
+              selected: {_months},
+              onSelectionChanged: (s) => setState(() => _months = s.first),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(false),
+          child: const Text('Cancel'),
+        ),
+        ElevatedButton(
+          key: const Key('policy-save'),
+          onPressed: _save,
+          child: const Text('Save'),
+        ),
+      ],
+    );
+  }
+}
+
+/// "Add membership user": name + phone and/or email, then a confirmation
+/// code (by phone, email, or the member's choice when both are given).
+/// Returns the new member, or null when cancelled.
+Future<Map<String, dynamic>?> registerMember(BuildContext context) async {
+  final Map<String, dynamic>? draft = await showDialog<Map<String, dynamic>>(
+    context: context,
+    builder: (_) => const _AddMemberDialog(),
+  );
+  if (draft == null || !context.mounted) return null;
+  final MemberChannel? channel = await chooseMemberChannel(
+    context,
+    draft,
+    title: 'Where should the code go?',
+  );
+  if (channel == null || !context.mounted) return null;
+  final bool ok = await verifyMemberCode(
+    context,
+    draft,
+    channel,
+    title: 'Confirm the new member',
+  );
+  if (!ok || !context.mounted) return null;
+  // The card number could have been taken (another till) meanwhile.
+  if (Membership.find(draft['barcode'].toString()) != null) {
+    draft['barcode'] = BarcodeNumbers.newMemberCode();
+  }
+  Membership.add(draft, channel);
+  AppData.instance.saveSoon();
+  ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+    SnackBar(
+      content: Text('${draft['name']} is a member: card ${draft['barcode']}.'),
+    ),
+  );
+  return draft;
+}
+
+class _AddMemberDialog extends StatefulWidget {
+  const _AddMemberDialog();
+
+  @override
+  State<_AddMemberDialog> createState() => _AddMemberDialogState();
+}
+
+class _AddMemberDialogState extends State<_AddMemberDialog> {
+  final TextEditingController _name = TextEditingController();
+  final TextEditingController _phone = TextEditingController();
+  final TextEditingController _email = TextEditingController();
+  late final Map<String, dynamic> _draft = Membership.newMember(name: '');
+  List<String> _problems = const [];
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _phone.dispose();
+    _email.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final List<String> problems = Membership.validate(
+      name: _name.text,
+      phone: _phone.text,
+      email: _email.text,
+    );
+    if (problems.isNotEmpty) {
+      setState(() => _problems = problems);
+      return;
+    }
+    Navigator.of(context).pop({
+      ..._draft,
+      'name': _name.text.trim(),
+      'phone': _phone.text.trim(),
+      'email': _email.text.trim(),
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.pal;
+    return AlertDialog(
+      key: const Key('add-member-dialog'),
+      title: const Text('Add membership user'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Card ${_draft['barcode']}',
+              key: const Key('new-member-card'),
+              style: TextStyle(color: p.textMuted, fontSize: 13),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              key: const Key('member-name'),
+              controller: _name,
+              textCapitalization: TextCapitalization.words,
+              decoration: const InputDecoration(labelText: 'Name *'),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              key: const Key('member-phone'),
+              controller: _phone,
+              keyboardType: TextInputType.phone,
+              decoration: const InputDecoration(labelText: 'Phone number'),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              key: const Key('member-email'),
+              controller: _email,
+              keyboardType: TextInputType.emailAddress,
+              decoration: const InputDecoration(labelText: 'Email'),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Phone, email or both. A confirmation code is sent before the '
+              'card is created.',
+              style: TextStyle(color: p.textMuted, fontSize: 12),
+            ),
+            for (final String problem in _problems)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text(
+                  problem,
+                  style: TextStyle(color: p.danger, fontSize: 12),
+                ),
+              ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        ElevatedButton(
+          key: const Key('member-submit'),
+          onPressed: _submit,
+          child: const Text('Send code'),
+        ),
+      ],
+    );
+  }
+}
+
+/// At the till: a scanned or typed `m-…` card. Checks the card, asks the
+/// customer how to get a code, and attaches the member to the sale once the
+/// code is confirmed. Returns true when the member was attached.
+Future<bool> applyMemberCard(BuildContext context, String code) async {
+  void say(String text, {bool warning = true}) {
+    final ScaffoldMessengerState? m = ScaffoldMessenger.maybeOf(context);
+    m?.hideCurrentSnackBar();
+    m?.showSnackBar(
+      SnackBar(
+        key: Key(warning ? 'member-warning' : 'member-ok'),
+        backgroundColor: warning ? Colors.orange.shade800 : null,
+        content: Text(text),
+      ),
+    );
+  }
+
+  final Map<String, dynamic>? member = Membership.find(code);
+  if (member == null) {
+    say('No membership card ${code.trim()}.');
+    return false;
+  }
+  final MemberStatus status = Membership.statusOf(member);
+  if (status.isFrozen) {
+    say(
+      status == MemberStatus.autoFrozen
+          ? '${member['name']}\'s card is frozen: spend was below the '
+                'membership minimum. The owner can unfreeze it in Profile.'
+          : '${member['name']}\'s card is frozen.',
+    );
+    return false;
+  }
+  final MemberChannel? channel = await chooseMemberChannel(
+    context,
+    member,
+    title: 'Confirm ${member['name']}\'s card',
+    alwaysAsk: true,
+  );
+  if (channel == null || !context.mounted) return false;
+  final bool ok = await verifyMemberCode(context, member, channel);
+  if (!ok || !context.mounted) return false;
+  Membership.attachToCart(member);
+  say('${member['name']} verified: member discounts unlocked.', warning: false);
+  return true;
+}

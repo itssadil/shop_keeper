@@ -48,6 +48,7 @@ abstract class ShopStore {
 
   static const String products = 'products';
   static const String discounts = 'discounts';
+  static const String members = 'members';
   static const String sales = 'sales';
   static const String cashEntries = 'cashEntries';
 

@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:print_bluetooth_thermal/print_bluetooth_thermal.dart';
 import 'package:printing/printing.dart';
+import 'package:shopkeeper/printing/barcode_label.dart';
 import 'package:shopkeeper/printing/escpos_receipt.dart';
 import 'package:shopkeeper/printing/network_printer.dart';
 import 'package:shopkeeper/printing/pdf_receipt.dart';
@@ -94,6 +95,57 @@ class ReceiptPrinter {
     } catch (e) {
       return PrintResult.failed('Printing failed: $e');
     }
+  }
+
+  /// Prints [copies] barcode labels with this device's printer. Never
+  /// throws.
+  Future<PrintResult> printLabels(
+    BarcodeLabel label, {
+    int copies = 1,
+    PrinterSettings? settings,
+  }) async {
+    final PrinterSettings s = (settings ?? PrinterSettingsStore.current)
+        .copyWith(copies: 1);
+    final int n = copies.clamp(1, BarcodeLabel.maxCopies);
+    try {
+      switch (s.mode) {
+        case PrinterMode.system:
+          final Uint8List pdf = await buildPdfLabels(
+            label,
+            copies: n,
+            paper: s.paper,
+          );
+          final bool printed = await Printing.layoutPdf(
+            name: 'Barcode ${label.barcode}',
+            onLayout: (_) async => pdf,
+          );
+          return printed
+              ? PrintResult.ok('$n barcode label${n == 1 ? '' : 's'} sent to the printer.')
+              : const PrintResult.failed('Printing was cancelled.');
+        case PrinterMode.bluetooth:
+          return await _printBluetooth(
+            buildEscPosLabels(label, copies: n, paper: s.paper),
+            s,
+          );
+        case PrinterMode.network:
+          return await _printNetwork(
+            buildEscPosLabels(label, copies: n, paper: s.paper),
+            s,
+          );
+      }
+    } catch (e) {
+      return PrintResult.failed('Printing failed: $e');
+    }
+  }
+
+  /// Lets the user save or share barcode labels as a PDF file.
+  Future<void> shareLabelsPdf(BarcodeLabel label, {int copies = 1}) async {
+    final Uint8List pdf = await buildPdfLabels(
+      label,
+      copies: copies,
+      paper: PrinterSettingsStore.current.paper,
+    );
+    await Printing.sharePdf(bytes: pdf, filename: 'barcode-${label.barcode}.pdf');
   }
 
   /// Prints a short test page to check the connection.

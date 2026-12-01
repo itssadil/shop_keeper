@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:shopkeeper/cashbook/cash_book.dart';
+import 'package:shopkeeper/members/membership.dart';
 import 'package:shopkeeper/payments/payment_methods.dart';
 import 'package:shopkeeper/services/json_codec.dart';
 import 'package:shopkeeper/services/local_store.dart';
@@ -49,6 +50,9 @@ class AppData with WidgetsBindingObserver {
   /// Where the store's payment methods are kept on this device.
   static const String paymentMethodsMetaKey = 'paymentMethods';
 
+  /// Where the store's membership policy is kept on this device.
+  static const String membershipPolicyMetaKey = 'membershipPolicy';
+
   /// Demo data is never written to the database, preferences or cloud.
   bool get _persistent => _namespace != demoNamespace;
 
@@ -71,6 +75,9 @@ class AppData with WidgetsBindingObserver {
       ..addAll(demo.discounts);
     _ensureAdditionalDiscountRow();
     History.historyNotifier.value = demo.sales;
+    Members.members.clear();
+    Membership.policy.value = const MembershipPolicy();
+    Cart.member = null;
     CashBook.instance.load(const []);
     Cart.cart.clear();
     Cart.defaultDiscountApplied = false;
@@ -244,6 +251,7 @@ class AppData with WidgetsBindingObserver {
     final List<Map<String, dynamic>> discounts = await rows(
       ShopStore.discounts,
     );
+    final List<Map<String, dynamic>> members = await rows(ShopStore.members);
     final List<Map<String, dynamic>> sales = await rows(ShopStore.sales);
     final List<Map<String, dynamic>> cash = await rows(ShopStore.cashEntries);
     final Map<String, String> meta = await store.readMeta(namespace);
@@ -255,6 +263,12 @@ class AppData with WidgetsBindingObserver {
       ..clear()
       ..addAll(discounts.map(_cleanCatalogueRow));
     _ensureAdditionalDiscountRow();
+    Members.members
+      ..clear()
+      ..addAll(members);
+    Membership.policy.value =
+        MembershipPolicy.decode(meta[membershipPolicyMetaKey]) ??
+        const MembershipPolicy();
 
     DateTime soldAt(Map s) {
       final dynamic v = s['completedAt'] ?? s['originalDate'];
@@ -331,6 +345,7 @@ class AppData with WidgetsBindingObserver {
       final _PendingCache cache = _PendingCache();
 
       SyncLogic.ensureIds(Products.products, SyncLogic.productIdKey, 'p');
+      SyncLogic.ensureIds(Members.members, Membership.idKey, 'm');
       SyncLogic.ensureIds(Discounts.discounts, SyncLogic.discountIdKey, 'd');
       _diffCatalogue(
         changes,
@@ -346,6 +361,13 @@ class AppData with WidgetsBindingObserver {
         Discounts.discounts,
         SyncLogic.discountIdKey,
       );
+      _diffCatalogue(
+        changes,
+        cache,
+        ShopStore.members,
+        Members.members,
+        Membership.idKey,
+      );
       _diffSales(changes, cache);
       _diffCash(changes, cache);
 
@@ -356,6 +378,10 @@ class AppData with WidgetsBindingObserver {
       final String methods = PaymentMethods.encode();
       if (_savedMeta[paymentMethodsMetaKey] != methods) {
         changes.meta[paymentMethodsMetaKey] = methods;
+      }
+      final String policy = Membership.policy.value.encode();
+      if (_savedMeta[membershipPolicyMetaKey] != policy) {
+        changes.meta[membershipPolicyMetaKey] = policy;
       }
       if (changes.isEmpty && !force) return;
 
@@ -462,6 +488,7 @@ class AppData with WidgetsBindingObserver {
   Map<String, dynamic> _content() => {
     'products': _deepCopyList(Products.products),
     'discounts': _deepCopyList(Discounts.discounts),
+    'members': _deepCopyList(Members.members),
     'history': _deepCopyList(History.historyNotifier.value),
     'currencyCode': Currencies.selectedCode,
     'cashEntries': CashBook.instance.toJsonList(),
@@ -472,6 +499,12 @@ class AppData with WidgetsBindingObserver {
     final dynamic products = data['products'];
     final dynamic discounts = data['discounts'];
     final dynamic history = data['history'];
+    final dynamic members = data['members'];
+    if (members is List) {
+      Members.members
+        ..clear()
+        ..addAll(members.whereType<Map>().map(Map<String, dynamic>.from));
+    }
 
     if (products is List) {
       Products.products
@@ -578,6 +611,9 @@ class AppData with WidgetsBindingObserver {
     History.historyNotifier.value = [];
     CashBook.instance.load(const []);
     Cart.cart.clear();
+    Cart.member = null;
+    Members.members.clear();
+    Membership.policy.value = const MembershipPolicy();
     _updatedAt = null;
   }
 

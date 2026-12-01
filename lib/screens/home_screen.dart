@@ -1,6 +1,10 @@
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:shopkeeper/members/barcode_numbers.dart';
+import 'package:shopkeeper/members/members_screen.dart';
+import 'package:shopkeeper/members/membership.dart';
 import 'package:shopkeeper/printing/printer_settings.dart';
+import 'package:shopkeeper/theme/app_theme.dart';
 import 'package:shopkeeper/printing/receipt_printer.dart';
 import 'package:shopkeeper/services/local_store.dart';
 import 'package:shopkeeper/sync/sync_logic.dart';
@@ -230,7 +234,7 @@ class _HomeScreenState extends State<HomeScreen> {
         .map((d) => Map<String, dynamic>.from(d as Map))
         .toList();
 
-    return {
+    final Map<String, dynamic> sale = {
       'id': identifiers.saleId,
       'receiptNumber': identifiers.receiptNumber,
       'receiptBarcode': identifiers.receiptBarcode,
@@ -252,6 +256,8 @@ class _HomeScreenState extends State<HomeScreen> {
       'amountTendered': amountTendered,
       'paymentMethod': paymentMethod,
     };
+    Membership.stampSale(sale);
+    return sale;
   }
 
   void _completeSale(double amountTendered, String paymentMethod) {
@@ -288,6 +294,7 @@ class _HomeScreenState extends State<HomeScreen> {
       _resetItems(Products.products);
       _resetItems(Discounts.discounts);
       Cart.cart.clear();
+      Cart.member = null;
       Cart.defaultDiscountApplied = false;
       _subtotal = 0.0;
       _discounts = 0.0;
@@ -357,11 +364,51 @@ class _HomeScreenState extends State<HomeScreen> {
   /// A scanned code (physical scanner or camera) goes into the cart: added,
   /// +1 up to the stock, or a warning (unknown, out of stock, stock limit).
   void _scan(String code) {
+    if (BarcodeNumbers.isMemberCode(code)) {
+      _applyMember(code);
+      return;
+    }
     BarcodeActions.addScannedCodeToCart(
       context: context,
       code: code,
       onCartUpdated: () => setState(_recomputeCartTotals),
     );
+  }
+
+  Widget _memberBanner() {
+    final p = context.pal;
+    final Map<String, dynamic> m = Cart.member!;
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Material(
+        key: const Key('member-banner'),
+        color: p.success.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(12),
+        child: ListTile(
+          dense: true,
+          leading: Icon(Icons.card_membership_rounded, color: p.success),
+          title: Text('Member: ${m['name']}'),
+          subtitle: Text('${m['barcode']} · member discounts unlocked'),
+          trailing: IconButton(
+            tooltip: 'Remove member',
+            icon: const Icon(Icons.close_rounded),
+            onPressed: _removeMember,
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// A membership card (`m-…`): check it, confirm the customer's code, then
+  /// unlock members-only discounts for this sale.
+  Future<void> _applyMember(String code) async {
+    final bool ok = await applyMemberCard(context, code);
+    if (ok && mounted) setState(_recomputeCartTotals);
+  }
+
+  void _removeMember() {
+    Membership.detachFromCart();
+    setState(_recomputeCartTotals);
   }
 
   /// Enter in the search bar: a physical scanner typing into the focused
@@ -375,7 +422,8 @@ class _HomeScreenState extends State<HomeScreen> {
         item is Map &&
         (item['barcode']?.toString() ?? '').trim().toLowerCase() == lower;
     final bool known =
-        Products.products.any(matches) || Discounts.discounts.any(matches);
+        Products.products.any(matches) || Discounts.discounts.any(matches) ||
+        Members.members.any(matches);
     final bool looksLikeBarcode =
         RegExp(r'^[0-9A-Za-z-]{6,}$').hasMatch(code) &&
         RegExp(r'[0-9]').hasMatch(code);
@@ -404,6 +452,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   ? () => setState(() => _isScanningCart = !_isScanningCart)
                   : null,
             ),
+            if (Cart.member != null) _memberBanner(),
             if (_isScanningCart && camera) ...[
               const SizedBox(height: 10),
               InlineBarcodeScannerBox(

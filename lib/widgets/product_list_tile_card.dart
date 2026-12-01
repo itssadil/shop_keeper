@@ -1,3 +1,4 @@
+import 'package:shopkeeper/members/membership.dart';
 import 'package:flutter/material.dart';
 import 'package:shopkeeper/theme/app_widgets.dart';
 import 'package:shopkeeper/utils/currencies.dart';
@@ -88,10 +89,12 @@ class ProductListTileCard extends StatelessWidget {
     final double minSpend = ProductPricingHelper.minSpendFor(item);
 
     final String discountType = item['discountType']?.toString() ?? '';
-    final double discountVal = ProductPricingHelper.toDouble(
-      item['discountValue'] ?? item['discount'],
-      0.0,
-    );
+    final double discountVal = Membership.discountUnlocked(item)
+        ? ProductPricingHelper.toDouble(
+            item['discountValue'] ?? item['discount'],
+            0.0,
+          )
+        : 0.0;
     final bool isPercent = ProductPricingHelper.isPercentageType(discountType);
     final bool isFree = _isFreeItemType(discountType);
 

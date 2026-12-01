@@ -5,6 +5,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shopkeeper/cashbook/cash_book.dart';
 import 'package:shopkeeper/cashbook/cash_entry.dart';
+import 'package:shopkeeper/members/membership.dart';
 import 'package:shopkeeper/payments/payment_methods.dart';
 import 'package:shopkeeper/services/app_data.dart';
 import 'package:shopkeeper/services/error_reporter.dart';
@@ -25,6 +26,7 @@ class SyncState {
   /// Catalogue fingerprints last uploaded or downloaded.
   final Map<String, String> productFp = {};
   final Map<String, String> discountFp = {};
+  final Map<String, String> memberFp = {};
 
   /// Highest sale revision uploaded or downloaded, per sale id.
   final Map<String, int> saleRev = {};
@@ -34,6 +36,9 @@ class SyncState {
 
   /// The payment methods document last uploaded or downloaded.
   String paymentMethodsFp = '';
+
+  /// The membership policy document last uploaded or downloaded.
+  String membershipPolicyFp = '';
 
   /// Per collection: the newest server timestamp already downloaded.
   final Map<String, DateTime> marks = {};
@@ -48,9 +53,11 @@ class SyncState {
     'usesBase': usesBase,
     'productFp': productFp,
     'discountFp': discountFp,
+    'memberFp': memberFp,
     'saleRev': saleRev,
     'cashIds': cashIds.toList(),
     'paymentMethodsFp': paymentMethodsFp,
+    'membershipPolicyFp': membershipPolicyFp,
     'marks': {for (final e in marks.entries) e.key: e.value.toIso8601String()},
     'initialPullDone': initialPullDone,
     'legacyChecked': legacyChecked,
@@ -81,10 +88,12 @@ class SyncState {
     ints('usesBase', s.usesBase);
     strings('productFp', s.productFp);
     strings('discountFp', s.discountFp);
+    strings('memberFp', s.memberFp);
     ints('saleRev', s.saleRev);
     final dynamic ids = json['cashIds'];
     if (ids is List) s.cashIds.addAll(ids.map((e) => e.toString()));
     s.paymentMethodsFp = json['paymentMethodsFp']?.toString() ?? '';
+    s.membershipPolicyFp = json['membershipPolicyFp']?.toString() ?? '';
     final dynamic marks = json['marks'];
     if (marks is Map) {
       for (final e in marks.entries) {
@@ -110,7 +119,9 @@ class SyncState {
 ///     sales/{saleId}             append-only: the sale as first synced
 ///     saleRevisions/{id}         append-only: each later version of a sale
 ///     cashEntries/{entryId}      append-only cash book entries
+///     members/{memberId}         one per membership card (m-… barcode)
 ///     settings/paymentMethods    the payment methods (whole list, newest wins)
+///     settings/membershipPolicy  minimum spend / period (newest wins)
 ///
 /// Stock is never uploaded as a value once a product exists in the cloud:
 /// each device uploads only its own changes as `FieldValue.increment`, so
@@ -125,6 +136,7 @@ class CloudSync {
   static const List<String> _collections = [
     'products',
     'discounts',
+    'members',
     'sales',
     'saleRevisions',
     'cashEntries',
@@ -352,6 +364,16 @@ class CloudSync {
             id: doc.id,
             data: data,
           );
+        case 'members':
+          changed |= _applyCatalogRow(
+            list: Members.members,
+            idKey: Membership.idKey,
+            counterKey: _noCounter,
+            base: <String, int>{},
+            fps: _state.memberFp,
+            id: doc.id,
+            data: data,
+          );
         case 'sales':
         case 'saleRevisions':
           final dynamic sale = _decode(data['json']);
@@ -366,6 +388,8 @@ class CloudSync {
         case 'settings':
           if (doc.id == paymentMethodsDoc) {
             changed |= _applyPaymentMethods(data);
+          } else if (doc.id == membershipPolicyDoc) {
+            changed |= _applyMembershipPolicy(data);
           }
       }
     }
@@ -448,14 +472,14 @@ class CloudSync {
     )) {
       final Map<String, dynamic> replaced = {
         ...remote,
-        counterKey: merged,
+        if (hasCounter || local.containsKey(counterKey)) counterKey: merged,
         'isSelected': local['isSelected'] ?? false,
         if (local.containsKey('quantity')) 'quantity': local['quantity'],
       };
       changed |= SyncLogic.fingerprint(local) != SyncLogic.fingerprint(replaced);
       list[idx] = replaced;
       fps[id] = SyncLogic.fingerprint(replaced);
-    } else {
+    } else if (hasCounter || local.containsKey(counterKey)) {
       local[counterKey] = merged;
     }
     if (hasCounter) base[id] = cloudCount;
@@ -553,6 +577,17 @@ class CloudSync {
           fps: _state.productFp,
           now: now,
         );
+        SyncLogic.ensureIds(Members.members, Membership.idKey, 'm');
+        _queueCatalog(
+          writes: writes,
+          col: _col(db, uid, 'members'),
+          list: Members.members,
+          idKey: Membership.idKey,
+          counterKey: _noCounter,
+          base: <String, int>{},
+          fps: _state.memberFp,
+          now: now,
+        );
         _queueCatalog(
           writes: writes,
           col: _col(db, uid, 'discounts'),
@@ -568,8 +603,10 @@ class CloudSync {
       _queueCash(writes, db, uid);
       // After the first download, so another device's list isn't replaced
       // by this device's untouched defaults.
-      if (_state.initialPullDone) _queuePaymentMethods(writes, db, uid);
-      if (_state.initialPullDone) _queuePaymentMethods(writes, db, uid);
+      if (_state.initialPullDone) {
+        _queuePaymentMethods(writes, db, uid);
+        _queueMembershipPolicy(writes, db, uid);
+      }
       if (writes.isEmpty) return;
 
       // Remember what is being uploaded before the writes are queued, so a
@@ -737,6 +774,48 @@ class CloudSync {
     if (!newer || PaymentMethods.encode() == encoded) return false;
     PaymentMethods.load(remote.$1, remote.$2);
     AppData.instance.saveSoon(); // keep it on this device too
+    return true;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Membership policy (settings/membershipPolicy): newest wins
+  // ---------------------------------------------------------------------------
+
+  static const String membershipPolicyDoc = 'membershipPolicy';
+
+  /// Members have no synced counter.
+  static const String _noCounter = '_noCounter';
+
+  void _queueMembershipPolicy(
+    List<Future<void> Function()> writes,
+    FirebaseFirestore db,
+    String uid,
+  ) {
+    final MembershipPolicy rule = Membership.policy.value;
+    // An untouched default never overwrites another device's policy.
+    if (rule.updatedAt == MembershipPolicy.unsetStamp) return;
+    final String encoded = rule.encode();
+    if (encoded == _state.membershipPolicyFp) return;
+    _state.membershipPolicyFp = encoded;
+    writes.add(
+      () => _col(db, uid, 'settings').doc(membershipPolicyDoc).set({
+        'json': encoded,
+        'updatedAt': rule.updatedAt.toUtc().toIso8601String(),
+        'serverUpdatedAt': FieldValue.serverTimestamp(),
+      }),
+    );
+  }
+
+  bool _applyMembershipPolicy(Map<String, dynamic> data) {
+    final String encoded = data['json']?.toString() ?? '';
+    final MembershipPolicy? remote = MembershipPolicy.decode(encoded);
+    if (remote == null) return false;
+    _state.membershipPolicyFp = encoded;
+    if (!remote.updatedAt.isAfter(Membership.policy.value.updatedAt)) {
+      return false;
+    }
+    Membership.policy.value = remote;
+    AppData.instance.saveSoon();
     return true;
   }
 

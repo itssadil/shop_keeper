@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:shopkeeper/members/barcode_numbers.dart';
 import 'package:shopkeeper/utils/currencies.dart';
 import 'package:shopkeeper/utils/custom_texts.dart';
-import 'package:shopkeeper/utils/lists.dart';
 import 'package:shopkeeper/theme/app_theme.dart';
 
 class AddDiscountSheet extends StatefulWidget {
@@ -37,21 +37,6 @@ class _AddDiscountSheetState extends State<AddDiscountSheet> {
     super.dispose();
   }
 
-  bool _isDuplicateBarcode(String barcodeLower) {
-    final bool inDiscounts = Discounts.discounts.any(
-          (d) =>
-      d is Map &&
-          (d['barcode']?.toString() ?? '').trim().toLowerCase() == barcodeLower,
-    );
-    if (inDiscounts) return true;
-
-    return Products.products.any(
-          (p) =>
-      p is Map &&
-          (p['barcode']?.toString() ?? '').trim().toLowerCase() == barcodeLower,
-    );
-  }
-
   void _submit() {
     final String name = _nameController.text.trim();
     final double? parsedValue = double.tryParse(_valueController.text.trim());
@@ -82,14 +67,16 @@ class _AddDiscountSheetState extends State<AddDiscountSheet> {
       return;
     }
 
-    final String finalBarcode = _barcodeController.text.trim().isNotEmpty
-        ? _barcodeController.text.trim()
-        : 'discount_${DateTime.now().millisecondsSinceEpoch}';
-
-    if (_isDuplicateBarcode(finalBarcode.toLowerCase())) {
-      setState(
-            () => _errorMessage = 'Barcode "$finalBarcode" already exists.',
-      );
+    // d- + 12 digits, unique across products, discounts and members.
+    final String typed = _barcodeController.text.trim();
+    final String finalBarcode = typed.isNotEmpty
+        ? typed
+        : BarcodeNumbers.newDiscountCode();
+    final String? problem = typed.isEmpty
+        ? null
+        : BarcodeNumbers.discountCodeProblem(typed);
+    if (problem != null) {
+      setState(() => _errorMessage = problem);
       return;
     }
 
@@ -190,7 +177,7 @@ class _AddDiscountSheetState extends State<AddDiscountSheet> {
               },
               decoration: const InputDecoration(
                 labelText: 'Barcode / Key (optional)',
-                hintText: 'Auto-generated if empty',
+                hintText: 'Auto-generated if empty (d-…)',
               ),
             ),
             if (_errorMessage != null) ...[

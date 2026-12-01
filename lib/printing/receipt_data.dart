@@ -1,3 +1,4 @@
+import 'package:shopkeeper/members/membership.dart';
 import 'package:shopkeeper/services/store_profile.dart';
 import 'package:shopkeeper/utils/amounts.dart';
 import 'package:shopkeeper/utils/currencies.dart';
@@ -142,8 +143,9 @@ class ReceiptData {
   static String _number(double v) =>
       v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toString();
 
-  static double _discountValue(Map item) =>
-      ProductPricingHelper.toDouble(item['discount'] ?? item['discountValue']);
+  static double _discountValue(Map item) => Membership.discountUnlocked(item)
+      ? ProductPricingHelper.toDouble(item['discount'] ?? item['discountValue'])
+      : 0.0;
 
   /// Selling price minus the item's own discount.
   static double netUnit(Map item) {

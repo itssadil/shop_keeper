@@ -1,3 +1,4 @@
+import 'package:shopkeeper/members/membership.dart';
 import 'package:shopkeeper/utils/amounts.dart';
 import 'package:shopkeeper/utils/lists.dart';
 
@@ -152,6 +153,8 @@ class ProductPricingHelper {
       }) {
     if (item is! Map) return 0.0;
     if (isDiscountExpired(item)) return 0.0;
+    // A members-only discount needs a verified member card.
+    if (!Membership.discountUnlocked(item)) return 0.0;
 
     final String discountType = item['discountType']?.toString() ?? '';
     final double discountValue = toDouble(

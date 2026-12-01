@@ -5,7 +5,10 @@ import 'package:shopkeeper/utils/lists.dart';
 import 'package:shopkeeper/utils/product_pricing_helper.dart';
 import 'package:shopkeeper/utils/product_promo_helper.dart';
 import 'package:shopkeeper/utils/scanner_settings.dart';
+import 'package:shopkeeper/members/barcode_numbers.dart';
+import 'package:shopkeeper/members/membership.dart';
 import 'package:shopkeeper/widgets/free_item_discount_section.dart';
+import 'package:shopkeeper/widgets/members_only_switch.dart';
 import 'package:shopkeeper/widgets/inline_barcode_scanner_box.dart';
 import 'package:shopkeeper/theme/app_theme.dart';
 
@@ -42,6 +45,7 @@ class _AddProductSheetState extends State<AddProductSheet> {
   String _discountType = 'percentages';
   String _discountTitleName = 'Discount (%)';
   String? _selectedFreeProductName;
+  bool _membersOnly = false;
   bool _showScanner = false;
   String? _errorMessage;
 
@@ -169,6 +173,18 @@ class _AddProductSheetState extends State<AddProductSheet> {
       return;
     }
 
+    // Reserved prefixes: d- discounts, m- membership cards.
+    final String? reserved = rawBarcode.isEmpty
+        ? null
+        : BarcodeNumbers.productCodeProblem(rawBarcode);
+    if (reserved != null || Membership.find(rawBarcode) != null) {
+      setState(
+        () => _errorMessage =
+            reserved ?? 'Barcode "$rawBarcode" is a membership card.',
+      );
+      return;
+    }
+
     // 2. If the barcode already exists, restock that product by the Initial
     // Stock entered (1 when empty, zero or invalid) instead of duplicating.
     final List targetList = widget.products ?? Products.products;
@@ -224,7 +240,7 @@ class _AddProductSheetState extends State<AddProductSheet> {
     // 3. Build and add new product (auto-generate barcode if left blank)
     final String finalBarcode = rawBarcode.isNotEmpty
         ? rawBarcode
-        : 'prod_${DateTime.now().millisecondsSinceEpoch}';
+        : BarcodeNumbers.newProductCode();
 
     final double discountVal =
         double.tryParse(_discountController.text.trim()) ?? 0.0;
@@ -254,6 +270,7 @@ class _AddProductSheetState extends State<AddProductSheet> {
       'freeProductName': freeName,
       'freeProductPrice': freePrice,
       'freeProductQty': freeQty,
+      'membersOnly': _membersOnly,
       'isSelected': false,
     };
 
@@ -413,6 +430,10 @@ class _AddProductSheetState extends State<AddProductSheet> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
             CustomTexts.subTitleText(title: 'Promotion / Discount (Optional)'),
+            MembersOnlySwitch(
+              value: _membersOnly,
+              onChanged: (v) => setState(() => _membersOnly = v),
+            ),
             const SizedBox(height: 6),
             Row(
               children: List.generate(_options.length, (i) {

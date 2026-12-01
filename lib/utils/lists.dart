@@ -7,6 +7,10 @@ class Cart {
   /// The store's default discount was already offered for this cart (so a
   /// cashier who clears it doesn't get it back on the next item).
   static bool defaultDiscountApplied = false;
+
+  /// The member whose card was verified for this sale (by a confirmation
+  /// code), or null. Unlocks members-only product discounts.
+  static Map<String, dynamic>? member;
 }
 
 /// Sales of the loaded store, newest first.
@@ -41,4 +45,9 @@ class Discounts {
   };
 
   static final List discounts = [];
+}
+
+/// Membership cards of the loaded store (`m-…` card barcodes).
+class Members {
+  static final List members = [];
 }

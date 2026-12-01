@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:shopkeeper/members/members_screen.dart';
+import 'package:shopkeeper/members/membership.dart';
 import 'package:shopkeeper/payments/payment_methods_bar.dart';
 import 'package:shopkeeper/printing/printer_settings.dart';
 import 'package:shopkeeper/services/app_data.dart';
@@ -613,6 +615,65 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
+  /// Membership cards: see members, the activity policy, add a member.
+  Widget _buildMembershipCard() {
+    Widget action(String label, IconData icon, Key key, VoidCallback onTap) =>
+        ListTile(
+          key: key,
+          leading: Icon(icon, color: _primary),
+          title: Text(label),
+          trailing: const Icon(Icons.chevron_right_rounded),
+          onTap: onTap,
+        );
+    return _surfaceCard(
+      padding: EdgeInsets.zero,
+      child: ValueListenableBuilder<MembershipPolicy>(
+        valueListenable: Membership.policy,
+        builder: (context, rule, _) => Column(
+          children: [
+            action(
+              'See members (${Members.members.length})',
+              Icons.groups_rounded,
+              const Key('see-members'),
+              () => Navigator.of(context)
+                  .push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const MembersScreen(),
+                    ),
+                  )
+                  .then((_) { if (mounted) setState(() {}); }),
+            ),
+            const Divider(height: 1),
+            ListTile(
+              key: const Key('membership-policy'),
+              leading: Icon(Icons.rule_rounded, color: _primary),
+              title: const Text('Membership policy'),
+              subtitle: Text(
+                rule.enabled
+                    ? 'Freeze cards spending under '
+                          '${Currencies.selectedSymbol}${rule.minSpend.toStringAsFixed(0)} '
+                          'in ${rule.months} months'
+                    : 'No minimum spend',
+              ),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: () => showMembershipPolicyDialog(context),
+            ),
+            const Divider(height: 1),
+            action(
+              'Add membership user',
+              Icons.person_add_alt_1_rounded,
+              const Key('add-member'),
+              () async {
+                await registerMember(context);
+                if (mounted) setState(() {});
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildPrinterTile() {
     return _surfaceCard(
       padding: EdgeInsets.zero,
@@ -857,6 +918,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
               _buildScannerTile(),
               const SizedBox(height: 10),
               const TillsCard(),
+              const SizedBox(height: 10),
+              _buildMembershipCard(),
               const SizedBox(height: 10),
               _buildErrorLogTile(),
             ],

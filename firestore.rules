@@ -40,7 +40,7 @@ service cloud.firestore {
       }
 
       // Everything else the app keeps (products with atomic stock counts,
-      // discounts, devices, shifts, legacy catalogue).
+      // discounts, membership cards, devices, shifts, legacy catalogue).
       match /{collection}/{docId} {
         allow read, write: if isOwner(uid)
           && !(collection in ['sales', 'saleRevisions', 'cashEntries']);
