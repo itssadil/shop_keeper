@@ -110,7 +110,7 @@ class _StoreProfileSetupScreenState extends State<StoreProfileSetupScreen> {
     }
 
     // New store: the details are saved as a draft and Firebase setup comes
-    // next. Only a signed-in account finishes setup here.
+    // next; only the sign-in step finishes the setup.
     final String route = await AppFlow.instance.saveStoreDetails(updated);
     if (!mounted) return;
     setState(() => _saving = false);
@@ -146,7 +146,7 @@ class _StoreProfileSetupScreenState extends State<StoreProfileSetupScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    if (!widget.isEditing && signedInEmail == null) ...[
+                    if (!widget.isEditing) ...[
                       const SetupSteps(current: 1),
                       const SizedBox(height: 14),
                     ],
@@ -364,8 +364,6 @@ class _StoreProfileSetupScreenState extends State<StoreProfileSetupScreen> {
                           : Text(
                               widget.isEditing
                                   ? 'Save changes'
-                                  : signedInEmail != null
-                                  ? 'Finish setup'
                                   : 'Continue to Firebase setup',
                             ),
                     ),

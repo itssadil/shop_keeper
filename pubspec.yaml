@@ -44,6 +44,8 @@ flutter:
   assets:
     - assets/lottie/
     - assets/sounds/
+    # Security rules the owner copies into their own Firebase project.
+    - firestore.rules
 
   # example:
   # fonts:

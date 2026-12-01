@@ -103,8 +103,14 @@ class FirebaseUserConfig {
       }
     }
 
-    if (c.googleWebClientId.isNotEmpty &&
-        !c.googleWebClientId.endsWith('.apps.googleusercontent.com')) {
+    if (c.googleWebClientId.isEmpty) {
+      // Android's Google sign-in (Credential Manager) can't work without it.
+      if (!web && os == TargetPlatform.android) {
+        errors.add('Google Web client ID is required on Android '
+            '(Authentication → Sign-in method → Google → Web SDK '
+            'configuration).');
+      }
+    } else if (!c.googleWebClientId.endsWith('.apps.googleusercontent.com')) {
       errors.add('Google Web client ID should end with '
           '".apps.googleusercontent.com".');
     }

@@ -63,6 +63,8 @@ class _SetupSignInScreenState extends State<SetupSignInScreen> {
     final AppFlow flow = AppFlow.instance;
     final bool canSignIn = flow.canLinkToCloud;
     final String storeName = StoreProfileState.current.name;
+    // Came here through "Sign in with Google": already signed in.
+    final String? signedInAs = flow.currentUser?.email;
 
     return Scaffold(
       appBar: AppBar(
@@ -88,8 +90,11 @@ class _SetupSignInScreenState extends State<SetupSignInScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Sign in with Google to finish setting up '
-                            '"$storeName".',
+                            signedInAs != null
+                                ? 'Signed in as $signedInAs. Finish setting '
+                                      'up "$storeName" for this account.'
+                                : 'Sign in with Google to finish setting up '
+                                      '"$storeName".',
                             style: TextStyle(
                               fontWeight: FontWeight.w700,
                               color: p.textPrimary,
@@ -136,8 +141,16 @@ class _SetupSignInScreenState extends State<SetupSignInScreen> {
                                   strokeWidth: 2,
                                 ),
                               )
-                            : const Icon(Icons.login_rounded),
-                        label: const Text('Sign in with Google'),
+                            : Icon(
+                                signedInAs != null
+                                    ? Icons.check_rounded
+                                    : Icons.login_rounded,
+                              ),
+                        label: Text(
+                          signedInAs != null
+                              ? 'Finish setup'
+                              : 'Sign in with Google',
+                        ),
                       ),
                       if (!firebaseReady) ...[
                         const SizedBox(height: 8),

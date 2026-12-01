@@ -9,6 +9,7 @@ const FirebaseUserConfig _validAndroid = FirebaseUserConfig(
   appId: '1:123456789012:android:abcdef0123456789',
   messagingSenderId: '123456789012',
   projectId: 'my-shop-1234',
+  googleWebClientId: '123456789012-abc.apps.googleusercontent.com',
 );
 
 void main() {
@@ -77,9 +78,27 @@ void main() {
         messagingSenderId: '',
         projectId: '',
       );
+      // API key, app ID, sender ID, project ID and (Android) Web client ID.
       expect(
         empty.validate(platform: TargetPlatform.android, isWeb: false),
-        hasLength(4),
+        hasLength(5),
+      );
+      // The Web client ID is only required on Android.
+      expect(empty.validate(isWeb: true), hasLength(4));
+    });
+
+    test('Android needs the Web client ID for Google sign-in', () {
+      const FirebaseUserConfig noClientId = FirebaseUserConfig(
+        apiKey: 'AIzaSyA1234567890abcdefghijklmnopqrstuv',
+        appId: '1:123456789012:android:abcdef0123456789',
+        messagingSenderId: '123456789012',
+        projectId: 'my-shop-1234',
+      );
+      expect(
+        noClientId
+            .validate(platform: TargetPlatform.android, isWeb: false)
+            .single,
+        contains('Web client ID is required'),
       );
     });
 

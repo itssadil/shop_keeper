@@ -30,10 +30,10 @@ class AppHardening {
 
   static final Set<String> _started = {};
 
+  /// App Check for the shop's own Firebase project.
   static Future<void> afterFirebaseStarted(FirebaseApp app) async {
     if (!_started.add(app.name)) return;
     await _startAppCheck(app);
-    await _startCrashReporting(app);
   }
 
   /// Proves requests come from this app. Debug builds use the debug
@@ -59,11 +59,16 @@ class AppHardening {
     }
   }
 
-  /// Crashlytics works on Android with the app's own (default) Firebase app.
-  static Future<void> _startCrashReporting(FirebaseApp app) async {
+  /// App crash reports (Android): Crashlytics runs on the app's own default
+  /// Firebase app from google-services.json. It only receives crash and
+  /// error reports, never shop data, which stays in the shop's own project.
+  static Future<void> startCrashReporting() async {
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
-    if (app.name != defaultFirebaseAppName) return;
+    if (!_started.add(defaultFirebaseAppName)) return;
     try {
+      if (!Firebase.apps.any((a) => a.name == defaultFirebaseAppName)) {
+        await Firebase.initializeApp().timeout(const Duration(seconds: 10));
+      }
       final FirebaseCrashlytics crashlytics = FirebaseCrashlytics.instance;
       // Debug builds keep errors on the device only.
       await crashlytics.setCrashlyticsCollectionEnabled(!kDebugMode);

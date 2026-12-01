@@ -9,52 +9,52 @@ building for each platform, and printers.
 
 ```powershell
 flutter pub get
-flutter run --dart-define-from-file=firebase_config.json
+flutter run
 ```
 
-`firebase_config.json` (project root) holds the app's built-in Firebase
-settings. It is **git-ignored**. A template is in
-`firebase_config.example.json`; the real values for this project are in the
-Firebase console (see §2) or in the existing file on the development PC.
+The app has **no built-in Firebase project**. Every shop connects its own
+project on each device (welcome screen → *Connect my Firebase project*, or
+during store setup). The values are saved on that device only.
 
-In Android Studio the `main.dart` run configuration already passes
-`--dart-define-from-file=firebase_config.json`.
-
-Without the file the app still runs: it works offline, and the owner can
-enter Firebase settings in **Profile → Firebase settings**.
+Optional build setting: `APP_CHECK_WEB_SITE_KEY` (reCAPTCHA v3 site key for
+App Check on the web, see §5) can be passed with
+`--dart-define=APP_CHECK_WEB_SITE_KEY=...`.
 
 ---
 
-## 2. Firebase project
+## 2. Each shop's Firebase project
 
-| | |
-|---|---|
-| Project | `shopkeeper-pos` |
-| Project ID | `shopkeeper-pos-8cf87` |
-| Console | https://console.firebase.google.com/project/shopkeeper-pos-8cf87 |
-| Firestore | `(default)`, **europe-west2 (London)**, production mode |
-| Auth | Google sign-in enabled |
-| Apps | Android `shop.shopkeeper.shopkeeper`, Web "Shopkeeper Web" |
+The app shows these steps under **Firebase settings → First time? Create
+your Firebase project**, with copy buttons:
 
-### `firebase_config.json` keys
+1. Create a project at https://console.firebase.google.com (Spark plan).
+2. **Authentication → Sign-in method → Google**: enable. Note the **Web
+   client ID** (Web SDK configuration).
+3. **Firestore Database → Create database** (production mode), then
+   **Rules**: paste `firestore.rules` (in-app: *Copy security rules*) → Publish.
+4. **Project settings → Your apps**: add a **Web app** (for browsers) and/or
+   an **Android app** with package `shop.shopkeeper.shopkeeper` and the
+   release SHA-1 / SHA-256 below (plus the debug ones for debug builds).
+5. On each device: copy that app's `firebaseConfig` snippet → *Paste config
+   snippet* → add the Web client ID (required on Android) → **Save and
+   connect**.
 
-| Key | Where to find it |
-|---|---|
-| `FIREBASE_PROJECT_ID`, `FIREBASE_MESSAGING_SENDER_ID`, `FIREBASE_AUTH_DOMAIN`, `FIREBASE_STORAGE_BUCKET` | Project settings → General |
-| `FIREBASE_WEB_API_KEY`, `FIREBASE_WEB_APP_ID` | Project settings → Your apps → Shopkeeper Web → SDK config |
-| `FIREBASE_ANDROID_API_KEY` | Google Cloud console → APIs & Services → Credentials → "Android key (auto created by Firebase)" |
-| `FIREBASE_ANDROID_APP_ID` | Project settings → Your apps → Shopkeeper Android → App ID |
-| `GOOGLE_WEB_CLIENT_ID` | Authentication → Sign-in method → Google → Web SDK configuration → Web client ID |
-| `APP_CHECK_WEB_SITE_KEY` (optional) | reCAPTCHA v3 site key, see §5 |
+Use the **same project and the same Google account on every device** of the
+shop (web, Android): they then open the same store and stay in sync.
 
 These values identify the project; they are not passwords. Access is
 protected by the Firestore rules (and App Check once enforced).
 
+The development project `shopkeeper-pos-8cf87` (europe-west2) is now just
+one such shop project. Its `google-services.json` stays in the Android build
+for crash reporting only (Crashlytics); no shop data goes there unless a
+device is connected to that project.
+
 ### Firestore security rules
 
-The rules are in `firestore.rules` and are **already published**. To change
-them, edit the file and paste it into Firestore → Rules → Publish (or deploy
-with the Firebase CLI: `firebase deploy --only firestore:rules`).
+The rules are in `firestore.rules` (bundled into the app so the owner can
+copy them). Paste them into Firestore → Rules → Publish, or deploy with the
+Firebase CLI: `firebase deploy --only firestore:rules`.
 
 What they enforce:
 
@@ -139,17 +139,18 @@ to the standard account chooser. If it still fails:
    the installed APK must be in Firebase → Project settings → Shopkeeper
    Android (both keys above already are). An APK built on another PC uses
    that PC's debug key; add its SHA-1/SHA-256 first.
-4. **The build has the config**: run/build with
-   `--dart-define-from-file=firebase_config.json` (it includes
-   `GOOGLE_WEB_CLIENT_ID`, which Credential Manager needs).
+4. **The device has the Web client ID**: Firebase settings on the phone
+   must include the Web client ID of the shop's project (Credential
+   Manager needs it), and the shop's project must have the Android app with
+   the SHA-1 of the key that signed the APK.
 5. Check **Profile → Error log**: failed sign-ins are recorded with the
    technical cause (e.g. `GoogleSignInException(unknownError): …`).
 
 ### Building
 
 ```powershell
-flutter build apk --release --dart-define-from-file=firebase_config.json
-flutter build appbundle --release --dart-define-from-file=firebase_config.json
+flutter build apk --release
+flutter build appbundle --release
 ```
 
 **Gradle "Unable to establish loopback connection"**: on this PC Gradle's
@@ -157,7 +158,7 @@ Java process can't open its local socket because the user folder path has a
 space. Run the build with:
 
 ```powershell
-$env:JAVA_TOOL_OPTIONS = "-Djdk.net.unixdomain.tmpdir=C:/Temp/jdk-uds"; flutter build apk --debug --dart-define-from-file=firebase_config.json
+$env:JAVA_TOOL_OPTIONS = "-Djdk.net.unixdomain.tmpdir=C:/Temp/jdk-uds"; flutter build apk --debug
 ```
 
 (create `C:\Temp\jdk-uds` first). To make it permanent, set
@@ -174,7 +175,7 @@ $env:JAVA_TOOL_OPTIONS = "-Djdk.net.unixdomain.tmpdir=C:/Temp/jdk-uds"; flutter 
 3. Build:
 
 ```powershell
-flutter build windows --release --dart-define-from-file=firebase_config.json
+flutter build windows --release
 ```
 
 The first build downloads the Firebase C++ SDK and SQLite, so it takes a
@@ -192,8 +193,8 @@ yet. To finish setting it up:
    - Android: register with **Play Integrity** (needs the app on Google Play,
      at least in internal testing, and the SHA-256 of the app signing key).
    - Web: create a reCAPTCHA v3 key at https://www.google.com/recaptcha/admin,
-     register it for Shopkeeper Web, and put the *site key* in
-     `firebase_config.json` as `APP_CHECK_WEB_SITE_KEY`.
+     register it for Shopkeeper Web, and build with
+     `--dart-define=APP_CHECK_WEB_SITE_KEY=<site key>`.
 2. Debug builds use the **debug provider**: the first run prints a debug
    token in the log (`Enter this debug secret into the allow list…`). Add it
    under App Check → Apps → ⋮ → Manage debug tokens.
@@ -229,7 +230,7 @@ The welcome screen offers:
 | Option | What happens |
 |---|---|
 | **Sign in with Google** | Opens the account's existing store (synced from the cloud). An account without a store fills in its store details first. |
-| **Set up a new store** | Three steps, in this order: **1 Store details** → **2 Firebase** (the built-in Shopkeeper cloud, or your own Firebase project) → **3 Sign in with Google**. The store then lives in that account and syncs to every device signed in to it (web and Android). Not offered on Windows, where Google sign-in isn't available. |
+| **Set up a new store** | Three steps, in this order: **1 Store details** → **2 Your own Firebase project** → **3 Sign in with Google**. The store then lives in that account and syncs to every device signed in to it (web and Android). Not offered on Windows, where Google sign-in isn't available. |
 | **Try the demo** | A sample store with products, discounts and three sales. Nothing is saved anywhere: restarting the app or tapping **Exit demo** resets it to the original demo, and nothing from the demo reaches a real store. |
 
 **Setup guardrails**

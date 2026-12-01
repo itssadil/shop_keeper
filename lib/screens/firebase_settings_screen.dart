@@ -1,6 +1,8 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shopkeeper/models/firebase_user_config.dart';
+import 'package:shopkeeper/services/app_flow.dart';
 import 'package:shopkeeper/services/firebase_service.dart';
 import 'package:shopkeeper/theme/app_theme.dart';
 import 'package:shopkeeper/theme/app_widgets.dart';
@@ -11,6 +13,16 @@ import 'package:shopkeeper/theme/app_widgets.dart';
 /// them straight away. "Use built-in settings" forgets them again.
 class FirebaseSettingsScreen extends StatefulWidget {
   const FirebaseSettingsScreen({super.key});
+
+  /// What the owner registers as the Android app in their Firebase project
+  /// so Google sign-in works with this app's release build. Certificate
+  /// fingerprints are public (they are not the signing key).
+  static const String androidPackage = 'shop.shopkeeper.shopkeeper';
+  static const String releaseSha1 =
+      '0F:2C:F8:6A:DC:2B:E9:DE:C2:C2:F6:8C:34:A7:D4:53:5A:68:4B:8E';
+  static const String releaseSha256 =
+      '2D:85:FA:51:9C:60:BA:8D:14:E5:18:8C:08:73:4A:0F:3D:77:9B:C7:9C:8C:99:'
+      '3A:32:A7:CA:71:8D:CE:E5:32';
 
   @override
   State<FirebaseSettingsScreen> createState() => _FirebaseSettingsScreenState();
@@ -115,16 +127,24 @@ class _FirebaseSettingsScreenState extends State<FirebaseSettingsScreen> {
                 'You can now sign in with Google.'
           : null;
     });
+    // Opened from a setup or sign-in step: carry on there.
+    if (error == null && Navigator.of(context).canPop()) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(_success!)),
+      );
+      Navigator.of(context).pop(true);
+    }
   }
 
-  Future<void> _useBuiltIn() async {
+  Future<void> _disconnect() async {
     final bool? confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Use built-in Firebase settings?'),
+        title: const Text('Disconnect this device?'),
         content: const Text(
-          'Your saved Firebase settings will be removed from this device and '
-          'you will be signed out. Data saved on this device is kept.',
+          'The Firebase settings are removed from this device and you are '
+          'signed out. Data saved on this device is kept, and your store in '
+          'Firebase is not touched.',
         ),
         actions: [
           TextButton(
@@ -133,36 +153,131 @@ class _FirebaseSettingsScreenState extends State<FirebaseSettingsScreen> {
           ),
           ElevatedButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Remove'),
+            child: const Text('Disconnect'),
           ),
         ],
       ),
     );
     if (confirm != true || !mounted) return;
     setState(() => _busy = true);
-    final String? message = await FirebaseService.instance.applyUserConfig(
-      null,
-    );
+    // Close the signed-in store first, then forget the settings.
+    await AppFlow.instance.signOut();
+    await FirebaseService.instance.applyUserConfig(null);
     if (!mounted) return;
-    setState(() {
-      _busy = false;
-      for (final c in [
-        _apiKey,
-        _appId,
-        _senderId,
-        _projectId,
-        _authDomain,
-        _storageBucket,
-        _databaseUrl,
-        _webClientId,
-      ]) {
-        c.clear();
-      }
-      _error = null;
-      _success = message == null
-          ? 'Using the app\'s built-in Firebase settings.'
-          : 'Custom settings removed. $message';
-    });
+    Navigator.of(context).pushNamedAndRemoveUntil(
+      AppRoutes.splash,
+      (_) => false,
+    );
+  }
+
+  Future<void> _copy(String label, String value) async {
+    await Clipboard.setData(ClipboardData(text: value));
+    if (!mounted) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text('$label copied.')));
+  }
+
+  Future<void> _copyRules() async {
+    final String rules = await rootBundle.loadString('firestore.rules');
+    await _copy('Security rules', rules);
+  }
+
+  /// The one-time steps to create a Firebase project for the shop.
+  Widget _guide() {
+    final p = context.pal;
+    Widget step(String n, String text, {Widget? action}) => Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          CircleAvatar(
+            radius: 10,
+            backgroundColor: p.primarySoft,
+            child: Text(n, style: TextStyle(fontSize: 11, color: p.primary)),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(text, style: TextStyle(fontSize: 12, color: p.textPrimary)),
+                ?action,
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+    Widget copyChip(String label, String value) => Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: ActionChip(
+        avatar: const Icon(Icons.copy_rounded, size: 16),
+        label: Text(label, style: const TextStyle(fontSize: 11)),
+        onPressed: () => _copy(label, value),
+      ),
+    );
+    return SurfaceCard(
+      padding: const EdgeInsets.fromLTRB(14, 4, 14, 4),
+      child: ExpansionTile(
+        tilePadding: EdgeInsets.zero,
+        shape: const Border(),
+        collapsedShape: const Border(),
+        initiallyExpanded: FirebaseService.instance.savedUserConfig == null,
+        title: const Text(
+          'First time? Create your Firebase project',
+          style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+        ),
+        children: [
+          step(
+            '1',
+            'At console.firebase.google.com, create a project (free Spark '
+                'plan is enough).',
+          ),
+          step(
+            '2',
+            'Authentication → Sign-in method → enable Google. Note the Web '
+                'client ID under "Web SDK configuration".',
+          ),
+          step(
+            '3',
+            'Firestore Database → Create database (production mode), then '
+                'Rules → replace them with the Shopkeeper rules → Publish.',
+            action: Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: ActionChip(
+                avatar: const Icon(Icons.copy_rounded, size: 16),
+                label: const Text(
+                  'Copy security rules',
+                  style: TextStyle(fontSize: 11),
+                ),
+                onPressed: _copyRules,
+              ),
+            ),
+          ),
+          step(
+            '4',
+            'Project settings → Your apps → add a Web app (for the browser) '
+                'and/or an Android app for the phone with this package name '
+                'and SHA fingerprints:',
+            action: Wrap(
+              spacing: 6,
+              children: [
+                copyChip('Package name', FirebaseSettingsScreen.androidPackage),
+                copyChip('SHA-1', FirebaseSettingsScreen.releaseSha1),
+                copyChip('SHA-256', FirebaseSettingsScreen.releaseSha256),
+              ],
+            ),
+          ),
+          step(
+            '5',
+            'Copy that app\'s "firebaseConfig" snippet, tap "Paste config '
+                'snippet" below, add the Web client ID and save. Do the same '
+                'on every device of the shop.',
+          ),
+        ],
+      ),
+    );
   }
 
   Widget _field(
@@ -193,10 +308,7 @@ class _FirebaseSettingsScreenState extends State<FirebaseSettingsScreen> {
       builder: (context, status, _) {
         final bool ready = status.isReady;
         final String title = switch (status.source) {
-          FirebaseSource.userConfig =>
-            'Connected with your settings (${status.projectId})',
-          FirebaseSource.builtIn =>
-            'Connected with built-in settings (${status.projectId})',
+          FirebaseSource.userConfig => 'Connected to ${status.projectId}',
           FirebaseSource.none => 'Not connected',
         };
         return SurfaceCard(
@@ -258,11 +370,14 @@ class _FirebaseSettingsScreenState extends State<FirebaseSettingsScreen> {
               padding: const EdgeInsets.all(16),
               children: [
                 _statusCard(),
+                const SizedBox(height: 12),
+                _guide(),
                 const SizedBox(height: 16),
                 Text(
-                  'Copy these from the Firebase console: Project settings → '
+                  'Your shop\'s own Firebase project: Project settings → '
                   'General → Your apps. Pick the app that matches this device '
-                  '(Android or Web). They are saved on this device only.',
+                  '(${kIsWeb ? 'Web' : 'Android'}). Saved on this device only; '
+                  'use the same project on every device of the shop.',
                   style: TextStyle(fontSize: 12, color: p.textMuted),
                 ),
                 const SizedBox(height: 8),
@@ -378,8 +493,11 @@ class _FirebaseSettingsScreenState extends State<FirebaseSettingsScreen> {
                 if (hasSaved) ...[
                   const SizedBox(height: 8),
                   TextButton(
-                    onPressed: _busy ? null : _useBuiltIn,
-                    child: const Text('Use built-in settings instead'),
+                    onPressed: _busy ? null : _disconnect,
+                    child: Text(
+                      'Disconnect this device',
+                      style: TextStyle(color: p.danger),
+                    ),
                   ),
                 ],
               ],

@@ -44,6 +44,17 @@ class _LoginScreenState extends State<LoginScreen> {
     if (mounted) setState(() => _error = null);
   }
 
+  /// Signing in needs this device connected to the shop's own Firebase
+  /// project first (the same project on every device), then Google sign-in.
+  /// An account with a store opens it; one without goes to store setup.
+  Future<void> _signIn() async {
+    if (!AppFlow.instance.firebaseReady) {
+      await _openFirebaseSettings();
+      if (!mounted || !AppFlow.instance.firebaseReady) return;
+    }
+    await _run(() => AppFlow.instance.signInWithGoogle());
+  }
+
   Widget _option({
     required IconData icon,
     required String title,
@@ -100,7 +111,6 @@ class _LoginScreenState extends State<LoginScreen> {
               child: ValueListenableBuilder<FirebaseStatus>(
                 valueListenable: FirebaseService.instance.status,
                 builder: (context, status, _) {
-                  final bool canSignIn = status.isReady && googleSupported;
                   return Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -133,24 +143,23 @@ class _LoginScreenState extends State<LoginScreen> {
                       _option(
                         icon: Icons.login_rounded,
                         title: 'Sign in with Google',
-                        subtitle: googleSupported
-                            ? 'Open your store on this device, or start one '
-                                  'linked to your account.'
-                            : 'Available in the Android and web apps.',
+                        subtitle: !googleSupported
+                            ? 'Available in the Android and web apps.'
+                            : status.isReady
+                            ? 'Open your store on this device. New account? '
+                                  'You\'ll set up your store next.'
+                            : 'Connect your Firebase project, then sign in '
+                                  'to open your store.',
                         primary: true,
-                        onTap: _busy || !canSignIn
-                            ? null
-                            : () => _run(
-                                () => AppFlow.instance.signInWithGoogle(),
-                              ),
+                        onTap: _busy || !googleSupported ? null : _signIn,
                       ),
                       const SizedBox(height: 10),
                       _option(
                         icon: Icons.storefront_rounded,
                         title: 'Set up a new store',
                         subtitle: googleSupported
-                            ? 'Store details, then Firebase, then sign in '
-                                  'with Google to finish.'
+                            ? 'Store details, then your own Firebase project, '
+                                  'then sign in with Google to finish.'
                             : 'Needs Google sign-in: set up your store in '
                                   'the Android or web app.',
                         // Setup can only be finished by signing in, so it
@@ -169,19 +178,12 @@ class _LoginScreenState extends State<LoginScreen> {
                             ? null
                             : () => _run(() => AppFlow.instance.startDemo()),
                       ),
-                      if (googleSupported && !status.isReady) ...[
+                      if (googleSupported && status.userConfigError != null) ...[
                         const SizedBox(height: 12),
                         Text(
-                          status.userConfigError ??
-                              status.message ??
-                              'Firebase is not connected.',
+                          status.userConfigError!,
                           textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: status.userConfigError != null
-                                ? p.danger
-                                : p.warning,
-                          ),
+                          style: TextStyle(fontSize: 12, color: p.danger),
                         ),
                       ],
                       if (_busy) ...[
@@ -207,7 +209,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         label: Text(
                           status.source == FirebaseSource.userConfig
                               ? 'Firebase settings (${status.projectId})'
-                              : 'Use my own Firebase project',
+                              : 'Connect my Firebase project',
                         ),
                       ),
                     ],

@@ -245,6 +245,59 @@ void main() {
       expect((cloud?['storeProfile'] as Map)['name'], 'Cloud Shop');
     });
 
+    test('signing in to an account without a store goes through the steps',
+        () async {
+      final FakeFirebaseFirestore db = FakeFirebaseFirestore();
+      final User user = MockUser(uid: 'owner-4', email: 'new@example.com');
+      CloudSync.instance.debugFirestore = db;
+      CloudSync.instance.debugUser = user;
+      flow.debugUser = user; // signed in from the welcome screen
+
+      expect(await flow.resolveStartRoute(), AppRoutes.setup);
+      expect(flow.canOpenHome, isFalse);
+      expect(
+        await flow.saveStoreDetails(const StoreProfile(name: 'Fresh Shop')),
+        AppRoutes.setupFirebase,
+      );
+      expect(StoreProfileState.current.setupComplete, isFalse);
+      expect(await flow.confirmFirebaseSetup(), AppRoutes.setupSignIn);
+
+      // Already signed in: finishing must not ask Google again.
+      int googleCalls = 0;
+      flow.debugSignIn = () async {
+        googleCalls++;
+        return user;
+      };
+      expect(await flow.finishNewStoreSetup(), AppRoutes.home);
+      expect(googleCalls, 0);
+      expect(AppData.instance.namespace, 'owner-4');
+      expect(StoreProfileState.current.name, 'Fresh Shop');
+      expect(StoreProfileState.current.setupComplete, isTrue);
+      final cloud = (await db.collection('users').doc('owner-4').get()).data();
+      expect(cloud?['storeSetupComplete'], isTrue);
+    });
+
+    test('signing in to an account with a store opens it on any device',
+        () async {
+      final FakeFirebaseFirestore db = FakeFirebaseFirestore();
+      await db.collection('users').doc('owner-5').set({
+        'storeProfile': StoreProfile(
+          name: 'Shared Shop',
+          setupComplete: true,
+          updatedAt: DateTime(2026, 6, 1),
+        ).toJson(),
+        'storeSetupComplete': true,
+      });
+      final User user = MockUser(uid: 'owner-5');
+      CloudSync.instance.debugFirestore = db;
+      CloudSync.instance.debugUser = user;
+      flow.debugUser = user; // second device, just signed in
+
+      expect(await flow.resolveStartRoute(), AppRoutes.home);
+      expect(StoreProfileState.current.name, 'Shared Shop');
+      expect(flow.canOpenHome, isTrue);
+    });
+
     test('a cancelled sign-in leaves the store unfinished', () async {
       flow.debugSignIn = () async =>
           throw const AuthFailure('Cancelled', cancelled: true);
@@ -306,7 +359,7 @@ void main() {
 
       expect(find.text('HOME'), findsNothing);
       expect(find.text('Step 2 of 3'), findsOneWidget);
-      expect(find.text('Connect to Firebase'), findsOneWidget);
+      expect(find.text('Connect your Firebase'), findsOneWidget);
       expect(StoreProfileState.current.setupComplete, isFalse);
     });
   });

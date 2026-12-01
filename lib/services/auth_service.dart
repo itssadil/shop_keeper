@@ -1,7 +1,6 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
-import 'package:shopkeeper/services/builtin_firebase_config.dart';
 import 'package:shopkeeper/services/error_reporter.dart';
 import 'package:shopkeeper/services/firebase_service.dart';
 
@@ -192,13 +191,10 @@ class AuthService {
 
   /// google_sign_in must be initialised exactly once per client ID.
   Future<void> _ensureGoogleInitialized() {
-    // The user's own config wins; otherwise the app's built-in Web client ID.
-    final String? userClientId = FirebaseService.instance.savedUserConfig
-        ?.googleWebClientId
-        .trim();
-    final String clientId = (userClientId != null && userClientId.isNotEmpty)
-        ? userClientId
-        : BuiltInFirebaseConfig.googleWebClientId;
+    // The Web client ID of the shop's own Firebase project.
+    final String clientId =
+        FirebaseService.instance.savedUserConfig?.googleWebClientId.trim() ??
+        '';
     final String? serverClientId = clientId.isEmpty ? null : clientId;
     if (_googleInit != null && _googleInitClientId == serverClientId) {
       return _googleInit!;

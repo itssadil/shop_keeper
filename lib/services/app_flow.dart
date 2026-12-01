@@ -37,16 +37,19 @@ class AppRoutes {
 /// so the splash, welcome, setup and profile screens all follow one flow:
 ///
 ///     welcome ─┬─ Set up a new store:
-///              │     1 store details → 2 Firebase setup → 3 Google sign-in
-///              │     → home  (the store is only "set up" after step 3)
-///              ├─ Sign in with Google (existing store) → home
-///              │     (an account without a store fills in its details first)
+///              │     1 store details → 2 own Firebase project → 3 Google
+///              │     sign-in → home  (the store is only "set up" after 3)
+///              ├─ Sign in with Google: own Firebase project (if this device
+///              │     has none yet) → Google → existing store? home
+///              │     : the same 3 steps (2 and 3 already done)
 ///              └─ Try the demo → demo (nothing saved; resets every time)
 ///
+/// Every device of a shop connects to the shop's own Firebase project and
+/// signs in with the same Google account, so they all share one store.
+///
 /// Guardrails:
-/// - a store is marked set up ([StoreProfile.setupComplete]) only after a
-///   verified Google sign-in: by [finishNewStoreSetup], or by a signed-in
-///   account saving its details;
+/// - a store is marked set up ([StoreProfile.setupComplete]) only by
+///   [finishNewStoreSetup], after a verified Google sign-in;
 /// - each step checks the ones before it, and the step reached is saved,
 ///   so a restart resumes there;
 /// - home opens only for the demo or a signed-in, set-up store
@@ -76,6 +79,7 @@ class AppFlow {
     await AppData.instance.init();
     PrinterSettingsStore.load();
     CloudSync.instance.attach();
+    await AppHardening.startCrashReporting();
     await FirebaseService.instance.ensureInitialized();
     final FirebaseApp? app = FirebaseService.instance.app;
     if (app != null) await AppHardening.afterFirebaseStarted(app);
@@ -137,14 +141,11 @@ class AppFlow {
   /// Where to go once an account's data is loaded.
   String routeAfterAccountLoaded() {
     if (isDemo) return AppRoutes.home;
-    if (currentUser != null) {
-      // Signed in: Firebase and Google are already verified, so only the
-      // store details can be missing.
-      return StoreProfileState.current.setupComplete
-          ? AppRoutes.home
-          : AppRoutes.setup;
+    if (currentUser != null && StoreProfileState.current.setupComplete) {
+      return AppRoutes.home;
     }
-    // Not signed in: a new store that isn't finished yet.
+    // A store that isn't finished yet: a new store on this device, or a
+    // signed-in account that has no store. Both go through the same steps.
     return routeForStep(reachableStep);
   }
 
@@ -184,18 +185,9 @@ class AppFlow {
     return routeAfterAccountLoaded();
   }
 
-  /// Step 1 done: saves the store details.
-  ///
-  /// Signed in, this finishes setup (Firebase and Google are verified).
-  /// Otherwise the details are kept as a draft (the store is NOT set up
+  /// Step 1 done: the details are kept as a draft (the store is NOT set up
   /// yet) and Firebase setup comes next.
   Future<String> saveStoreDetails(StoreProfile details) async {
-    if (_signedInAccountLoaded) {
-      await AppData.instance.saveStoreProfile(
-        details.copyWith(setupComplete: true),
-      );
-      return routeAfterAccountLoaded();
-    }
     await AppData.instance.saveStoreProfile(
       details.copyWith(setupComplete: false),
     );
@@ -244,6 +236,26 @@ class AppFlow {
     }
     final StoreProfile draft = StoreProfileState.current;
 
+    // Came in through "Sign in with Google" with an account that has no
+    // store: the sign-in is already done and verified.
+    if (_signedInAccountLoaded) {
+      if (!CloudSync.instance.profileLoaded) {
+        // The first check of the cloud failed (offline); try again.
+        unawaited(CloudSync.instance.syncAfterSignIn(currentUser!));
+        await CloudSync.instance.profileReady.timeout(
+          profileWait,
+          onTimeout: () {},
+        );
+        if (!CloudSync.instance.profileLoaded) {
+          throw const AuthFailure(
+            'Your cloud store could not be checked. Check the internet '
+            'connection and try again.',
+          );
+        }
+      }
+      return _completeSetup(draft);
+    }
+
     final User user =
         await (debugSignIn ?? AuthService.instance.signInWithGoogle)();
     if (debugSignIn != null) debugUser = user;
@@ -267,7 +279,10 @@ class AppFlow {
         'internet connection and try again.',
       );
     }
+    return _completeSetup(draft);
+  }
 
+  Future<String> _completeSetup(StoreProfile draft) async {
     if (!StoreProfileState.current.setupComplete) {
       // New account: this store becomes the account's store.
       await AppData.instance.saveStoreProfile(
