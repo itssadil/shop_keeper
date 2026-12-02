@@ -425,23 +425,40 @@ extra percent it was sold with.
   both are given); the card is created once the code is typed in.
 
 The card shows the masked phone (`+880********67`), or the masked email for
-a member without a phone.
+a member without a phone. On screen it is always credit-card shaped
+(85.6 × 54 mm, at most 380 px wide, centred) on phones and laptops, with a
+metallic Blue / Bronze / Gold gradient, soft rings and a sheen, and no
+divider lines; the PDF card matches it.
+
+**Brand name and font:** the name in the centre of every card comes from
+one place, `Brand.defaultName` in `lib/branding/brand.dart`
+("Shopkeeper"). To change it without an app update, create the document
+`config/brand` with a `name` field in the Shopkeeper database (signed-in
+users can read it; see `firestore.shopkeeper.rules`). It is written in
+**Pacifico** (bundled, `assets/fonts/`, SIL Open Font License), also
+embedded in card PDFs.
+
+**How codes are sent:** with this device's own apps, through
+`url_launcher`: **Send via SMS** opens a text (`sms:`), **Send via Email**
+an email (`mailto:`), with the 6-digit code filled in; staff tap Send. When
+the member has both, staff pick one and can switch or resend at any time in
+the code dialog. The app calls `launchUrl` directly (never blocked by
+`canLaunchUrl`, which can wrongly answer "no" on Android 11+, Windows and
+the web); Android declares the `sms` / `mailto` intents in
+`AndroidManifest.xml` `<queries>`, so the system shows its app chooser.
+
+The code dialog always shows the **link** (tap it to open it again, or
+**Copy Link**) and the **full message with the code** (**Copy Message**), so
+on a device without a messaging or email app (e.g. a Windows till or an
+emulator) staff can paste it into WhatsApp, another phone or webmail, or
+read the code out. No SMS or email service, Firebase extension or extra
+security rule is needed. Codes are valid 10 minutes, 5 tries.
 
 **At the till:** scan an `m-…` card or type it in the Sell search bar and
 press Enter. A frozen or unknown card is refused with a warning. Otherwise
 the customer chooses phone or email (when the card has both), the code is
 confirmed, and a green banner shows the member; members-only discounts are
 unlocked for that sale.
-
-**How codes are sent:** with this device's own apps, through
-`url_launcher`. A text (`sms:`) or an email (`mailto:`) opens with the
-6-digit code filled in, and staff tap Send. No SMS or email service, Firebase
-extension or extra security rule is needed. Codes are valid 10 minutes, 5
-tries. In a browser the link opens in the same tab (no empty tab is left
-behind). A device without a messaging or email app (e.g. a Windows till
-without a mail app) reports that clearly. **Show code on this screen** is
-always offered in the code dialog, so staff can read the code to the
-customer instead.
 
 ## 8. Where data is stored on the device
 

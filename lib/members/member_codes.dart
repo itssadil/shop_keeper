@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:shopkeeper/members/membership.dart';
 import 'package:shopkeeper/services/store_profile.dart';
 import 'package:shopkeeper/theme/app_theme.dart';
@@ -23,13 +24,25 @@ class DeviceAppCodeSender implements MemberCodeSender {
   /// Opens a link (replaceable in tests).
   final Future<bool> Function(Uri uri) launch;
 
-  static Future<bool> _launch(Uri uri) => launchUrl(
-    uri,
-    // In a browser, open the mail/SMS handler in the same tab, so no empty
-    // tab is left behind.
-    mode: kIsWeb ? LaunchMode.platformDefault : LaunchMode.externalApplication,
-    webOnlyWindowName: kIsWeb ? '_self' : null,
-  );
+  /// Opens [uri] straight away. `canLaunchUrl` is deliberately not asked
+  /// first: on Android 11+, Windows and the web it can answer false even
+  /// when an app (or the system chooser) would open the link. The result
+  /// of `launchUrl` itself tells whether it worked.
+  static Future<bool> openLink(Uri uri) async {
+    try {
+      return await launchUrl(
+        uri,
+        mode: LaunchMode.externalApplication,
+        // In a browser, hand the link to the mail/SMS handler from this
+        // tab, so no empty tab is left behind.
+        webOnlyWindowName: kIsWeb ? '_self' : null,
+      );
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<bool> _launch(Uri uri) => openLink(uri);
 
   static String storeName() {
     final String n = StoreProfileState.current.name.trim();
@@ -157,7 +170,9 @@ Future<MemberChannel?> chooseMemberChannel(
                     ? Icons.sms_rounded
                     : Icons.email_rounded,
               ),
-              title: Text(c == MemberChannel.phone ? 'Phone (text)' : 'Email'),
+              title: Text(
+                c == MemberChannel.phone ? 'Send via SMS' : 'Send via Email',
+              ),
               subtitle: Text(
                 Membership.mask(Membership.addressOf(member, c), c),
               ),
@@ -200,25 +215,29 @@ class _VerifyCodeDialog extends StatefulWidget {
   State<_VerifyCodeDialog> createState() => _VerifyCodeDialogState();
 }
 
+/// The code dialog. Besides opening the SMS / email app, it always shows
+/// the link it opened (tap to open again, or copy it) and the full message
+/// with the code (copy it into WhatsApp, another phone, … or read it out),
+/// so a device without a messaging or mail app still works.
 class _VerifyCodeDialogState extends State<_VerifyCodeDialog> {
   final TextEditingController _code = TextEditingController();
+  late MemberChannel _channel = widget.channel;
   PendingCode? _pending;
   String? _error;
   bool _sending = false;
   String _status = '';
   bool _failed = false;
+  Uri? _link;
+  String _message = '';
 
-  /// The fallback: show the code here so staff can pass it on.
-  bool _showCode = false;
-
-  bool get _phone => widget.channel == MemberChannel.phone;
-  String get _address => Membership.addressOf(widget.member, widget.channel);
-  String get _where => Membership.mask(_address, widget.channel);
+  bool get _phone => _channel == MemberChannel.phone;
+  String get _address => Membership.addressOf(widget.member, _channel);
+  String get _where => Membership.mask(_address, _channel);
 
   @override
   void initState() {
     super.initState();
-    _send();
+    _send(widget.channel);
   }
 
   @override
@@ -227,21 +246,26 @@ class _VerifyCodeDialogState extends State<_VerifyCodeDialog> {
     super.dispose();
   }
 
-  Future<void> _send() async {
+  /// A new code by [channel]: the app opens, and the link and message show.
+  Future<void> _send(MemberChannel channel) async {
     final String code = MemberCodes.newCode();
     setState(() {
+      _channel = channel;
       _sending = true;
       _error = null;
       _failed = false;
-      _showCode = false;
       _pending = PendingCode(code);
       _code.clear();
+      _message = DeviceAppCodeSender.messageText(code);
+      _link = _address.isEmpty
+          ? null
+          : DeviceAppCodeSender.linkFor(channel, _address, code);
       _status = _phone
           ? 'Opening a text to $_where…'
           : 'Opening an email to $_where…';
     });
     final String? problem = await MemberCodes.sender.send(
-      widget.channel,
+      channel,
       _address,
       code,
     );
@@ -249,14 +273,22 @@ class _VerifyCodeDialogState extends State<_VerifyCodeDialog> {
     setState(() {
       _sending = false;
       _failed = problem != null;
-      _status =
-          problem ??
-          (_phone
-              ? 'A text with a 6-digit code to $_where is ready in the '
-                    'messaging app: tap Send there.'
-              : 'An email with a 6-digit code to $_where is ready in the '
-                    'email app: tap Send there.');
+      _status = problem != null
+          ? '$problem Send the message below another way, or read the '
+                'code to the customer.'
+          : (_phone
+                ? 'A text to $_where is ready in the messaging app: tap '
+                      'Send there.'
+                : 'An email to $_where is ready in the email app: tap '
+                      'Send there.');
     });
+  }
+
+  Future<void> _copy(String text, String what) async {
+    await Clipboard.setData(ClipboardData(text: text));
+    if (!mounted) return;
+    ScaffoldMessenger.maybeOf(context)
+        ?.showSnackBar(SnackBar(content: Text('$what copied.')));
   }
 
   void _confirm() {
@@ -274,101 +306,165 @@ class _VerifyCodeDialogState extends State<_VerifyCodeDialog> {
   Widget build(BuildContext context) {
     final p = context.pal;
     final Color statusColor = _failed ? p.danger : p.textMuted;
+    final List<MemberChannel> ways = Membership.channelsOf(widget.member);
+    final Uri? link = _link;
     return AlertDialog(
       key: const Key('member-code-dialog'),
       title: Text(widget.title),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.only(top: 1, right: 8),
-                  child: _sending
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : Icon(
-                          _failed
-                              ? Icons.error_outline_rounded
-                              : (_phone
-                                    ? Icons.sms_rounded
-                                    : Icons.email_rounded),
-                          size: 18,
-                          color: statusColor,
-                        ),
-                ),
-                Expanded(
-                  child: Text(
-                    _status,
-                    key: const Key('member-code-status'),
-                    style: TextStyle(color: statusColor, fontSize: 13),
+      content: SizedBox(
+        width: 420,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Send (or send again / switch) by SMS or email.
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  for (final MemberChannel c in ways)
+                    (c == _channel ? FilledButton.icon : OutlinedButton.icon)(
+                      key: Key('send-via-${c.name}'),
+                      onPressed: _sending ? null : () => _send(c),
+                      icon: Icon(
+                        c == MemberChannel.phone
+                            ? Icons.sms_rounded
+                            : Icons.email_rounded,
+                        size: 18,
+                      ),
+                      label: Text(
+                        c == MemberChannel.phone
+                            ? 'Send via SMS'
+                            : 'Send via Email',
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(top: 1, right: 8),
+                    child: _sending
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : Icon(
+                            _failed
+                                ? Icons.error_outline_rounded
+                                : Icons.check_circle_outline_rounded,
+                            size: 18,
+                            color: _failed ? p.danger : p.success,
+                          ),
                   ),
+                  Expanded(
+                    child: Text(
+                      _status,
+                      key: const Key('member-code-status'),
+                      style: TextStyle(color: statusColor, fontSize: 13),
+                    ),
+                  ),
+                ],
+              ),
+              if (link != null) ...[
+                const SizedBox(height: 10),
+                Text(
+                  _phone ? 'SMS link' : 'Email link',
+                  style: TextStyle(fontSize: 11, color: p.textMuted),
+                ),
+                Row(
+                  children: [
+                    Expanded(
+                      child: InkWell(
+                        key: const Key('member-code-link'),
+                        onTap: () => MemberCodes.sender is DeviceAppCodeSender
+                            ? (MemberCodes.sender as DeviceAppCodeSender)
+                                  .launch(link)
+                            : DeviceAppCodeSender.openLink(link),
+                        child: Text(
+                          link.toString(),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: p.primary,
+                            decoration: TextDecoration.underline,
+                          ),
+                        ),
+                      ),
+                    ),
+                    TextButton.icon(
+                      key: const Key('copy-link'),
+                      onPressed: () => _copy(link.toString(), 'Link'),
+                      icon: const Icon(Icons.link_rounded, size: 16),
+                      label: const Text('Copy Link'),
+                    ),
+                  ],
                 ),
               ],
-            ),
-            // Always available: when the message can't be sent from this
-            // device (or the customer is standing at the till), staff can
-            // read the code out instead.
-            if (!_sending) ...[
               const SizedBox(height: 8),
-              if (_showCode)
-                Text(
-                  'Code: ${_pending?.code ?? ''}',
-                  key: const Key('member-code-shown'),
+              // The whole message, code included: read it out or paste it
+              // into WhatsApp / SMS / email on any device.
+              Container(
+                key: const Key('member-code-message'),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: p.surfaceAlt,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: p.border),
+                ),
+                child: SelectableText(
+                  _message,
                   style: TextStyle(
-                    fontSize: 22,
-                    letterSpacing: 4,
-                    fontWeight: FontWeight.w800,
+                    fontSize: 14,
+                    height: 1.35,
                     color: p.textPrimary,
                   ),
-                )
-              else
-                TextButton.icon(
-                  key: const Key('member-code-fallback'),
-                  onPressed: () => setState(() => _showCode = true),
-                  icon: const Icon(Icons.visibility_rounded, size: 18),
-                  label: const Text('Show code on this screen'),
                 ),
-            ],
-            const SizedBox(height: 12),
-            TextField(
-              key: const Key('member-code-field'),
-              controller: _code,
-              enabled: _pending != null && !_sending,
-              autofocus: true,
-              keyboardType: TextInputType.number,
-              maxLength: 6,
-              decoration: const InputDecoration(
-                labelText: 'Confirmation code',
-                counterText: '',
               ),
-              onSubmitted: (_) => _confirm(),
-            ),
-            if (_error != null) ...[
-              const SizedBox(height: 8),
-              Text(
-                _error!,
-                key: const Key('member-code-error'),
-                style: TextStyle(color: p.danger, fontSize: 12),
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton.icon(
+                  key: const Key('copy-message'),
+                  onPressed: () => _copy(_message, 'Message'),
+                  icon: const Icon(Icons.copy_rounded, size: 16),
+                  label: const Text('Copy Message'),
+                ),
               ),
+              const SizedBox(height: 4),
+              TextField(
+                key: const Key('member-code-field'),
+                controller: _code,
+                enabled: _pending != null && !_sending,
+                autofocus: true,
+                keyboardType: TextInputType.number,
+                maxLength: 6,
+                decoration: const InputDecoration(
+                  labelText: 'Code the customer received',
+                  counterText: '',
+                ),
+                onSubmitted: (_) => _confirm(),
+              ),
+              if (_error != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  _error!,
+                  key: const Key('member-code-error'),
+                  style: TextStyle(color: p.danger, fontSize: 12),
+                ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(false),
           child: const Text('Cancel'),
-        ),
-        TextButton(
-          onPressed: _sending ? null : _send,
-          child: const Text('Send again'),
         ),
         ElevatedButton(
           key: const Key('member-code-confirm'),

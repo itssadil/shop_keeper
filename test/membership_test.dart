@@ -582,6 +582,8 @@ void main() {
       await openRegister(tester);
       await fill(tester, phone: '07700900123', email: 'ann@example.com');
       expect(find.byKey(const Key('member-channel-chooser')), findsOneWidget);
+      expect(find.text('Send via SMS'), findsOneWidget);
+      expect(find.text('Send via Email'), findsOneWidget);
       expect(sender.sent, isEmpty);
       await tester.tap(find.byKey(const Key('channel-email')));
       await tester.pumpAndSettle();

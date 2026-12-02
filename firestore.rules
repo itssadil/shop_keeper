@@ -47,6 +47,14 @@ service cloud.firestore {
       }
     }
 
+    // The platform brand name override (config/brand: {name}), read by any
+    // signed-in user; only changed from the Firebase console. (Used when
+    // this project is also the Shopkeeper database.)
+    match /config/brand {
+      allow read: if request.auth != null;
+      allow write: if false;
+    }
+
     // Deny everything else.
     match /{document=**} {
       allow read, write: if false;

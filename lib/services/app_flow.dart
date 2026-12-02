@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart' show FirebaseApp;
 import 'package:flutter/foundation.dart';
+import 'package:shopkeeper/branding/brand.dart';
 import 'package:shopkeeper/models/firebase_user_config.dart';
 import 'package:shopkeeper/printing/printer_settings.dart';
 import 'package:shopkeeper/services/app_data.dart';
@@ -108,6 +109,9 @@ class AppFlow {
     final FirebaseApp? app = FirebaseService.instance.app;
     if (app != null) await AppHardening.afterFirebaseStarted(app);
     await AuthService.instance.restoreSessions();
+    // The brand name can be overridden in the Shopkeeper database
+    // (config/brand); never waits on it.
+    unawaited(Brand.load(FirebaseService.instance.registryFirestore));
     _started = true;
   }
 

@@ -1,52 +1,57 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
+import 'package:shopkeeper/branding/brand.dart';
 import 'package:shopkeeper/members/membership.dart';
 import 'package:shopkeeper/printing/escpos_receipt.dart';
 
 /// Colours of a tier's card (fixed, so a card looks the same in light and
-/// dark mode): a gradient and the text colour on it.
+/// dark mode): a three-stop metallic gradient, the text colour and a softer
+/// colour for secondary text and the decorative rings.
 @immutable
 class CardColours {
-  const CardColours(this.top, this.bottom, this.text, this.muted);
-  final int top;
-  final int bottom;
+  const CardColours(this.stops, this.text, this.muted);
+
+  /// Light → mid → deep, drawn diagonally for a metallic look.
+  final List<int> stops;
   final int text;
   final int muted;
 
+  int get top => stops.first;
+  int get bottom => stops.last;
+
   static CardColours of(MemberTier tier) => switch (tier) {
+    // Sapphire blue.
     MemberTier.blue => const CardColours(
-      0xFF2457D6,
-      0xFF0E2266,
+      [0xFF4C7DF0, 0xFF1D44B4, 0xFF0B1E5C],
       0xFFFFFFFF,
       0xFFC9D6FF,
     ),
+    // Polished bronze.
     MemberTier.bronze => const CardColours(
-      0xFFC07A3E,
-      0xFF6B3A16,
+      [0xFFE7A872, 0xFFB06A34, 0xFF5E3112],
       0xFFFFFFFF,
-      0xFFF6D9BF,
+      0xFFF8E0CA,
     ),
+    // Brushed gold.
     MemberTier.gold => const CardColours(
-      0xFFF6D365,
-      0xFFB8860B,
+      [0xFFFBE9A6, 0xFFE2B43C, 0xFF9C7210],
       0xFF2E2200,
       0xFF5A4200,
     ),
   };
 }
 
-/// What goes on a membership card:
+/// What goes on a membership card (credit-card size, ISO/IEC 7810 ID-1):
 ///
-///     [STORE NAME]                 GOLD CARD
-///     -------------------------------------
-///                 Shopkeeper
-///     -------------------------------------
-///     [member name]
-///     +880**********67
-///     -------------------------------------
-///       |||| || |||| (barcode) || ||||
-///             m-84920878320947
+///     [STORE NAME]                     GOLD CARD
+///
+///                      Shopkeeper          ← brand, centred on the card
+///
+///     [member name]              +880********67
+///      ||||| |||| ||||| (barcode) ||| ||||| ||||
+///                  m-84920878320947
 @immutable
 class MemberCardInfo {
   const MemberCardInfo({
@@ -55,6 +60,7 @@ class MemberCardInfo {
     required this.cardNumber,
     this.contact = '',
     this.tier = MemberTier.blue,
+    this.brand = Brand.defaultName,
   });
 
   final String storeName;
@@ -66,8 +72,11 @@ class MemberCardInfo {
   final String contact;
   final MemberTier tier;
 
-  /// The app's name in the middle of every card.
-  static const String brand = 'Shopkeeper';
+  /// The platform's name in the centre of the card ([Brand.name]).
+  final String brand;
+
+  /// Card width : height (85.6 mm × 54 mm).
+  static const double aspectRatio = 85.6 / 54;
 
   /// "BLUE CARD", "BRONZE CARD", "GOLD CARD".
   String get tierTitle => '${tier.label.toUpperCase()} CARD';
@@ -136,104 +145,188 @@ const PdfPageFormat memberCardFormat = PdfPageFormat(
   marginAll: 0,
 );
 
-pw.Widget _pdfMemberCard(MemberCardInfo c) {
+/// The bundled brand font for the PDF, or null (e.g. no asset bundle).
+Future<pw.Font?> _brandFont() async {
+  try {
+    return pw.Font.ttf(await rootBundle.load(Brand.fontAsset));
+  } catch (_) {
+    return null;
+  }
+}
+
+/// A decorative ring (outline circle) for the card background.
+pw.Widget _ring(double size, double stroke, PdfColor colour) => pw.Container(
+  width: size,
+  height: size,
+  decoration: pw.BoxDecoration(
+    shape: pw.BoxShape.circle,
+    border: pw.Border.all(color: colour, width: stroke),
+  ),
+);
+
+/// The PDF card: the same layout as the screen ([MemberCardView]), without
+/// dividers: metallic gradient, rings, the brand in the exact centre.
+pw.Widget _pdfMemberCard(MemberCardInfo c, pw.Font? brandFont) {
   final CardColours k = c.colours;
   final PdfColor text = PdfColor.fromInt(k.text);
   final PdfColor muted = PdfColor.fromInt(k.muted);
-  pw.Widget rule() => pw.Container(
-    height: 0.6,
-    margin: const pw.EdgeInsets.symmetric(vertical: 3),
-    color: muted,
-  );
-  return pw.Container(
-    decoration: pw.BoxDecoration(
-      borderRadius: pw.BorderRadius.circular(10),
-      gradient: pw.LinearGradient(
-        colors: [PdfColor.fromInt(k.top), PdfColor.fromInt(k.bottom)],
-        begin: pw.Alignment.topLeft,
-        end: pw.Alignment.bottomRight,
+  final PdfColor accent = PdfColor.fromInt(k.text);
+  return pw.ClipRRect(
+    horizontalRadius: 10,
+    verticalRadius: 10,
+    child: pw.Container(
+      decoration: pw.BoxDecoration(
+        gradient: pw.LinearGradient(
+          colors: [for (final int s in k.stops) PdfColor.fromInt(s)],
+          begin: pw.Alignment.topLeft,
+          end: pw.Alignment.bottomRight,
+        ),
       ),
-    ),
-    padding: const pw.EdgeInsets.fromLTRB(11, 8, 11, 7),
-    child: pw.Column(
-      crossAxisAlignment: pw.CrossAxisAlignment.stretch,
-      children: [
-        pw.Row(
-          children: [
-            pw.Expanded(
-              child: pw.Text(
-                _pdfSafe(c.storeName.toUpperCase()),
-                maxLines: 1,
-                style: pw.TextStyle(
-                  color: text,
-                  fontSize: 10.5,
-                  fontWeight: pw.FontWeight.bold,
+      child: pw.Stack(
+        children: [
+          // Accents: two rings off the right edge and one bottom-left.
+          pw.Positioned(
+            right: -40,
+            top: -55,
+            child: pw.Opacity(opacity: 0.16, child: _ring(150, 14, accent)),
+          ),
+          pw.Positioned(
+            right: -12,
+            top: -22,
+            child: pw.Opacity(opacity: 0.12, child: _ring(85, 3, accent)),
+          ),
+          pw.Positioned(
+            left: -45,
+            bottom: -60,
+            child: pw.Opacity(opacity: 0.10, child: _ring(120, 8, accent)),
+          ),
+          // Sheen: a soft light band across the top.
+          pw.Positioned.fill(
+            child: pw.Opacity(
+              opacity: 0.18,
+              child: pw.Container(
+                decoration: const pw.BoxDecoration(
+                  gradient: pw.LinearGradient(
+                    colors: [PdfColors.white, PdfColor(1, 1, 1, 0)],
+                    begin: pw.Alignment.topCenter,
+                    end: pw.Alignment.center,
+                  ),
                 ),
               ),
             ),
-            pw.Text(
-              c.tierTitle,
-              style: pw.TextStyle(
-                color: text,
-                fontSize: 7.5,
-                fontWeight: pw.FontWeight.bold,
-                letterSpacing: 0.8,
+          ),
+          // The brand, in the exact centre of the card.
+          pw.Positioned.fill(
+            child: pw.Center(
+              child: pw.Text(
+                _pdfSafe(c.brand),
+                style: pw.TextStyle(
+                  font: brandFont,
+                  fontStyle: brandFont == null
+                      ? pw.FontStyle.italic
+                      : pw.FontStyle.normal,
+                  fontWeight: brandFont == null
+                      ? pw.FontWeight.bold
+                      : pw.FontWeight.normal,
+                  color: text,
+                  fontSize: 17,
+                ),
               ),
             ),
-          ],
-        ),
-        rule(),
-        pw.Center(
-          child: pw.Text(
-            MemberCardInfo.brand,
-            style: pw.TextStyle(
-              color: text,
-              fontSize: 8,
-              fontStyle: pw.FontStyle.italic,
-              fontWeight: pw.FontWeight.bold,
+          ),
+          pw.Padding(
+            padding: const pw.EdgeInsets.fromLTRB(11, 9, 11, 7),
+            child: pw.Column(
+              crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+              children: [
+                pw.Row(
+                  children: [
+                    pw.Expanded(
+                      child: pw.Text(
+                        _pdfSafe(c.storeName.toUpperCase()),
+                        maxLines: 1,
+                        style: pw.TextStyle(
+                          color: text,
+                          fontSize: 9.5,
+                          fontWeight: pw.FontWeight.bold,
+                          letterSpacing: 0.6,
+                        ),
+                      ),
+                    ),
+                    pw.Container(
+                      padding: const pw.EdgeInsets.symmetric(
+                        horizontal: 4,
+                        vertical: 1.5,
+                      ),
+                      decoration: pw.BoxDecoration(
+                        border: pw.Border.all(color: text, width: 0.6),
+                        borderRadius: pw.BorderRadius.circular(5),
+                      ),
+                      child: pw.Text(
+                        c.tierTitle,
+                        style: pw.TextStyle(
+                          color: text,
+                          fontSize: 6.5,
+                          fontWeight: pw.FontWeight.bold,
+                          letterSpacing: 0.8,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                pw.Spacer(),
+                pw.Row(
+                  crossAxisAlignment: pw.CrossAxisAlignment.end,
+                  children: [
+                    pw.Expanded(
+                      child: pw.Text(
+                        _pdfSafe(c.memberName),
+                        maxLines: 1,
+                        style: pw.TextStyle(
+                          color: text,
+                          fontSize: 9,
+                          fontWeight: pw.FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                    if (c.contact.isNotEmpty)
+                      pw.Text(
+                        _pdfSafe(c.contact),
+                        style: pw.TextStyle(color: muted, fontSize: 6.5),
+                      ),
+                  ],
+                ),
+                pw.SizedBox(height: 3),
+                pw.Container(
+                  padding: const pw.EdgeInsets.fromLTRB(6, 3, 6, 1.5),
+                  decoration: pw.BoxDecoration(
+                    color: PdfColors.white,
+                    borderRadius: pw.BorderRadius.circular(4),
+                  ),
+                  child: pw.Column(
+                    children: [
+                      pw.BarcodeWidget(
+                        barcode: pw.Barcode.code128(),
+                        data: c.cardNumber,
+                        height: 16,
+                        drawText: false,
+                      ),
+                      pw.SizedBox(height: 1),
+                      pw.Text(
+                        c.cardNumber,
+                        style: const pw.TextStyle(
+                          fontSize: 6.5,
+                          letterSpacing: 0.6,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ),
           ),
-        ),
-        rule(),
-        pw.Text(
-          _pdfSafe(c.memberName),
-          maxLines: 1,
-          style: pw.TextStyle(
-            color: text,
-            fontSize: 9,
-            fontWeight: pw.FontWeight.bold,
-          ),
-        ),
-        if (c.contact.isNotEmpty)
-          pw.Text(
-            _pdfSafe(c.contact),
-            style: pw.TextStyle(color: muted, fontSize: 6.5),
-          ),
-        rule(),
-        pw.Spacer(),
-        pw.Container(
-          padding: const pw.EdgeInsets.fromLTRB(6, 3, 6, 1.5),
-          decoration: pw.BoxDecoration(
-            color: PdfColors.white,
-            borderRadius: pw.BorderRadius.circular(4),
-          ),
-          child: pw.Column(
-            children: [
-              pw.BarcodeWidget(
-                barcode: pw.Barcode.code128(),
-                data: c.cardNumber,
-                height: 17,
-                drawText: false,
-              ),
-              pw.SizedBox(height: 1),
-              pw.Text(
-                c.cardNumber,
-                style: const pw.TextStyle(fontSize: 6.5, letterSpacing: 0.6),
-              ),
-            ],
-          ),
-        ),
-      ],
+        ],
+      ),
     ),
   );
 }
@@ -273,6 +366,7 @@ Future<Uint8List> buildPdfLabels(
         : 'Barcode ${label.barcode}',
     author: card?.storeName,
   );
+  final pw.Font? brandFont = card == null ? null : await _brandFont();
   final PdfPageFormat format = card != null
       ? memberCardFormat
       : (paper == PaperWidth.mm58 ? PdfPageFormat.roll57 : PdfPageFormat.roll80)
@@ -287,7 +381,7 @@ Future<Uint8List> buildPdfLabels(
       pw.Page(
         pageFormat: format,
         build: (context) =>
-            card != null ? _pdfMemberCard(card) : _pdfLabel(label),
+            card != null ? _pdfMemberCard(card, brandFont) : _pdfLabel(label),
       ),
     );
   }
@@ -309,7 +403,7 @@ List<String> memberCardTicketLines(MemberCardInfo c, PaperWidth paper) {
     '=' * w,
     _leftRight(c.storeName.toUpperCase(), c.tierTitle, w),
     '-' * w,
-    MemberCardInfo.brand,
+    c.brand,
     '-' * w,
     c.memberName,
     if (c.contact.isNotEmpty) c.contact,
@@ -336,7 +430,7 @@ Uint8List buildEscPosLabels(
       p.text(lines[2]);
       p.alignCenter();
       p.bold(true);
-      p.text(lines[3]); // Shopkeeper
+      p.text(lines[3]); // the brand
       p.bold(false);
       p.alignLeft();
       for (final String l in lines.skip(4)) {

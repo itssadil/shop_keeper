@@ -39,6 +39,9 @@ dev_dependencies:
   flutter_lints: ^6.0.0
   fake_cloud_firestore: ^4.5.0
   firebase_auth_mocks: ^0.16.0
+  # Fakes url_launcher in tests (checks launchUrl is called directly).
+  url_launcher_platform_interface: ^2.3.2
+  plugin_platform_interface: ^2.1.8
 
 flutter:
   uses-material-design: true
@@ -46,6 +49,15 @@ flutter:
     - assets/sounds/
     # Security rules the owner copies into their own Firebase project.
     - firestore.rules
+    # The brand font, also embedded in membership card PDFs.
+    - assets/fonts/Pacifico-Regular.ttf
+
+  fonts:
+    # Pacifico (SIL Open Font License, assets/fonts/Pacifico-OFL.txt): the
+    # brand name on membership cards.
+    - family: Pacifico
+      fonts:
+        - asset: assets/fonts/Pacifico-Regular.ttf
 
   # example:
   # fonts:
