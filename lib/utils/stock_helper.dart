@@ -1,3 +1,4 @@
+import 'package:shopkeeper/members/membership.dart';
 import 'package:shopkeeper/utils/lists.dart';
 import 'package:shopkeeper/utils/product_pricing_helper.dart';
 
@@ -145,6 +146,8 @@ class StockHelper {
   /// one free set per `freeCount` bought, `freeProductQty` units per set.
   static int freeUnits(Map line, int quantity) {
     if (!_isFreeType(line)) return 0;
+    // A members-only free item needs a card of the product's minimum tier.
+    if (!Membership.discountUnlocked(line)) return 0;
     final int every = ProductPricingHelper.toInt(line['freeCount']);
     final String freeName = line['freeProductName']?.toString().trim() ?? '';
     if (every <= 0 || freeName.isEmpty || quantity <= 0) return 0;

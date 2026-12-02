@@ -51,6 +51,10 @@ class _EditProductDialogState extends State<EditProductDialog> {
 
   /// The product's discount only applies with a verified member card.
   late bool membersOnly;
+
+  /// The lowest card tier that gets the members-only discount (older
+  /// products without one: Blue).
+  late MemberTier minTier;
   DateTime? selectedExpiryDate;
   String? errorMessage;
   String discountTitleName = 'Discount (%)';
@@ -84,6 +88,7 @@ class _EditProductDialogState extends State<EditProductDialog> {
     selectedExpiryDate = ProductPricingHelper.expiryDateFor(product);
     isDiscountActive = product['isActive'] != false;
     membersOnly = product['membersOnly'] == true;
+    minTier = Membership.minTierOf(product);
 
     final int freeQty = ((product['freeProductQty'] as num?)?.toInt() ?? 1)
         .clamp(1, 999999);
@@ -250,6 +255,7 @@ class _EditProductDialogState extends State<EditProductDialog> {
           double.tryParse(priceController.text.trim()) ?? product['price'];
       product['stock'] = int.tryParse(stockController.text.trim()) ?? 0;
       product['membersOnly'] = membersOnly;
+      product[Membership.minTierKey] = minTier.name;
     }
 
     product['discountType'] = discountType;
@@ -578,6 +584,8 @@ class _EditProductDialogState extends State<EditProductDialog> {
                 MembersOnlySwitch(
                   value: membersOnly,
                   onChanged: (v) => setState(() => membersOnly = v),
+                  minTier: minTier,
+                  onMinTierChanged: (t) => setState(() => minTier = t),
                 ),
               Row(
                 children: List.generate(optionLabels.length, (i) {

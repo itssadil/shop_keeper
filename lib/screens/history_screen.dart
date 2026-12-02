@@ -962,6 +962,25 @@ class _HistoryScreenState extends State<HistoryScreen> {
                 matchedProduct['freeProductPrice'] ?? 0.0;
             replacedItem['freeProductQty'] =
                 matchedProduct['freeProductQty'] ?? 0;
+            // The new product's own members-only rule, decided for the
+            // card the sale was made with.
+            replacedItem['membersOnly'] = matchedProduct['membersOnly'] == true;
+            replacedItem[Membership.minTierKey] =
+                matchedProduct[Membership.minTierKey];
+            for (final String k in const [
+              'memberUnlocked',
+              'memberTier',
+              'memberExtraPercent',
+            ]) {
+              replacedItem.remove(k);
+            }
+            if (replacedItem['membersOnly'] == true && Membership.isOn) {
+              final String saleTier = sale['memberTier']?.toString() ?? '';
+              Membership.stampLine(
+                replacedItem,
+                saleTier.isEmpty ? null : MemberTier.parse(saleTier),
+              );
+            }
           } else if (replacedWithName.isNotEmpty) {
             // Unknown product: keep a name-only line with no barcode so a later
             // void or refund can't put stock back on the old product.

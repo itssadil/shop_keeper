@@ -305,7 +305,10 @@ class ReceiptData {
       final int freeSets = freeCount > 0 ? qty ~/ freeCount : 0;
       final int freeQty =
           freeSets * ProductPricingHelper.toInt(raw['freeProductQty'], 1);
-      if (_isFreeType(type) && freeSets > 0 && freeName.isNotEmpty) {
+      if (_isFreeType(type) &&
+          freeSets > 0 &&
+          freeName.isNotEmpty &&
+          Membership.discountUnlocked(raw)) {
         final double unitFree = ProductPricingHelper.toDouble(
           raw['freeProductPrice'],
         );

@@ -29,6 +29,24 @@ enum MemberTier {
 
   /// Cart line barcode of a purchasable card ("card-bronze").
   String get cardBarcode => 'card-$name';
+
+  /// Who a product's members-only discount is for when this is its
+  /// minimum card: "Blue (Blue, Bronze & Gold)" etc.
+  String get eligibleLabel => switch (this) {
+    MemberTier.blue => 'Blue (Blue, Bronze & Gold)',
+    MemberTier.bronze => 'Bronze (Bronze & Gold)',
+    MemberTier.gold => 'Gold (Gold only)',
+  };
+
+  /// "a member card" / "a Bronze or Gold card" / "a Gold card".
+  String get cardNeeded => switch (this) {
+    MemberTier.blue => 'a member card',
+    MemberTier.bronze => 'a Bronze or Gold card',
+    MemberTier.gold => 'a Gold card',
+  };
+
+  /// True when a card of this tier gets a discount for [minimum] cards.
+  bool reaches(MemberTier minimum) => index >= minimum.index;
 }
 
 /// The store's membership settings:
@@ -706,8 +724,18 @@ class Membership {
     final dynamic decided = line['memberUnlocked'];
     if (decided is bool) return decided;
     if (!isOn) return true; // a plain store: no members-only rule
-    return Cart.member != null;
+    final Map<String, dynamic>? member = Cart.member;
+    // The member's effective tier (an expired card counts as Blue) must
+    // reach the product's minimum card.
+    return member != null && tierOf(member).reaches(minTierOf(line));
   }
+
+  /// Key on a product: the lowest card tier its members-only discount is
+  /// for ('blue', 'bronze' or 'gold'). Missing means Blue (every member).
+  static const String minTierKey = 'memberMinTier';
+
+  /// The lowest card tier that gets [line]'s members-only discount.
+  static MemberTier minTierOf(Map line) => MemberTier.parse(line[minTierKey]);
 
   /// The tier whose discount a line gets (null: not a member price).
   static MemberTier? lineTier(Map line) {
@@ -720,7 +748,8 @@ class Membership {
     if (decided is bool) return decided ? MemberTier.blue : null;
     final Map<String, dynamic>? member = Cart.member;
     if (!isOn || member == null) return null;
-    return tierOf(member);
+    final MemberTier tier = tierOf(member);
+    return tier.reaches(minTierOf(line)) ? tier : null;
   }
 
   /// Extra percent a line gets for the member's tier (on top of the
@@ -732,6 +761,21 @@ class Membership {
     if (line['memberUnlocked'] is bool) return 0; // decided before tiers
     final MemberTier? tier = lineTier(line);
     return tier == null ? 0 : policy.value.extraPercentOf(tier);
+  }
+
+  /// Decides a members-only [line] for a customer whose card is [tier]
+  /// (null: no member): below the product's minimum card there is no
+  /// discount and no free item.
+  static void stampLine(Map line, MemberTier? tier) {
+    if (line['membersOnly'] != true) return;
+    final MemberTier? got = tier != null && tier.reaches(minTierOf(line))
+        ? tier
+        : null;
+    line['memberUnlocked'] = got != null;
+    line['memberTier'] = got?.name ?? '';
+    line['memberExtraPercent'] = got == null
+        ? 0.0
+        : policy.value.extraPercentOf(got);
   }
 
   /// Stamps a sale (and its lines) with the verified member and tier.
@@ -748,11 +792,7 @@ class Membership {
           line['memberTier'] = '';
           line['memberExtraPercent'] = 0.0;
         } else {
-          line['memberUnlocked'] = member != null;
-          line['memberTier'] = tier?.name ?? '';
-          line['memberExtraPercent'] = tier == null
-              ? 0.0
-              : policy.value.extraPercentOf(tier);
+          stampLine(line, tier);
         }
       }
     }

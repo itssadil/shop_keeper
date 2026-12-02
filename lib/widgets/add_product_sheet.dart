@@ -51,6 +51,7 @@ class _AddProductSheetState extends State<AddProductSheet> {
   String _discountTitleName = 'Discount (%)';
   String? _selectedFreeProductName;
   bool _membersOnly = false;
+  MemberTier _minTier = MemberTier.blue;
   bool _showScanner = false;
   String? _errorMessage;
 
@@ -282,6 +283,7 @@ class _AddProductSheetState extends State<AddProductSheet> {
       'freeProductPrice': freePrice,
       'freeProductQty': freeQty,
       'membersOnly': _membersOnly,
+      Membership.minTierKey: _minTier.name,
       'isSelected': false,
     };
 
@@ -451,6 +453,8 @@ class _AddProductSheetState extends State<AddProductSheet> {
                       MembersOnlySwitch(
                         value: _membersOnly,
                         onChanged: (v) => setState(() => _membersOnly = v),
+                        minTier: _minTier,
+                        onMinTierChanged: (t) => setState(() => _minTier = t),
                       ),
                     const SizedBox(height: 6),
                     Row(

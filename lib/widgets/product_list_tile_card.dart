@@ -101,10 +101,12 @@ class ProductListTileCard extends StatelessWidget {
       0.0,
     );
     final double discountVal = isForCart && !unlocked ? 0.0 : offeredVal;
-    final bool lockedMemberOffer =
-        isForCart && membersOnly && !unlocked && offeredVal > 0;
     final bool isPercent = ProductPricingHelper.isPercentageType(discountType);
     final bool isFree = _isFreeItemType(discountType);
+    final bool lockedMemberOffer =
+        isForCart && membersOnly && !unlocked && (offeredVal > 0 || isFree);
+    // The card a members-only offer needs (Blue: any member card).
+    final String cardNeeded = Membership.minTierOf(item).cardNeeded;
 
     final double unitDiscountAmt = !isDiscount && !isFree && discountVal > 0
         ? (isPercent
@@ -123,7 +125,9 @@ class ProductListTileCard extends StatelessWidget {
       1,
     );
     final String freeProductName = item['freeProductName']?.toString() ?? '';
-    final int freeSets = freeCount > 0 ? (qty ~/ freeCount) : 0;
+    final int freeSets = freeCount > 0 && !lockedMemberOffer
+        ? (qty ~/ freeCount)
+        : 0;
     final int totalFreeQty = freeSets * freeProductQty;
     final double resolvedFreePrice =
         ProductPricingHelper.toDouble(item['freeProductPrice'], 0.0) > 0
@@ -141,15 +145,20 @@ class ProductListTileCard extends StatelessWidget {
         ? '${shownVal.toStringAsFixed(shownVal % 1 == 0 ? 0 : 1)}% OFF'
         : '$currency${offeredVal.toStringAsFixed(2)} OFF';
 
+    final String freeText = freeProductName.isNotEmpty
+        ? 'Free: ${isForCart && !lockedMemberOffer ? totalFreeQty : freeProductQty}x $freeProductName (buy ${freeCount > 0 ? freeCount : 1})'
+        : 'Free Item Promo';
     final String discountSummaryText = isFree
-        ? (freeProductName.isNotEmpty
-              ? 'Free: ${isForCart ? totalFreeQty : freeProductQty}x $freeProductName (buy ${freeCount > 0 ? freeCount : 1})'
-              : 'Free Item Promo')
+        ? (lockedMemberOffer
+              ? 'Membership $freeText with $cardNeeded'
+              : membersOnly
+              ? 'Membership $freeText'
+              : freeText)
         : isDiscount
         ? 'Discount: $valText minimum: $currency${minSpend.toStringAsFixed(2)}'
         : membersOnly
         ? (lockedMemberOffer
-              ? 'Membership Discount: $valText with a member card'
+              ? 'Membership Discount: $valText with $cardNeeded'
               : tier != null
               ? '${tier.discountLabel}: $valText'
               : 'Membership Discount: $valText')
