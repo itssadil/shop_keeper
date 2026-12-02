@@ -305,31 +305,37 @@ class Membership {
     required String name,
     required String phone,
     String email = '',
+  }) => validateFields(name: name, phone: phone, email: email).values.toList();
+
+  /// The same checks as [validate], keyed by the field they belong to:
+  /// `name`, `contact` (neither phone nor email given), `phone`, `email`.
+  static Map<String, String> validateFields({
+    required String name,
+    required String phone,
+    String email = '',
   }) {
-    final List<String> problems = [];
-    if (name.trim().isEmpty) problems.add('Enter the member\'s name.');
+    final Map<String, String> problems = {};
+    if (name.trim().isEmpty) problems['name'] = 'Enter the member\'s name.';
     if (phone.trim().isEmpty && email.trim().isEmpty) {
-      problems.add('Enter a phone number, an email address, or both.');
-    }
-    if (phone.trim().isNotEmpty && !looksLikePhone(phone)) {
-      problems.add('The phone number doesn\'t look right.');
-    }
-    if (email.trim().isNotEmpty && !looksLikeEmail(email)) {
-      problems.add('The email address doesn\'t look right.');
+      problems['contact'] = 'Enter a phone number, an email address, or both.';
     }
     final String p = normalisePhone(phone);
     final String e = email.trim().toLowerCase();
-    if (p.isNotEmpty &&
+    if (phone.trim().isNotEmpty && !looksLikePhone(phone)) {
+      problems['phone'] = 'The phone number doesn\'t look right.';
+    } else if (p.isNotEmpty &&
         Members.members.any(
           (m) => m is Map && normalisePhone(m['phone']?.toString() ?? '') == p,
         )) {
-      problems.add('A member with this phone number already exists.');
+      problems['phone'] = 'A member with this phone number already exists.';
     }
-    if (e.isNotEmpty &&
+    if (email.trim().isNotEmpty && !looksLikeEmail(email)) {
+      problems['email'] = 'The email address doesn\'t look right.';
+    } else if (e.isNotEmpty &&
         Members.members.any(
           (m) => m is Map && _clean(m['email']?.toString()).toLowerCase() == e,
         )) {
-      problems.add('A member with this email address already exists.');
+      problems['email'] = 'A member with this email address already exists.';
     }
     return problems;
   }

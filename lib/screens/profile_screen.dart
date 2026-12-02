@@ -683,7 +683,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               ),
               const Divider(height: 1),
               action(
-                'Add membership user',
+                'Add New Member',
                 Icons.person_add_alt_1_rounded,
                 const Key('add-member'),
                 () async {
