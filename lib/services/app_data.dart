@@ -1,9 +1,11 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:shopkeeper/cart/parked_carts.dart';
 import 'package:shopkeeper/cashbook/cash_book.dart';
 import 'package:shopkeeper/members/membership.dart';
 import 'package:shopkeeper/payments/payment_methods.dart';
+import 'package:shopkeeper/services/data_schema.dart';
 import 'package:shopkeeper/services/json_codec.dart';
 import 'package:shopkeeper/services/local_store.dart';
 import 'package:shopkeeper/services/demo_data.dart';
@@ -42,7 +44,11 @@ class AppData with WidgetsBindingObserver {
   AppData._();
   static final AppData instance = AppData._();
 
-  static const int _schemaVersion = 2;
+  static const int _schemaVersion = DataSchema.current;
+
+  /// The schema version of this account's saved data when a newer app saved
+  /// it (null normally). While set, nothing is written over that data.
+  final ValueNotifier<int?> newerSchema = ValueNotifier<int?>(null);
 
   /// Account name used by demo mode. Its data lives in memory only.
   static const String demoNamespace = 'demo';
@@ -81,6 +87,7 @@ class AppData with WidgetsBindingObserver {
     CashBook.instance.load(const []);
     Cart.cart.clear();
     Cart.defaultDiscountApplied = false;
+    ParkedCarts.load(const []);
     _newOnThisDevice = false;
     _updatedAt = null;
     _setProfile(demo.profile);
@@ -139,6 +146,7 @@ class AppData with WidgetsBindingObserver {
     if (_initialised) return;
     // Editing payment methods saves the store (and syncs it).
     PaymentMethods.onChanged = saveSoon;
+    ParkedCarts.onChanged = saveCartSoon;
     await LocalStore.instance.init();
     await ShopStore.instance.open();
 
@@ -180,6 +188,7 @@ class AppData with WidgetsBindingObserver {
         adoptCurrentIfEmpty && _namespace == LocalStore.localNamespace;
     _namespace = namespace;
     _resetSavedState();
+    newerSchema.value = null;
 
     if (namespace == demoNamespace) {
       // The demo always starts from the same original data and is never
@@ -257,6 +266,10 @@ class AppData with WidgetsBindingObserver {
     final List<Map<String, dynamic>> sales = await rows(ShopStore.sales);
     final List<Map<String, dynamic>> cash = await rows(ShopStore.cashEntries);
     final Map<String, String> meta = await store.readMeta(namespace);
+    if (DataSchema.isNewer(meta[DataSchema.key])) {
+      newerSchema.value = DataSchema.versionOf(meta[DataSchema.key]);
+      debugPrint('AppData: data saved by a newer app; not writing over it.');
+    }
 
     Products.products
       ..clear()
@@ -320,6 +333,8 @@ class AppData with WidgetsBindingObserver {
     _namespace = LocalStore.localNamespace;
     _resetSavedState();
     Cart.cart.clear();
+    ParkedCarts.load(const []);
+    newerSchema.value = null;
   }
 
   /// Schedules a save shortly; repeated calls are merged into one write.
@@ -336,6 +351,8 @@ class AppData with WidgetsBindingObserver {
     if (!_accountLoaded || !_persistent || !LocalStore.instance.isReady) {
       return;
     }
+    // Never overwrite data a newer app saved with this app's older shape.
+    if (newerSchema.value != null) return;
     _debounce?.cancel();
     if (_saving) {
       _saveAgain = true;
@@ -497,7 +514,15 @@ class AppData with WidgetsBindingObserver {
   };
 
   /// Replaces the in-memory data with [data] (from local storage or cloud).
-  void applySnapshot(Map<String, dynamic> data) {
+  void applySnapshot(Map<String, dynamic> raw) {
+    final Map<String, dynamic> data;
+    try {
+      data = DataSchema.migrate(raw);
+    } on SchemaTooNewException catch (e) {
+      newerSchema.value = e.version;
+      debugPrint('AppData: $e');
+      return;
+    }
     final dynamic products = data['products'];
     final dynamic discounts = data['discounts'];
     final dynamic history = data['history'];
@@ -552,8 +577,10 @@ class AppData with WidgetsBindingObserver {
     _cartDebounce?.cancel();
     try {
       await LocalStore.instance.writeCart(_namespace, {
+        DataSchema.key: DataSchema.current,
         'items': _deepCopyList(Cart.cart),
         'defaultDiscountApplied': Cart.defaultDiscountApplied,
+        'parked': ParkedCarts.toJsonList(),
       });
     } catch (e) {
       debugPrint('AppData: could not save the cart: $e');
@@ -563,8 +590,19 @@ class AppData with WidgetsBindingObserver {
   void _restoreCart(String namespace) {
     Cart.cart.clear();
     Cart.defaultDiscountApplied = false;
-    final Map<String, dynamic>? saved = LocalStore.instance.readCart(namespace);
-    if (saved == null) return;
+    ParkedCarts.load(const []);
+    final Map<String, dynamic>? stored = LocalStore.instance.readCart(
+      namespace,
+    );
+    if (stored == null) return;
+    final Map<String, dynamic> saved;
+    try {
+      saved = DataSchema.migrate(stored);
+    } on SchemaTooNewException catch (e) {
+      debugPrint('AppData: saved cart skipped: $e');
+      return;
+    }
+    ParkedCarts.load(saved['parked']);
     final dynamic items = saved['items'];
     if (items is List) {
       Cart.cart.addAll(items.whereType<Map>().map(Map<String, dynamic>.from));
@@ -614,6 +652,7 @@ class AppData with WidgetsBindingObserver {
     CashBook.instance.load(const []);
     Cart.cart.clear();
     Cart.member = null;
+    ParkedCarts.load(const []);
     Members.members.clear();
     Membership.policy.value = const MembershipPolicy();
     _updatedAt = null;

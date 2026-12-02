@@ -217,6 +217,8 @@ void main() {
     await openSale(tester);
     await tester.tap(find.text('Void'));
     await settle(tester);
+    await tester.tap(find.byKey(const Key('confirm-void')));
+    await settle(tester);
     expect(onlySale['isVoided'], isTrue);
     expect(onlySale['voidedTillName'], 'Till 1');
     await expectBothTills(tester, processed: 'Till 1');

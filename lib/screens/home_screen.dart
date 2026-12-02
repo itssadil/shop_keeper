@@ -23,6 +23,7 @@ import 'package:shopkeeper/widgets/cart_summary_card.dart';
 import 'package:shopkeeper/widgets/empty_cart_placeholder.dart';
 import 'package:shopkeeper/tills/till_service.dart';
 import 'package:shopkeeper/widgets/inline_barcode_scanner_box.dart';
+import 'package:shopkeeper/widgets/parked_carts_bar.dart';
 import 'package:shopkeeper/widgets/pos_scanner_listener.dart';
 import 'package:shopkeeper/widgets/print_receipt_widget.dart';
 import 'package:shopkeeper/widgets/show_products.dart';
@@ -595,6 +596,13 @@ class _HomeScreenState extends State<HomeScreen> {
                 onBarcodeDetected: _scan,
               ),
             ],
+            ParkedCartsBar(
+              onCartChanged: () => setState(() {
+                _resetItems(Products.products);
+                _resetItems(Discounts.discounts);
+                _recomputeCartTotals();
+              }),
+            ),
             const SizedBox(height: 10),
             ShowProducts(
               products: Cart.cart,

@@ -179,6 +179,15 @@ class LocalStore {
       ? _p.remove(_activeTillKey(ns))
       : _p.setString(_activeTillKey(ns), id);
 
+  static String _lastBackupKey(String ns) => 'shop.$ns.lastBackupAt';
+
+  /// When this store's data was last exported from this device.
+  DateTime? lastBackupAt(String ns) =>
+      DateTime.tryParse(_prefs?.getString(_lastBackupKey(ns)) ?? '');
+
+  Future<void> setLastBackupAt(String ns, DateTime at) =>
+      _p.setString(_lastBackupKey(ns), at.toIso8601String());
+
   static const String _sessionModeKey = 'session.mode';
 
   /// How the app was last used when nobody is signed in. Older versions

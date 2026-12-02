@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:shopkeeper/history/adjust_reason.dart';
 import 'package:shopkeeper/members/membership.dart';
 import 'package:shopkeeper/theme/app_theme.dart';
 import 'package:shopkeeper/theme/app_widgets.dart';
@@ -468,6 +469,8 @@ class _HistoryScreenState extends State<HistoryScreen> {
     Map sale, {
     List? selectedReturnEntries,
     List<StockMove>? stockMoves,
+    String? reason,
+    String reasonNote = '',
   }) {
     final DateTime now = DateTime.now();
     final List chain = _ensureReceiptChain(sale);
@@ -692,10 +695,26 @@ class _HistoryScreenState extends State<HistoryScreen> {
     updatedSale['updatedAt'] = now.toIso8601String();
     TillStamp.stamp(updatedSale, sale);
     if (isFullReturn) updatedSale['refundedTillName'] = TillStamp.currentName;
+    AdjustReason.stampSale(
+      updatedSale,
+      kind: isFullReturn ? 'refund' : 'partialRefund',
+      reason: reason,
+      note: reasonNote,
+      record: refundRecord,
+    );
     return updatedSale;
   }
 
-  void _applyVoid(Map sale) {
+  Future<void> _confirmVoid(Map sale) async {
+    final result = await askVoidReason(
+      context,
+      receipt: sale['receiptNumber']?.toString() ?? '',
+    );
+    if (result == null || !mounted) return;
+    _applyVoid(sale, reason: result.reason, reasonNote: result.note);
+  }
+
+  void _applyVoid(Map sale, {String? reason, String reasonNote = ''}) {
     if (_isRefundedOrVoided(sale)) return; // stock already back on the shelf
     if (_isStale(sale)) {
       _showStaleMessage();
@@ -717,6 +736,13 @@ class _HistoryScreenState extends State<HistoryScreen> {
     updatedSale['voidedOnDevice'] = LocalStore.instance.deviceId;
     TillStamp.stamp(updatedSale, sale);
     updatedSale['voidedTillName'] = TillStamp.currentName;
+    updatedSale['voidedTillId'] = TillStamp.currentId;
+    AdjustReason.stampSale(
+      updatedSale,
+      kind: 'void',
+      reason: reason,
+      note: reasonNote,
+    );
     updatedSale['updatedAt'] = DateTime.now().toIso8601String();
 
     _commitSaleChange(sale, updatedSale, moves);
@@ -730,7 +756,12 @@ class _HistoryScreenState extends State<HistoryScreen> {
     );
   }
 
-  void _applyRefund(Map sale, {List? selectedReturnEntries}) {
+  void _applyRefund(
+    Map sale, {
+    List? selectedReturnEntries,
+    String? reason,
+    String reasonNote = '',
+  }) {
     if (_isRefundedOrVoided(sale)) return;
     if (_isStale(sale)) {
       _showStaleMessage();
@@ -741,6 +772,8 @@ class _HistoryScreenState extends State<HistoryScreen> {
       sale,
       selectedReturnEntries: selectedReturnEntries,
       stockMoves: moves,
+      reason: reason,
+      reasonNote: reasonNote,
     );
     _commitSaleChange(sale, updatedSale, moves);
 
@@ -768,6 +801,8 @@ class _HistoryScreenState extends State<HistoryScreen> {
     required List replacementEntries,
     String? owedByOverride, // 'customer' | 'me' | null (auto from price diff)
     List<StockMove>? stockMoves,
+    String? reason,
+    String reasonNote = '',
   }) {
     final List chain = _ensureReceiptChain(sale);
     final List originalItemsList = List<dynamic>.from(
@@ -1089,6 +1124,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
       ...TillStamp.entry(),
     };
 
+    AdjustReason.stamp(newRepRecord, reason: reason, note: reasonNote);
     existingReplacements.add(newRepRecord);
     chain.add(newRepRecord);
 
@@ -1098,6 +1134,12 @@ class _HistoryScreenState extends State<HistoryScreen> {
 
     final Map<String, dynamic> tills = {};
     TillStamp.stamp(tills, sale);
+    AdjustReason.stampSale(
+      tills,
+      kind: 'replace',
+      reason: reason,
+      note: reasonNote,
+    );
     return {
       ...Map<String, dynamic>.from(sale),
       ...tills,
@@ -1157,6 +1199,8 @@ class _HistoryScreenState extends State<HistoryScreen> {
     required Map sale,
     required List replacementEntries,
     String? owedByOverride,
+    String? reason,
+    String reasonNote = '',
   }) {
     if (_isRefundedOrVoided(sale)) return;
     if (_isStale(sale)) {
@@ -1178,6 +1222,8 @@ class _HistoryScreenState extends State<HistoryScreen> {
       replacementEntries: replacementEntries,
       owedByOverride: owedByOverride,
       stockMoves: moves,
+      reason: reason,
+      reasonNote: reasonNote,
     );
 
     _commitSaleChange(sale, replacementSale, moves);
@@ -1291,6 +1337,8 @@ class _HistoryScreenState extends State<HistoryScreen> {
         })(),
     };
     String? validationError;
+    String? adjReason;
+    String adjNote = '';
 
     void syncAutoOwer(void Function(void Function()) setDialogState) {
       if (userSelectedOwer) return;
@@ -1917,6 +1965,13 @@ class _HistoryScreenState extends State<HistoryScreen> {
                           ],
                         ),
                       ],
+                      const SizedBox(height: 12),
+                      AdjustReasonPicker(
+                        onChanged: (r, n) {
+                          adjReason = r;
+                          adjNote = n;
+                        },
+                      ),
                       if (validationError != null) ...[
                         const SizedBox(height: 6),
                         Text(
@@ -1953,13 +2008,19 @@ class _HistoryScreenState extends State<HistoryScreen> {
                             _buildRefundedSale(
                               sale,
                               selectedReturnEntries: pickedReturns,
+                              reason: adjReason,
+                              reasonNote: adjNote,
                             );
                         Navigator.of(dialogCtx).pop();
                         _openReprintReceiptDialog(previewSale);
                         return;
                       }
                       final Map<String, dynamic> previewSale =
-                          _buildRefundedSale(sale);
+                          _buildRefundedSale(
+                            sale,
+                            reason: adjReason,
+                            reasonNote: adjNote,
+                          );
                       Navigator.of(dialogCtx).pop();
                       _openReprintReceiptDialog(previewSale);
                       return;
@@ -1979,6 +2040,8 @@ class _HistoryScreenState extends State<HistoryScreen> {
                           sale: sale,
                           replacementEntries: pickedEntries,
                           owedByOverride: userSelectedOwer ? owedBy : null,
+                          reason: adjReason,
+                          reasonNote: adjNote,
                         );
                     Navigator.of(dialogCtx).pop();
                     _openReprintReceiptDialog(previewSale);
@@ -2003,11 +2066,17 @@ class _HistoryScreenState extends State<HistoryScreen> {
                         _applyRefund(
                           sale,
                           selectedReturnEntries: pickedReturns,
+                              reason: adjReason,
+                              reasonNote: adjNote,
                         );
                         return;
                       }
                       Navigator.of(dialogCtx).pop();
-                      _applyRefund(sale);
+                      _applyRefund(
+                        sale,
+                        reason: adjReason,
+                        reasonNote: adjNote,
+                      );
                       return;
                     }
 
@@ -2035,6 +2104,8 @@ class _HistoryScreenState extends State<HistoryScreen> {
                       sale: sale,
                       replacementEntries: pickedEntries,
                       owedByOverride: userSelectedOwer ? owedBy : null,
+                          reason: adjReason,
+                          reasonNote: adjNote,
                     );
                   },
                   child: Text(
@@ -2128,6 +2199,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
         .where((i) => !ProductPricingHelper.isDiscountRow(i))
         .toList();
     final String? replacementProof = sale['replacementProof']?.toString();
+    final List<String> reasonLines = AdjustReason.historyLines(sale);
 
     showDialog(
       context: context,
@@ -2155,6 +2227,29 @@ class _HistoryScreenState extends State<HistoryScreen> {
                   '${sale['memberCard'] == null ? '' : ' (${sale['memberCard']})'}',
                   key: const Key('history-member'),
                 ),
+              if (reasonLines.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Container(
+                  key: const Key('history-adjust-reasons'),
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: p.warning.withValues(alpha: 0.10),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Reasons',
+                        style: TextStyle(fontWeight: FontWeight.bold),
+                      ),
+                      for (final String l in reasonLines)
+                        Text(l, style: const TextStyle(fontSize: 12)),
+                    ],
+                  ),
+                ),
+              ],
               if (replacementProof != null && replacementProof.isNotEmpty) ...[
                 const SizedBox(height: 8),
                 Text(
@@ -2259,7 +2354,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
             TextButton(
               onPressed: () {
                 Navigator.of(dialogCtx).pop();
-                _applyVoid(sale);
+                _confirmVoid(sale);
               },
               child: Text('Void', style: TextStyle(color: p.warning)),
             ),

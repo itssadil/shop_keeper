@@ -134,6 +134,10 @@ void main() {
     await openSale(tester);
     await tester.tap(find.text('Void'));
     await settle(tester);
+    // Asks for a reason first; nothing changes until confirmed.
+    expect(onlySale['isVoided'], isNot(isTrue));
+    await tester.tap(find.byKey(const Key('confirm-void')));
+    await settle(tester);
 
     expect(stockOf('SH1'), 10);
     expect(onlySale['isVoided'], isTrue);

@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:shopkeeper/cashbook/cash_book.dart';
 import 'package:shopkeeper/cashbook/cash_entry.dart';
 import 'package:shopkeeper/cashbook/cashbook_math.dart';
+import 'package:shopkeeper/cashbook/eod_report_screen.dart';
 import 'package:shopkeeper/cashbook/shift_report.dart';
 import 'package:shopkeeper/printing/receipt_data.dart';
 import 'package:shopkeeper/printing/receipt_printer.dart';
@@ -518,13 +519,29 @@ class _CashbookScreenState extends State<CashbookScreen> {
         return ListView(
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
           children: [
-            Text(
-              'Cash Book',
-              style: TextStyle(
-                fontSize: 22,
-                fontWeight: FontWeight.w800,
-                color: p.textPrimary,
-              ),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Cash Book',
+                    style: TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.w800,
+                      color: p.textPrimary,
+                    ),
+                  ),
+                ),
+                OutlinedButton.icon(
+                  key: const Key('open-eod'),
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const EodReportScreen(),
+                    ),
+                  ),
+                  icon: const Icon(Icons.summarize_rounded, size: 18),
+                  label: const Text('End of Day (Z)'),
+                ),
+              ],
             ),
             const SizedBox(height: 12),
             if (shift != null && summary != null)

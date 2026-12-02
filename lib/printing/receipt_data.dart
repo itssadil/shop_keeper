@@ -1,3 +1,4 @@
+import 'package:shopkeeper/history/adjust_reason.dart';
 import 'package:shopkeeper/members/membership.dart';
 import 'package:shopkeeper/tills/till_stamp.dart';
 import 'package:shopkeeper/services/store_profile.dart';
@@ -390,6 +391,7 @@ class ReceiptData {
                   money(lineValue(it)),
                 ),
             ?tillRow(e),
+            ...AdjustReason.rows(e),
             ReceiptRow(
               'Refunded',
               money(amount),
@@ -452,6 +454,7 @@ class ReceiptData {
                   money(lineValue(it)),
                 ),
             ?tillRow(e),
+            ...AdjustReason.rows(e),
             ReceiptRow('Returned value', money(oldAmount)),
             ReceiptRow('New value', money(newAmount)),
             customerPays
@@ -511,6 +514,7 @@ class ReceiptData {
           ),
         ] else if (till.isNotEmpty)
           ReceiptRow('Till', till),
+        ...AdjustReason.saleRows(sale),
         if ((sale['memberName']?.toString() ?? '').isNotEmpty)
           ReceiptRow(
             'Member',
