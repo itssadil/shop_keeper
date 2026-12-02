@@ -67,6 +67,9 @@ void main() {
         uri.queryParameters['body'],
         startsWith('Sonia Store membership code: 654321.'),
       );
+      // Spaces as %20, not "+" (some SMS apps show the "+").
+      expect(uri.query, startsWith('body=Sonia%20Store%20membership'));
+      expect(uri.query, isNot(contains('+')));
     });
 
     test('email: a mailto: link with subject and body', () async {
@@ -608,6 +611,21 @@ void main() {
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
     });
+
+    testWidgets('Windows: after Send via SMS the QR code shows too', (
+      tester,
+    ) async {
+      // e.g. a browser registered as the sms: handler says "opened".
+      final _Launcher launch = _Launcher();
+      MemberCodes.sender = DeviceAppCodeSender(launch: launch.call);
+      await openDialog(tester, CodeDelivery.sms);
+      expect(launch.opened.single.scheme, 'sms');
+      expect(find.byKey(const Key('member-code-qr')), findsOneWidget);
+      expect(find.byKey(const Key('open-google-messages')), findsOneWidget);
+      expect(status(tester), contains('Nothing opened? Scan the QR code'));
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+    }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 
     testWidgets('not web: a text that opened shows no QR code', (tester) async {
       MemberCodes.sender = DeviceAppCodeSender(launch: _Launcher().call);

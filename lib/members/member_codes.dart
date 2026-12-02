@@ -68,7 +68,8 @@ class DeviceAppCodeSender implements MemberCodeSender {
       return Uri(
         scheme: 'sms',
         path: Membership.normalisePhone(address),
-        queryParameters: {'body': text},
+        // %20 for spaces: some SMS apps show "+" literally.
+        query: 'body=${Uri.encodeComponent(text)}',
       );
     }
     return Uri(
@@ -457,9 +458,12 @@ class _VerifyCodeDialogState extends State<_VerifyCodeDialog> {
       await _googleMessages(fallback: true);
       return;
     }
-    // A browser reports an sms: link as opened even when no text app
-    // took it, so on the web the QR code is shown as well.
-    if (problem == null && d == CodeDelivery.sms && DeviceAppCodeSender.onWeb) {
+    // A browser, or Windows with a browser as the sms: handler, reports
+    // the link as opened even when no text app took it, so there the QR
+    // code is shown as well.
+    if (problem == null &&
+        d == CodeDelivery.sms &&
+        DeviceAppCodeSender.usesWebSmsFallback) {
       setState(() {
         _sending = false;
         _showQr = DeviceAppCodeSender.showsQr;
