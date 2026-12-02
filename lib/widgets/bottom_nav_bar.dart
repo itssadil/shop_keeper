@@ -10,6 +10,7 @@ import 'package:shopkeeper/services/store_profile.dart';
 import 'package:shopkeeper/theme/app_theme.dart';
 import 'package:shopkeeper/tills/till_dialogs.dart';
 import 'package:shopkeeper/tills/till_service.dart';
+import 'package:shopkeeper/widgets/stock_alerts_button.dart';
 
 class BottomNavBar extends StatefulWidget {
   const BottomNavBar({super.key});
@@ -107,6 +108,11 @@ class _BottomNavBarState extends State<BottomNavBar> {
             ),
           ],
         ),
+        actions: [
+          // Out-of-stock and low-stock products, from any tab.
+          StockAlertsButton(onOpenProducts: () => _onItemTapped(3)),
+          const SizedBox(width: 4),
+        ],
       ),
       body: AppFlow.instance.isDemo
           ? Column(

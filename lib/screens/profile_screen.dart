@@ -725,7 +725,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   Widget _buildStoreSettings() {
     final String activeCurrency = Currencies.selectedSymbol;
-    final String taxLabel = _formatTaxRate(Amounts.defaultTax);
+    final String taxLabel =
+        '${_formatTaxRate(Amounts.defaultTax)}'
+        '${Amounts.taxIncluded ? ' incl.' : ''}';
 
     return _surfaceCard(
       child: Column(

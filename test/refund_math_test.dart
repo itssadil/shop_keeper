@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shopkeeper/services/store_profile.dart';
 import 'package:shopkeeper/utils/product_pricing_helper.dart';
 
 const String paidKey = ProductPricingHelper.paidUnitPriceKey;
@@ -39,6 +40,8 @@ double _sumPaid(List lines) => lines
     );
 
 void main() {
+  // These examples add tax on top of the prices.
+  StoreProfileState.notifier.value = const StoreProfile(taxIncluded: false);
   // £100 of goods, £20 off the whole cart, 7.5% tax on top → £86 paid.
   final List cart = [
     _product('Shoes', 60, 1),

@@ -83,6 +83,7 @@ void main() {
     StoreProfileState.notifier.value = const StoreProfile(
       receiptPrefix: 'TS',
       taxPercent: 10,
+      taxIncluded: false,
       returnDays: 30,
       setupComplete: true,
     );

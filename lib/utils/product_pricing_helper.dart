@@ -236,10 +236,43 @@ class ProductPricingHelper {
     return quantity > 0 ? finalLineTotal / quantity : finalLineTotal;
   }
 
+  /// "VAT (20%)" or, when prices include it, "VAT (20%) included".
+  /// [rate] is a fraction.
+  static String taxLineLabel(
+    double rate, {
+    required bool included,
+    String word = 'VAT',
+  }) {
+    final double percent = rate * 100;
+    final String shown = percent == percent.roundToDouble()
+        ? '${percent.round()}%'
+        : '${percent.toStringAsFixed(1)}%';
+    return '$word ($shown)${included ? ' included' : ''}';
+  }
+
+  /// True when [sale] was rung up with tax-inclusive prices. Sales saved
+  /// before the setting existed added tax on top, so they read as false.
+  static bool taxIncludedOf(Map sale) => sale['taxIncluded'] == true;
+
+  /// The tax inside [gross] when prices include tax at [rate] (a fraction).
+  static double includedTax(double gross, double rate) =>
+      rate <= 0 ? 0.0 : gross - gross / (1 + rate);
+
+  /// Tax on an amount [net] after discounts: inside it when [included],
+  /// otherwise added on top at [rate].
+  static double taxOn(double net, double rate, {required bool included}) =>
+      included ? includedTax(net, rate) : net * rate;
+
+  /// What the customer pays for [net]: [net] itself when tax is included,
+  /// otherwise [net] plus tax.
+  static double grossOf(double net, double rate, {required bool included}) =>
+      included ? net : net * (1 + rate);
+
   static Map<String, double> computeTotals(
     List products,
     bool Function(dynamic product) filteredCondition, {
     double? taxRate,
+    bool? taxIncluded,
   }) {
     double subtotal = 0.0;
     double totalDiscount = 0.0;
@@ -287,8 +320,10 @@ class ProductPricingHelper {
       0.0,
       double.infinity,
     );
-    final double tax = taxable * (taxRate ?? Amounts.defaultTax);
-    final double grandTotal = taxable + tax;
+    final double rate = taxRate ?? Amounts.defaultTax;
+    final bool included = taxIncluded ?? Amounts.taxIncluded;
+    final double tax = taxOn(taxable, rate, included: included);
+    final double grandTotal = grossOf(taxable, rate, included: included);
 
     return {
       'subtotal': subtotal,
@@ -396,14 +431,22 @@ class ProductPricingHelper {
   /// Paid amount per unit for a line stamped by [withPaidAmounts]. For an
   /// unstamped line (e.g. a new product chosen in a replacement) this is the
   /// current price after its own discount, plus tax at [taxRate].
-  static double paidUnitPrice(Map line, {double taxRate = 0.0}) {
+  static double paidUnitPrice(
+    Map line, {
+    double taxRate = 0.0,
+    bool taxIncluded = false,
+  }) {
     if (line[paidUnitPriceKey] is num) return toDouble(line[paidUnitPriceKey]);
-    return unitFinalPrice(line) * (1 + taxRate);
+    return grossOf(unitFinalPrice(line), taxRate, included: taxIncluded);
   }
 
-  static double paidUnitTax(Map line, {double taxRate = 0.0}) {
+  static double paidUnitTax(
+    Map line, {
+    double taxRate = 0.0,
+    bool taxIncluded = false,
+  }) {
     if (line[paidUnitTaxKey] is num) return toDouble(line[paidUnitTaxKey]);
-    return unitFinalPrice(line) * taxRate;
+    return taxOn(unitFinalPrice(line), taxRate, included: taxIncluded);
   }
 
   /// Gives a line taken at today's price its paid amounts: price after its
@@ -411,13 +454,14 @@ class ProductPricingHelper {
   static Map<String, dynamic> stampAtCurrentPrice(
     Map line, {
     required double taxRate,
+    bool taxIncluded = false,
   }) {
     final Map<String, dynamic> copy = Map<String, dynamic>.from(line)
       ..remove(paidUnitPriceKey)
       ..remove(paidUnitTaxKey);
     final double unitNet = unitFinalPrice(copy);
-    copy[paidUnitPriceKey] = unitNet * (1 + taxRate);
-    copy[paidUnitTaxKey] = unitNet * taxRate;
+    copy[paidUnitPriceKey] = grossOf(unitNet, taxRate, included: taxIncluded);
+    copy[paidUnitTaxKey] = taxOn(unitNet, taxRate, included: taxIncluded);
     return copy;
   }
 
@@ -435,6 +479,7 @@ class ProductPricingHelper {
     required List allLines,
     required List keptLines,
     required double taxRate,
+    bool taxIncluded = false,
   }) {
     double gross(List lines) => lines
         .where((l) => l is Map && !isDiscountRow(l))
@@ -473,7 +518,7 @@ class ProductPricingHelper {
       lost.add({
         'name': raw['name']?.toString() ?? 'Discount',
         'minSpend': minSpend,
-        'clawback': roundMoney(share * (1 + taxRate)),
+        'clawback': roundMoney(grossOf(share, taxRate, included: taxIncluded)),
       });
     }
     return lost;
@@ -481,7 +526,10 @@ class ProductPricingHelper {
 
   /// Sale totals rebuilt from stamped lines, so they always match the paid
   /// amounts used for refunds: subtotal (list prices), discounts, tax, total.
-  static Map<String, double> totalsFromPaidLines(List items) {
+  static Map<String, double> totalsFromPaidLines(
+    List items, {
+    bool taxIncluded = false,
+  }) {
     double subtotal = 0.0;
     double tax = 0.0;
     double grandTotal = 0.0;
@@ -492,10 +540,10 @@ class ProductPricingHelper {
       tax += toDouble(raw[paidUnitTaxKey]) * qty;
       grandTotal += toDouble(raw[paidUnitPriceKey]) * qty;
     }
-    final double discounts = (subtotal - (grandTotal - tax)).clamp(
-      0.0,
-      double.infinity,
-    );
+    // Tax-inclusive list prices compare with the total paid; otherwise
+    // with the total before tax.
+    final double net = taxIncluded ? grandTotal : grandTotal - tax;
+    final double discounts = (subtotal - net).clamp(0.0, double.infinity);
     return {
       'subtotal': roundMoney(subtotal),
       'discounts': roundMoney(discounts),

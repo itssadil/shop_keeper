@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shopkeeper/services/store_profile.dart';
 import 'package:shopkeeper/utils/amounts.dart';
 import 'package:shopkeeper/utils/product_pricing_helper.dart';
 
@@ -47,6 +48,13 @@ Map<String, dynamic> discount({
 }
 
 void main() {
+  // These examples add tax on top of the prices.
+  setUp(
+    () => StoreProfileState.notifier.value = const StoreProfile(
+      taxIncluded: false,
+    ),
+  );
+
   test('default tax rate is 7.5%', () {
     expect(Amounts.defaultTax, 0.075);
   });

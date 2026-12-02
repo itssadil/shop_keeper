@@ -248,6 +248,8 @@ class _HomeScreenState extends State<HomeScreen> {
       'discounts': _discounts,
       'tax': _tax,
       'taxRate': Amounts.defaultTax,
+      // Receipts of this sale always show the tax the way it was charged.
+      'taxIncluded': Amounts.taxIncluded,
       // The till that took the money (for its cash drawer and receipt ids).
       'deviceId': LocalStore.instance.deviceId,
       'deviceName': TillService.instance.activeTillName,

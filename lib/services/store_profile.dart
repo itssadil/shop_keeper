@@ -15,6 +15,7 @@ class StoreProfile {
     this.vatNumber = '',
     this.returnDays = 15,
     this.taxPercent = 7.5,
+    this.taxIncluded = true,
     this.defaultDiscountPercent = 0.0,
     this.currencyCode = 'GBP',
     this.setupComplete = false,
@@ -32,6 +33,11 @@ class StoreProfile {
 
   /// Tax as a percentage, e.g. 7.5 for 7.5%.
   final double taxPercent;
+
+  /// Product prices already include VAT / tax (the default): checkout adds
+  /// nothing on top and receipts show the tax inside the total as
+  /// "VAT (20%) included". Off: tax is added on top of the subtotal.
+  final bool taxIncluded;
   final double defaultDiscountPercent;
   final String currencyCode;
 
@@ -86,6 +92,7 @@ class StoreProfile {
     String? vatNumber,
     int? returnDays,
     double? taxPercent,
+    bool? taxIncluded,
     double? defaultDiscountPercent,
     String? currencyCode,
     bool? setupComplete,
@@ -101,6 +108,7 @@ class StoreProfile {
       vatNumber: vatNumber ?? this.vatNumber,
       returnDays: returnDays ?? this.returnDays,
       taxPercent: taxPercent ?? this.taxPercent,
+      taxIncluded: taxIncluded ?? this.taxIncluded,
       defaultDiscountPercent:
           defaultDiscountPercent ?? this.defaultDiscountPercent,
       currencyCode: currencyCode ?? this.currencyCode,
@@ -119,6 +127,7 @@ class StoreProfile {
     'vatNumber': vatNumber,
     'returnDays': returnDays,
     'taxPercent': taxPercent,
+    'taxIncluded': taxIncluded,
     'defaultDiscountPercent': defaultDiscountPercent,
     'currencyCode': currencyCode,
     'setupComplete': setupComplete,
@@ -157,8 +166,14 @@ class StoreProfile {
       vatNumber: str('vatNumber', d.vatNumber),
       returnDays: integer('returnDays', d.returnDays),
       taxPercent: dbl('taxPercent', d.taxPercent),
-      defaultDiscountPercent:
-          dbl('defaultDiscountPercent', d.defaultDiscountPercent),
+      // Stores saved before this setting existed get the default (on).
+      taxIncluded: json['taxIncluded'] is bool
+          ? json['taxIncluded'] as bool
+          : d.taxIncluded,
+      defaultDiscountPercent: dbl(
+        'defaultDiscountPercent',
+        d.defaultDiscountPercent,
+      ),
       currencyCode: str('currencyCode', d.currencyCode),
       setupComplete: json['setupComplete'] == true,
       updatedAt: rawUpdated is DateTime

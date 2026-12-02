@@ -149,10 +149,19 @@ class _HistoryScreenState extends State<HistoryScreen> {
   double _paidUnit(Map item, {double taxRate = 0.0}) =>
       ProductPricingHelper.paidUnitPrice(item, taxRate: taxRate);
 
+  /// The sale's prices included tax (saved at checkout; older sales added
+  /// it on top).
+  bool _taxIncluded(Map sale) => ProductPricingHelper.taxIncludedOf(sale);
+
   /// Price per unit of the product a customer swaps [oldItem] for: the same
   /// product keeps what they paid; a different one costs today's price plus
   /// the sale's tax rate (matches [_buildReplacementSale]).
-  double _replacementUnit(Map oldItem, Map newProduct, double taxRate) {
+  double _replacementUnit(
+    Map oldItem,
+    Map newProduct,
+    double taxRate, {
+    bool taxIncluded = false,
+  }) {
     final int oldIdx = StockHelper.findProductIndex(oldItem);
     if (oldIdx != -1 && StockHelper.findProductIndex(newProduct) == oldIdx) {
       return _paidUnit(oldItem);
@@ -162,6 +171,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
         ..remove(ProductPricingHelper.paidUnitPriceKey)
         ..remove(ProductPricingHelper.paidUnitTaxKey),
       taxRate: taxRate,
+      taxIncluded: taxIncluded,
     );
   }
 
@@ -565,6 +575,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
             allLines: allItems,
             keptLines: remainingItemsList,
             taxRate: _taxRate(sale),
+            taxIncluded: _taxIncluded(sale),
           );
     final double clawback = lostDiscounts
         .fold<double>(0.0, (s, d) => s + (d['clawback'] as double))
@@ -658,7 +669,10 @@ class _HistoryScreenState extends State<HistoryScreen> {
       // What the customer still owns, at the prices they actually paid
       // (tax included), so reports and later refunds stay correct.
       final Map<String, double> remSummary =
-          ProductPricingHelper.totalsFromPaidLines(remainingItemsList);
+          ProductPricingHelper.totalsFromPaidLines(
+            remainingItemsList,
+            taxIncluded: _taxIncluded(sale),
+          );
       updatedSale['items'] = remainingItemsList;
       updatedSale['subtotal'] = remSummary['subtotal'] ?? 0.0;
       updatedSale['discount'] = remSummary['discounts'] ?? 0.0;
@@ -960,6 +974,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
             replacedItem = ProductPricingHelper.stampAtCurrentPrice(
               replacedItem,
               taxRate: taxRate,
+              taxIncluded: _taxIncluded(sale),
             );
           }
           updatedItems.add(replacedItem);
@@ -1017,7 +1032,10 @@ class _HistoryScreenState extends State<HistoryScreen> {
 
     // Totals of what the customer now holds, at the prices actually charged.
     final Map<String, double> summary =
-        ProductPricingHelper.totalsFromPaidLines(updatedItems);
+        ProductPricingHelper.totalsFromPaidLines(
+          updatedItems,
+          taxIncluded: _taxIncluded(sale),
+        );
     totalPrevPrice = ProductPricingHelper.roundMoney(totalPrevPrice);
     totalNewPrice = ProductPricingHelper.roundMoney(totalNewPrice);
     final double netDelta = totalNewPrice - totalPrevPrice;
@@ -1270,7 +1288,12 @@ class _HistoryScreenState extends State<HistoryScreen> {
         final String repName = chosenReplacementProduct[i] ?? '';
         final Map<String, dynamic>? matched = _findProductByName(repName);
         final double newUnit = matched != null
-            ? _replacementUnit(item, matched, dialogTaxRate)
+            ? _replacementUnit(
+                      item,
+                      matched,
+                      dialogTaxRate,
+                      taxIncluded: _taxIncluded(sale),
+                    )
             : oldUnit;
         oldSum += oldUnit * pQty;
         newSum += newUnit * nQty;
@@ -1301,7 +1324,12 @@ class _HistoryScreenState extends State<HistoryScreen> {
                   repName,
                 );
                 final double newUnit = matched != null
-                    ? _replacementUnit(item, matched, dialogTaxRate)
+                    ? _replacementUnit(
+                      item,
+                      matched,
+                      dialogTaxRate,
+                      taxIncluded: _taxIncluded(sale),
+                    )
                     : oldUnit;
                 oldSum += oldUnit * pQty;
                 newSum += newUnit * nQty;

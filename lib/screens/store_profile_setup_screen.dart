@@ -33,6 +33,9 @@ class _StoreProfileSetupScreenState extends State<StoreProfileSetupScreen> {
   late final TextEditingController _vat;
   late final TextEditingController _returnDays;
   late final TextEditingController _tax;
+
+  /// Product prices already include the tax (on by default).
+  bool _taxIncluded = true;
   late final TextEditingController _discount;
   late String _selectedCurrency;
   bool _saving = false;
@@ -68,6 +71,7 @@ class _StoreProfileSetupScreenState extends State<StoreProfileSetupScreen> {
       text: _formatNumber(profile.defaultDiscountPercent),
     );
     _selectedCurrency = profile.currencyCode;
+    _taxIncluded = profile.taxIncluded;
   }
 
   static String _formatNumber(double v) =>
@@ -101,6 +105,7 @@ class _StoreProfileSetupScreenState extends State<StoreProfileSetupScreen> {
       vatNumber: _vat.text.trim(),
       returnDays: int.tryParse(_returnDays.text.trim()) ?? 15,
       taxPercent: double.tryParse(_tax.text.trim()) ?? 0.0,
+      taxIncluded: _taxIncluded,
       defaultDiscountPercent: double.tryParse(_discount.text.trim()) ?? 0.0,
       currencyCode: _selectedCurrency,
     );
@@ -393,6 +398,32 @@ class _StoreProfileSetupScreenState extends State<StoreProfileSetupScreen> {
                                 ),
                               ),
                             ],
+                          ),
+                          CheckboxListTile(
+                            key: const Key('tax-included'),
+                            value: _taxIncluded,
+                            onChanged: (v) =>
+                                setState(() => _taxIncluded = v ?? true),
+                            controlAffinity: ListTileControlAffinity.leading,
+                            contentPadding: EdgeInsets.zero,
+                            dense: true,
+                            title: const Text(
+                              'VAT / Tax included in product price',
+                            ),
+                            subtitle: Text(
+                              _taxIncluded
+                                  ? 'Prices already include tax. The total '
+                                        'stays the same and receipts show '
+                                        'the tax inside it, e.g. "VAT (20%) '
+                                        'included".'
+                                  : 'Tax is added on top of product prices '
+                                        'at checkout.',
+                              key: const Key('tax-included-help'),
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: p.textMuted,
+                              ),
+                            ),
                           ),
                         ],
                       ),

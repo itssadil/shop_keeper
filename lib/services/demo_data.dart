@@ -195,6 +195,7 @@ class DemoStore {
         cart,
         (_) => true,
         taxRate: demoProfile.taxRate,
+        taxIncluded: demoProfile.taxIncluded,
       );
       final String seq = number.toString().padLeft(4, '0');
       String two(int n) => n.toString().padLeft(2, '0');
@@ -216,6 +217,7 @@ class DemoStore {
         'discounts': totals['discounts'],
         'tax': totals['tax'],
         'taxRate': demoProfile.taxRate,
+        'taxIncluded': demoProfile.taxIncluded,
         'grandTotal': totals['grandTotal'],
         'amountTendered': totals['grandTotal'],
         'paymentMethod': method,

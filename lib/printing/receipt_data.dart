@@ -134,13 +134,6 @@ class ReceiptData {
     return DateTime.tryParse(raw.toString())?.toLocal();
   }
 
-  static String _taxLabel(double rate) {
-    final double percent = rate * 100;
-    return percent == percent.roundToDouble()
-        ? '${percent.round()}%'
-        : '${percent.toStringAsFixed(1)}%';
-  }
-
   static String _number(double v) =>
       v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toString();
 
@@ -531,7 +524,13 @@ class ReceiptData {
             '-${discounts.toStringAsFixed(2)}',
             tone: ReceiptTone.discount,
           ),
-        ReceiptRow('VAT (${_taxLabel(rate)})', tax.toStringAsFixed(2)),
+        ReceiptRow(
+          ProductPricingHelper.taxLineLabel(
+            rate,
+            included: ProductPricingHelper.taxIncludedOf(sale),
+          ),
+          tax.toStringAsFixed(2),
+        ),
       ],
       grandTotal: ReceiptRow('TOTAL', money(grand), bold: true),
       payment: [

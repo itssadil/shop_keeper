@@ -175,14 +175,6 @@ class _CartSummaryCardState extends State<CartSummaryCard> {
     setState(() => _userEditedTendered = true);
   }
 
-  String _formatTaxRateLabel(double rate) {
-    final double percent = rate * 100;
-    final bool isWholeNumber = percent == percent.roundToDouble();
-    return isWholeNumber
-        ? '${percent.round()}%'
-        : '${percent.toStringAsFixed(1)}%';
-  }
-
   List<String> _ineligibleDiscountMessages(String currency) {
     final List<String> messages = [];
     for (final item in Cart.cart) {
@@ -274,7 +266,6 @@ class _CartSummaryCardState extends State<CartSummaryCard> {
   Widget build(BuildContext context) {
     final p = context.pal;
     final String currency = Currencies.selectedSymbol;
-    final String taxLabel = _formatTaxRateLabel(Amounts.defaultTax);
     final List<String> ineligibleMsgs = _ineligibleDiscountMessages(currency);
 
     final List<String> availableMethods = PaymentMethods.methods;
@@ -329,7 +320,11 @@ class _CartSummaryCardState extends State<CartSummaryCard> {
                 ),
                 ..._memberDiscountRows(currency),
                 _buildAmountRow(
-                  label: 'Tax ($taxLabel)',
+                  label: ProductPricingHelper.taxLineLabel(
+                    Amounts.defaultTax,
+                    included: Amounts.taxIncluded,
+                    word: 'Tax',
+                  ),
                   value: '$currency${widget.tax.toStringAsFixed(2)}',
                 ),
                 const Divider(height: 14),
