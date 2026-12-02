@@ -1,4 +1,5 @@
 import 'package:shopkeeper/members/membership.dart';
+import 'package:shopkeeper/tills/till_stamp.dart';
 import 'package:shopkeeper/services/store_profile.dart';
 import 'package:shopkeeper/utils/amounts.dart';
 import 'package:shopkeeper/utils/currencies.dart';
@@ -363,6 +364,14 @@ class ReceiptData {
     double listValue(List list) =>
         list.whereType<Map>().fold(0.0, (sum, i) => sum + lineValue(i));
 
+    // The till a refund / replacement entry was done on, when recorded.
+    ReceiptRow? tillRow(Map entry) {
+      final String name = entry['tillName']?.toString().trim() ?? '';
+      return name.isEmpty
+          ? null
+          : ReceiptRow('Till', name, tone: ReceiptTone.muted);
+    }
+
     final List<ReceiptSection> sections = [];
     final List refunds = (sale['refundHistory'] as List?) ?? const [];
     for (int i = 0; i < refunds.length; i++) {
@@ -384,6 +393,7 @@ class ReceiptData {
                   '(x${ProductPricingHelper.safeQuantity(it)})',
                   money(lineValue(it)),
                 ),
+            ?tillRow(e),
             ReceiptRow(
               'Refunded',
               money(amount),
@@ -445,6 +455,7 @@ class ReceiptData {
                   '(x${ProductPricingHelper.safeQuantity(it)})',
                   money(lineValue(it)),
                 ),
+            ?tillRow(e),
             ReceiptRow('Returned value', money(oldAmount)),
             ReceiptRow('New value', money(newAmount)),
             customerPays
@@ -463,6 +474,21 @@ class ReceiptData {
       );
     }
 
+    // Refunded, partly refunded, replaced or voided: the till it was sold
+    // on and the till that processed the change, both always shown.
+    final bool adjusted =
+        refunded ||
+        voided ||
+        refunds.isNotEmpty ||
+        replacements.isNotEmpty ||
+        sale['isReplaced'] == true ||
+        status == 'partial refund' ||
+        status == 'replaced' ||
+        TillStamp.processedName(sale).isNotEmpty;
+    final String originalTill = TillStamp.originalName(sale);
+    final String processedTill = TillStamp.processedName(sale);
+    final String cashierName = sale['cashier']?.toString().trim() ?? '';
+
     return ReceiptData(
       storeName: store.name,
       headerLines: [
@@ -477,7 +503,18 @@ class ReceiptData {
       meta: [
         ReceiptRow('Receipt', receiptNumber.isEmpty ? 'N/A' : receiptNumber),
         ReceiptRow('Date', formatDate(completedAt)),
-        if (till.isNotEmpty) ReceiptRow('Till', till),
+        if (adjusted) ...[
+          if (cashierName.isNotEmpty) ReceiptRow('Cashier', cashierName),
+          ReceiptRow(
+            'Original Till',
+            originalTill.isEmpty ? TillStamp.unknown : originalTill,
+          ),
+          ReceiptRow(
+            'Processed Till',
+            processedTill.isEmpty ? TillStamp.unknown : processedTill,
+          ),
+        ] else if (till.isNotEmpty)
+          ReceiptRow('Till', till),
         if ((sale['memberName']?.toString() ?? '').isNotEmpty)
           ReceiptRow(
             'Member',

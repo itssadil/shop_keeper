@@ -1,0 +1,68 @@
+import 'package:flutter/foundation.dart';
+import 'package:shopkeeper/tills/till_service.dart';
+
+/// Which till a sale was rung up on and which till later refunded,
+/// replaced or voided it, so receipts can show both.
+///
+/// A sale keeps `tillName` / `tillId` from when it was sold. The first
+/// refund, partial refund, replacement or void copies them into
+/// `originalTillName` / `originalTillId` (older sales only had
+/// `deviceName`), and every such action records the till doing it in
+/// `processedTillName` / `processedTillId` and on its own history entry.
+class TillStamp {
+  TillStamp._();
+
+  /// Test hook for the till this device works as.
+  @visibleForTesting
+  static String? debugTillName;
+
+  /// Test hook for the id of the till this device works as.
+  @visibleForTesting
+  static String? debugTillId;
+
+  /// Shown when a sale saved before tills were recorded has none.
+  static const String unknown = 'Not recorded';
+
+  /// The till doing the refund / replacement / void now.
+  static String get currentName =>
+      debugTillName ?? TillService.instance.activeTillName;
+
+  static String get currentId =>
+      debugTillId ?? TillService.instance.activeTill?.id ?? '';
+
+  static String _first(List<dynamic> values) {
+    for (final dynamic v in values) {
+      final String s = v?.toString().trim() ?? '';
+      if (s.isNotEmpty) return s;
+    }
+    return '';
+  }
+
+  /// The till [sale] was sold on; '' when the sale never recorded one.
+  static String originalName(Map sale) =>
+      _first([sale['originalTillName'], sale['tillName'], sale['deviceName']]);
+
+  /// The till that last refunded / replaced / voided [sale]; '' if none.
+  static String processedName(Map sale) => _first([sale['processedTillName']]);
+
+  /// `tillName` / `tillId` of the till acting now, for a history entry.
+  static Map<String, String> entry() => {
+    'tillName': currentName,
+    'tillId': currentId,
+  };
+
+  /// Records on [updated] (the adjusted copy of [original]) the till the
+  /// sale was made on (kept from the first adjustment) and the till
+  /// doing this adjustment.
+  static void stamp(Map<String, dynamic> updated, Map original) {
+    final String was = originalName(original);
+    if (was.isNotEmpty) updated['originalTillName'] = was;
+    final String wasId = _first([
+      original['originalTillId'],
+      original['tillId'],
+    ]);
+    if (wasId.isNotEmpty) updated['originalTillId'] = wasId;
+    updated['processedTillName'] = currentName;
+    updated['processedTillId'] = currentId;
+  }
+}

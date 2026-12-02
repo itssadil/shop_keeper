@@ -15,6 +15,7 @@ import 'package:shopkeeper/services/app_data.dart';
 import 'package:shopkeeper/services/local_store.dart';
 import 'package:shopkeeper/sync/sync_logic.dart';
 import 'package:shopkeeper/services/store_profile.dart';
+import 'package:shopkeeper/tills/till_stamp.dart';
 import 'package:shopkeeper/widgets/inline_barcode_scanner_box.dart';
 import 'package:shopkeeper/widgets/print_receipt_widget.dart';
 import 'package:shopkeeper/widgets/total_sales_filter_card.dart';
@@ -608,6 +609,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
       'items': returnedItemsList,
       'refundAmount': refundedTotal,
       'deviceId': LocalStore.instance.deviceId,
+      ...TillStamp.entry(),
     };
 
     if (!isFullReturn) {
@@ -674,6 +676,8 @@ class _HistoryScreenState extends State<HistoryScreen> {
     updatedSale['replacementProof'] = proof;
     updatedSale['receiptChain'] = chain;
     updatedSale['updatedAt'] = now.toIso8601String();
+    TillStamp.stamp(updatedSale, sale);
+    if (isFullReturn) updatedSale['refundedTillName'] = TillStamp.currentName;
     return updatedSale;
   }
 
@@ -697,6 +701,8 @@ class _HistoryScreenState extends State<HistoryScreen> {
     updatedSale['isRefunded'] = false;
     updatedSale['voidedAt'] = DateTime.now().toIso8601String();
     updatedSale['voidedOnDevice'] = LocalStore.instance.deviceId;
+    TillStamp.stamp(updatedSale, sale);
+    updatedSale['voidedTillName'] = TillStamp.currentName;
     updatedSale['updatedAt'] = DateTime.now().toIso8601String();
 
     _commitSaleChange(sale, updatedSale, moves);
@@ -1043,6 +1049,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
       'owedBy': resolvedOwer,
       'items': newItemsSnapshot,
       'deviceId': LocalStore.instance.deviceId,
+      ...TillStamp.entry(),
     };
 
     existingReplacements.add(newRepRecord);
@@ -1052,8 +1059,11 @@ class _HistoryScreenState extends State<HistoryScreen> {
         .map((e) => '[${e['stage']}] ${e['proof'] ?? ''}')
         .join('\n');
 
+    final Map<String, dynamic> tills = {};
+    TillStamp.stamp(tills, sale);
     return {
       ...Map<String, dynamic>.from(sale),
+      ...tills,
       'items': updatedItems,
       'originalItems': originalItemsList,
       'originalReceiptNumber': originalReceiptNo,
