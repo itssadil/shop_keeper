@@ -85,7 +85,7 @@ class ParkedCartsBar extends StatelessWidget {
                     key: Key('parked-${c.id}'),
                     margin: const EdgeInsets.symmetric(vertical: 4),
                     child: ListTile(
-                      leading: const Icon(Icons.shopping_cart_checkout_rounded),
+                      contentPadding: const EdgeInsets.only(left: 14, right: 8),
                       title: Text(
                         '${c.itemCount} item${c.itemCount == 1 ? '' : 's'} · '
                         '${_money(c.total)}',
@@ -111,6 +111,9 @@ class ParkedCartsBar extends StatelessWidget {
                             ),
                             onPressed: () {
                               ParkedCarts.remove(c.id);
+                              if (ParkedCarts.count == 0) {
+                                Navigator.pop(sheetCtx);
+                              }
                               _snack(context, 'Parked sale deleted.');
                             },
                           ),

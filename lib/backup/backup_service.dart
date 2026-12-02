@@ -220,7 +220,8 @@ class BackupService {
   }
 
   static Future<BackupResult> _finish(List<String> paths, DateTime at) async {
-    if (LocalStore.instance.isReady) {
+    // The demo keeps nothing on the device, not even this time.
+    if (LocalStore.instance.isReady && _ns != AppData.demoNamespace) {
       await LocalStore.instance.setLastBackupAt(_ns, at);
     }
     lastBackup.value = at;

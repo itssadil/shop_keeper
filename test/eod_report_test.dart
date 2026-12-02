@@ -270,6 +270,19 @@ void main() {
       expect(all, contains('Short -£1.00'));
       expect(all, contains('Reason: Pricing error'));
       expect(all, contains('Expense (Supplies) - Milk'));
+      // Zero amounts never print as "-0.00".
+      final String quiet = buildEodReport(
+        summarizeDay(
+          sales: const [],
+          entries: const [],
+          from: dayWindow(day).from,
+          to: dayWindow(day).to,
+        ),
+        profile: store,
+        currencySymbol: '£',
+      ).plainLines.join('\n');
+      expect(quiet, contains('Cash out £0.00'));
+      expect(quiet, isNot(contains('-0.00')));
     });
 
     for (final PaperWidth paper in PaperWidth.values) {

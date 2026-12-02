@@ -256,7 +256,9 @@ void main() {
       await tester.tap(find.byKey(Key('delete-parked-$id')));
       await settle(tester);
       expect(ParkedCarts.count, 0);
-      expect(find.text('No parked sales.'), findsOneWidget);
+      // The last one gone: the sheet closes and the badge goes.
+      expect(find.byKey(const Key('parked-list')), findsNothing);
+      expect(find.byKey(const Key('parked-carts')), findsNothing);
       expect(stockOf('HT1'), 10);
     });
   });

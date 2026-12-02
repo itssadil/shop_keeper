@@ -331,7 +331,8 @@ ReceiptData buildEodReport(
   final StoreProfile store = profile ?? StoreProfileState.current;
   final String cur = currencySymbol ?? Currencies.selectedSymbol;
   String money(double v) {
-    final double r = ProductPricingHelper.roundMoney(v);
+    // + 0.0 turns -0.0 into 0.0, so nothing prints as "-0.00".
+    final double r = ProductPricingHelper.roundMoney(v) + 0.0;
     return r < 0
         ? '-$cur${(-r).toStringAsFixed(2)}'
         : '$cur${r.toStringAsFixed(2)}';

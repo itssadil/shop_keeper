@@ -197,6 +197,7 @@ class _EodReportScreenState extends State<EodReportScreen> {
                   isDense: true,
                 ),
                 onChanged: (_) => setState(() {}),
+                onTapOutside: (_) => FocusScope.of(context).unfocus(),
               ),
               const SizedBox(height: 6),
               _variance(s),
