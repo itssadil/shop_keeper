@@ -283,7 +283,8 @@ class _AddProductSheetState extends State<AddProductSheet> {
       'freeProductPrice': freePrice,
       'freeProductQty': freeQty,
       'membersOnly': _membersOnly,
-      Membership.minTierKey: _minTier.name,
+      // Only a Free Product offer has a minimum card.
+      Membership.minTierKey: isFree ? _minTier.name : MemberTier.blue.name,
       'isSelected': false,
     };
 
@@ -455,6 +456,7 @@ class _AddProductSheetState extends State<AddProductSheet> {
                         onChanged: (v) => setState(() => _membersOnly = v),
                         minTier: _minTier,
                         onMinTierChanged: (t) => setState(() => _minTier = t),
+                        showTier: _selectedOption == 2,
                       ),
                     const SizedBox(height: 6),
                     Row(

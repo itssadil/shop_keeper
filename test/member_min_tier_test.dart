@@ -166,7 +166,8 @@ void main() {
       expect(freeUnits(line), 1);
     });
 
-    test('percentage and amount discounts follow the same minimum', () {
+    test('percentage and amount discounts are for every member', () {
+      // Even with a stale minimum saved, only Free Product uses it.
       final Map<String, dynamic> pct = {
         ...soap(min: MemberTier.bronze),
         'discountType': 'percentages',
@@ -178,14 +179,18 @@ void main() {
         'discountType': 'amount',
         'discountValue': 2.0,
       };
-      Cart.member = member(MemberTier.blue);
+      expect(Membership.minTierOf(pct), MemberTier.blue);
+      expect(Membership.minTierOf(amount), MemberTier.blue);
+      Cart.member = null;
       expect(ProductPricingHelper.lineDiscountAmount(pct), 0);
       expect(ProductPricingHelper.lineDiscountAmount(amount), 0);
-      expect(Membership.lineTier(pct), isNull);
+      Cart.member = member(MemberTier.blue);
+      expect(ProductPricingHelper.lineDiscountAmount(pct), greaterThan(0));
+      expect(ProductPricingHelper.lineDiscountAmount(amount), greaterThan(0));
+      expect(Membership.lineTier(pct), MemberTier.blue);
       Cart.member = member(MemberTier.bronze);
       // 10% + Bronze's 5% extra.
       expect(ProductPricingHelper.lineDiscountAmount(pct), closeTo(1.5, 1e-9));
-      expect(ProductPricingHelper.lineDiscountAmount(amount), greaterThan(0));
       expect(Membership.lineTier(pct), MemberTier.bronze);
     });
 
@@ -346,6 +351,10 @@ void main() {
         expect(find.byKey(const Key('member-min-tier')), findsNothing);
         await tester.tap(find.byKey(const Key('members-only-toggle')));
         await tester.pumpAndSettle();
+        // Percentage (the default) has no tier; Free Item shows it.
+        expect(find.byKey(const Key('member-min-tier')), findsNothing);
+        await tester.tap(find.text('Free Item'));
+        await tester.pumpAndSettle();
         expect(find.text('Eligible membership tier'), findsOneWidget);
         expect(find.text(MemberTier.blue.eligibleLabel), findsOneWidget);
         if (tier != MemberTier.blue) await pickTier(tester, tier);
@@ -359,6 +368,78 @@ void main() {
         expect(p[Membership.minTierKey], tier.name);
       });
     }
+
+    for (final int option in [0, 1]) {
+      testWidgets('Add Product: no tier dropdown for option $option, '
+          'saved for every member', (tester) async {
+        Products.products.clear();
+        Currencies.selectByCode('GBP');
+        await pumpHost(
+          tester,
+          (context) => ElevatedButton(
+            onPressed: () => showModalBottomSheet<void>(
+              context: context,
+              isScrollControlled: true,
+              builder: (_) => AddProductSheet(
+                onAddProduct: (p) => Products.products.add(p),
+              ),
+            ),
+            child: const Text('open'),
+          ),
+        );
+        await tester.tap(find.text('open'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('members-only-toggle')));
+        await tester.pumpAndSettle();
+        // Free Item first (tier shown, Gold picked), then switch away.
+        await tester.tap(find.text('Free Item'));
+        await tester.pumpAndSettle();
+        await pickTier(tester, MemberTier.gold);
+        await tester.tap(find.text(option == 0 ? '%' : '£'));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('member-min-tier')), findsNothing);
+        expect(find.text('Eligible membership tier'), findsNothing);
+        await tester.enterText(field('Product Name'), 'Soap');
+        await tester.enterText(field('Original Price'), '5');
+        await tester.enterText(field('Selling Price'), '10');
+        await tester.tap(find.text('Save Product'));
+        await tester.pumpAndSettle();
+        final Map p = Products.products.single as Map;
+        expect(p['membersOnly'], isTrue);
+        expect(p[Membership.minTierKey], MemberTier.blue.name);
+      });
+    }
+
+    testWidgets('Edit Product: no tier dropdown for a percentage discount', (
+      tester,
+    ) async {
+      Products.products
+        ..clear()
+        ..add({
+          ...soap(),
+          'discountType': 'percentages',
+          'discountValue': 10.0,
+        });
+      await pumpHost(
+        tester,
+        (context) => ElevatedButton(
+          onPressed: () => showDialog<void>(
+            context: context,
+            builder: (_) => EditProductDialog(
+              index: 0,
+              products: Products.products,
+              isForCart: false,
+              onStateChanged: () {},
+            ),
+          ),
+          child: const Text('open'),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('members-only-toggle')), findsOneWidget);
+      expect(find.byKey(const Key('member-min-tier')), findsNothing);
+    });
 
     testWidgets('Edit Product: an older product shows Blue, saves Gold', (
       tester,

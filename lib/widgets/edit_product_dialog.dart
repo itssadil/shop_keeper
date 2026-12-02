@@ -255,7 +255,10 @@ class _EditProductDialogState extends State<EditProductDialog> {
           double.tryParse(priceController.text.trim()) ?? product['price'];
       product['stock'] = int.tryParse(stockController.text.trim()) ?? 0;
       product['membersOnly'] = membersOnly;
-      product[Membership.minTierKey] = minTier.name;
+      // Only a Free Product offer has a minimum card.
+      product[Membership.minTierKey] = _isFreeItemType(discountType)
+          ? minTier.name
+          : MemberTier.blue.name;
     }
 
     product['discountType'] = discountType;
@@ -586,6 +589,7 @@ class _EditProductDialogState extends State<EditProductDialog> {
                   onChanged: (v) => setState(() => membersOnly = v),
                   minTier: minTier,
                   onMinTierChanged: (t) => setState(() => minTier = t),
+                  showTier: selectedOption == 2,
                 ),
               Row(
                 children: List.generate(optionLabels.length, (i) {

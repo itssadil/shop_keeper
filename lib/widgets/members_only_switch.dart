@@ -12,6 +12,7 @@ class MembersOnlySwitch extends StatelessWidget {
     required this.onChanged,
     this.minTier = MemberTier.blue,
     this.onMinTierChanged,
+    this.showTier = true,
   });
 
   final bool value;
@@ -22,6 +23,10 @@ class MembersOnlySwitch extends StatelessWidget {
 
   /// Shows the tier dropdown while the switch is on.
   final ValueChanged<MemberTier>? onMinTierChanged;
+
+  /// Only a Free Product offer has a minimum card; percentage and amount
+  /// discounts are for every member.
+  final bool showTier;
 
   @override
   Widget build(BuildContext context) {
@@ -45,7 +50,7 @@ class MembersOnlySwitch extends StatelessWidget {
             style: TextStyle(fontSize: 12, color: context.pal.textMuted),
           ),
         ),
-        if (value && pick != null)
+        if (value && showTier && pick != null)
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
             child: DropdownButtonFormField<MemberTier>(

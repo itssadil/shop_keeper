@@ -285,6 +285,18 @@ class _HomeScreenState extends State<HomeScreen> {
       }
       setState(_recomputeCartTotals);
     }
+    // The card must be an upgrade for the member on the sale.
+    if (cardTier != null) {
+      final String? problem = Membership.cardPurchaseProblem(
+        Cart.member,
+        cardTier,
+      );
+      if (problem != null) {
+        _cardRefused('$problem Remove the ${cardTier.label} card to finish '
+            'the sale.');
+        return;
+      }
+    }
 
     final List<String> stockProblems = _stockProblems();
     if (stockProblems.isNotEmpty) {
@@ -455,8 +467,39 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  /// One card per sale: a new choice replaces the previous one.
+  /// Tells the cashier why a card choice was refused.
+  void _cardRefused(String message) {
+    final ScaffoldMessengerState m = ScaffoldMessenger.of(context);
+    m.hideCurrentSnackBar();
+    m.showSnackBar(
+      SnackBar(
+        key: const Key('card-tier-error'),
+        backgroundColor: Colors.orange.shade800,
+        content: Text(message),
+        duration: const Duration(seconds: 4),
+      ),
+    );
+  }
+
+  /// One card per sale. A higher card replaces the one chosen before; a
+  /// lower (or the same) one never does. With a member on the sale, only a
+  /// card above their current tier can be bought.
   void _addCard(MemberTier tier) {
+    final String? problem = Membership.cardPurchaseProblem(Cart.member, tier);
+    if (problem != null) {
+      _cardRefused(problem);
+      return;
+    }
+    final MemberTier? chosen = Membership.cardTierIn(Cart.cart);
+    if (chosen != null && tier.index <= chosen.index) {
+      _cardRefused(
+        tier == chosen
+            ? 'The ${chosen.label} card is already in the cart.'
+            : 'A ${chosen.label} card is already in the cart: it stays. A '
+                  "lower card can't replace it.",
+      );
+      return;
+    }
     Cart.cart.removeWhere(Membership.isCardLine);
     Cart.cart.add(Membership.cardLine(tier));
     setState(_recomputeCartTotals);

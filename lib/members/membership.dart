@@ -734,8 +734,34 @@ class Membership {
   /// for ('blue', 'bronze' or 'gold'). Missing means Blue (every member).
   static const String minTierKey = 'memberMinTier';
 
-  /// The lowest card tier that gets [line]'s members-only discount.
-  static MemberTier minTierOf(Map line) => MemberTier.parse(line[minTierKey]);
+  /// The lowest card tier that gets [line]'s members-only discount. Only
+  /// a Free Product offer has one; a percentage or amount discount is for
+  /// every member (Blue and up).
+  static MemberTier minTierOf(Map line) => isFreeOffer(line)
+      ? MemberTier.parse(line[minTierKey])
+      : MemberTier.blue;
+
+  /// A "buy X get Y free" product.
+  static bool isFreeOffer(Map line) {
+    final String t = (line['discountType']?.toString() ?? '')
+        .toLowerCase()
+        .trim();
+    return t == 'free item' || t == 'free';
+  }
+
+  /// Why [member] can't buy a [tier] card, or null when it is an upgrade.
+  /// Cards only go up (Blue → Bronze → Gold) from the member's effective
+  /// tier: the same card again or a lower one is refused.
+  static String? cardPurchaseProblem(Map? member, MemberTier tier) {
+    if (member == null) return null;
+    final MemberTier now = tierOf(member);
+    if (tier.index > now.index) return null;
+    final String name = member['name']?.toString().trim() ?? '';
+    final String who = name.isEmpty ? 'This member' : name;
+    return '$who already has a ${now.label} card. Members can only upgrade '
+        'to a higher card (Blue → Bronze → Gold), not buy the same card '
+        'again or a lower one.';
+  }
 
   /// The tier whose discount a line gets (null: not a member price).
   static MemberTier? lineTier(Map line) {
