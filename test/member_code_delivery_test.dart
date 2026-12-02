@@ -500,9 +500,7 @@ void main() {
       expect(launch.opened.single.scheme, 'sms');
       // Unchecked by default; checking it makes Send via SMS use WhatsApp.
       expect(
-        tester
-            .widget<CheckboxListTile>(find.byKey(const Key('whatsapp-toggle')))
-            .value,
+        tester.widget<Checkbox>(find.byKey(const Key('whatsapp-toggle'))).value,
         isFalse,
       );
       await tester.tap(find.byKey(const Key('whatsapp-toggle')));

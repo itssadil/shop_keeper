@@ -539,17 +539,55 @@ class _VerifyCodeDialogState extends State<_VerifyCodeDialog> {
                 spacing: 8,
                 runSpacing: 6,
                 children: [
+                  // Send via SMS, with the WhatsApp box right under it.
                   if (hasPhone)
-                    _sendButton(
-                      key: 'send-via-phone',
-                      selected:
-                          _delivery == CodeDelivery.sms ||
-                          _delivery == CodeDelivery.whatsApp,
-                      icon: Icons.sms_rounded,
-                      label: 'Send via SMS',
-                      onPressed: () => _send(
-                        _whatsApp ? CodeDelivery.whatsApp : CodeDelivery.sms,
-                      ),
+                    Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        _sendButton(
+                          key: 'send-via-phone',
+                          selected:
+                              _delivery == CodeDelivery.sms ||
+                              _delivery == CodeDelivery.whatsApp,
+                          icon: Icons.sms_rounded,
+                          label: 'Send via SMS',
+                          onPressed: () => _send(
+                            _whatsApp
+                                ? CodeDelivery.whatsApp
+                                : CodeDelivery.sms,
+                          ),
+                        ),
+                        InkWell(
+                          borderRadius: BorderRadius.circular(6),
+                          onTap: _sending
+                              ? null
+                              : () => setState(() => _whatsApp = !_whatsApp),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Checkbox(
+                                key: const Key('whatsapp-toggle'),
+                                value: _whatsApp,
+                                visualDensity: VisualDensity.compact,
+                                onChanged: _sending
+                                    ? null
+                                    : (v) => setState(
+                                        () => _whatsApp = v ?? false,
+                                      ),
+                              ),
+                              Text(
+                                'Send via WhatsApp',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  color: p.textPrimary,
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
                   if (ways.contains(MemberChannel.email))
                     _sendButton(
@@ -578,18 +616,6 @@ class _VerifyCodeDialogState extends State<_VerifyCodeDialog> {
                     ),
                 ],
               ),
-              if (hasPhone)
-                CheckboxListTile(
-                  key: const Key('whatsapp-toggle'),
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                  controlAffinity: ListTileControlAffinity.leading,
-                  value: _whatsApp,
-                  onChanged: _sending
-                      ? null
-                      : (v) => setState(() => _whatsApp = v ?? false),
-                  title: const Text('Send via WhatsApp'),
-                ),
               const SizedBox(height: 6),
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -734,7 +760,8 @@ class _VerifyCodeDialogState extends State<_VerifyCodeDialog> {
                 key: const Key('member-code-field'),
                 controller: _code,
                 enabled: _pending != null && !_sending,
-                autofocus: true,
+                // Not for the QR code: a phone keyboard would cover it.
+                autofocus: widget.delivery != CodeDelivery.qr,
                 keyboardType: TextInputType.number,
                 maxLength: 6,
                 decoration: const InputDecoration(
