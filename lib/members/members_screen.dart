@@ -160,7 +160,7 @@ class _MembersScreenState extends State<MembersScreen> {
                     ),
                   ),
                   Text(
-                    '${m['barcode']}  ·  ${status.label}',
+                    '${m['barcode']}  ·  ${Membership.tierOf(m).label}  ·  ${status.label}',
                     key: Key('member-status-${m['barcode']}'),
                     style: TextStyle(
                       fontSize: 12,
@@ -372,11 +372,7 @@ class _PolicyDialogState extends State<_PolicyDialog> {
             ),
             if (_bronzeOn) ...[
               _number('bronze-price', _bronzePrice, 'Card price ($cur)'),
-              _number(
-                'bronze-extra',
-                _bronzeExtra,
-                'Extra discount over Blue (%)',
-              ),
+              _number('bronze-extra', _bronzeExtra, 'Extra % over Blue'),
             ],
             SwitchListTile(
               key: const Key('gold-toggle'),
@@ -399,11 +395,7 @@ class _PolicyDialogState extends State<_PolicyDialog> {
             ),
             if (_bronzeOn && _goldOn) ...[
               _number('gold-price', _goldPrice, 'Card price ($cur)'),
-              _number(
-                'gold-extra',
-                _goldExtra,
-                'Extra discount over Bronze (%)',
-              ),
+              _number('gold-extra', _goldExtra, 'Extra % over Bronze'),
             ],
             if (_error != null) ...[
               const SizedBox(height: 10),

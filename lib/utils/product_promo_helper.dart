@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:shopkeeper/utils/currencies.dart';
 import 'package:shopkeeper/utils/lists.dart';
 
 class ProductPromoHelper {
@@ -27,7 +28,8 @@ class ProductPromoHelper {
 
   static String discountLabelForOption(int optionIndex) {
     if (optionIndex == 0) return 'Discount (%)';
-    if (optionIndex == 1) return 'Discount (\$)';
+    // The store's currency (was always "$", even for £ / ৳ stores).
+    if (optionIndex == 1) return 'Discount (${Currencies.selectedSymbol})';
     return 'Select Free Item';
   }
 

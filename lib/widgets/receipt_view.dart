@@ -23,10 +23,17 @@ class ReceiptView extends StatelessWidget {
     final Color color = _toneColor(r.tone);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 1.5),
+      // Label on the left, value hugging the right edge (spaceBetween).
+      // Both are loose Flexibles, so a long value (e.g. the member line)
+      // wraps within its share instead of overflowing. No LayoutBuilder:
+      // receipts are also shown inside dialogs, which measure intrinsic
+      // sizes.
       child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(
+          Flexible(
+            flex: r.value.isEmpty ? 1 : 3,
             child: Text(
               r.label,
               style: TextStyle(
@@ -38,8 +45,8 @@ class ReceiptView extends StatelessWidget {
           ),
           if (r.value.isNotEmpty) ...[
             const SizedBox(width: 8),
-            // Long values (e.g. the member line) wrap instead of overflowing.
             Flexible(
+              flex: 2,
               child: Text(
                 r.value,
                 textAlign: TextAlign.right,

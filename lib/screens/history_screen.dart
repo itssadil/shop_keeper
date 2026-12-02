@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:shopkeeper/members/membership.dart';
 import 'package:shopkeeper/theme/app_theme.dart';
 import 'package:shopkeeper/theme/app_widgets.dart';
 import 'package:shopkeeper/utils/amounts.dart';
@@ -1375,490 +1376,505 @@ class _HistoryScreenState extends State<HistoryScreen> {
               content: SizedBox(
                 width: kIsWeb ? 420 : double.maxFinite,
                 child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: ChoiceChip(
-                            label: const Center(child: Text('Refund')),
-                            selected: mode == 'refund',
-                            onSelected: (_) => setDialogState(() {
-                              mode = 'refund';
-                              validationError = null;
-                            }),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: ChoiceChip(
-                            label: const Center(child: Text('Replace')),
-                            selected: mode == 'replace',
-                            onSelected: (_) => setDialogState(() {
-                              mode = 'replace';
-                              validationError = null;
-                            }),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    if (mode == 'refund') ...[
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          const Flexible(
-                            child: Text(
-                              'Select item(s) and quantity to return:',
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                          if (indexedSaleItems.isNotEmpty)
-                            TextButton(
-                              style: TextButton.styleFrom(
-                                padding: EdgeInsets.zero,
-                                minimumSize: const Size(0, 28),
-                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                              ),
-                              onPressed: () {
-                                final bool allCurrentlySelected =
-                                    totalPickedReturnQty >=
-                                        totalBoughtQtyAllItems &&
-                                    totalBoughtQtyAllItems > 0;
-                                setDialogState(() {
-                                  for (
-                                    int i = 0;
-                                    i < indexedSaleItems.length;
-                                    i++
-                                  ) {
-                                    final Map item =
-                                        indexedSaleItems[i]['item'] as Map;
-                                    final int maxQty =
-                                        ProductPricingHelper.safeQuantity(item)
-                                            .clamp(1, 999999);
-                                    selectedForReturn[i] =
-                                        !allCurrentlySelected;
-                                    returnQtyPerItem[i] = maxQty;
-                                  }
-                                  validationError = null;
-                                });
-                              },
-                              child: Text(
-                                totalPickedReturnQty >=
-                                            totalBoughtQtyAllItems &&
-                                        totalBoughtQtyAllItems > 0
-                                    ? 'Unselect All'
-                                    : 'Select All',
-                                style: const TextStyle(fontSize: 11),
-                              ),
-                            ),
-                        ],
-                      ),
-                      const SizedBox(height: 6),
-                      if (indexedSaleItems.isEmpty)
-                        const Text(
-                          'No items found in this sale. Confirm full refund?',
-                        )
-                      else ...[
-                        ...List.generate(indexedSaleItems.length, (idx) {
-                          final Map item = indexedSaleItems[idx]['item'] as Map;
-                          final String itemName =
-                              item['name']?.toString() ?? 'Item';
-                          final int maxQty = ProductPricingHelper.safeQuantity(
-                            item,
-                          ).clamp(1, 999999);
-                          final int currentRetQty =
-                              (returnQtyPerItem[idx] ?? maxQty).clamp(
-                                1,
-                                maxQty,
-                              );
-                          final bool checked = selectedForReturn[idx] == true;
-                          final double unitPrice = _paidUnit(item);
-
-                          return Card(
-                            margin: const EdgeInsets.only(bottom: 8),
-                            child: Padding(
-                              padding: const EdgeInsets.all(8),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  CheckboxListTile(
-                                    contentPadding: EdgeInsets.zero,
-                                    value: checked,
-                                    title: Text(
-                                      '$itemName (bought x$maxQty)',
-                                      style: const TextStyle(fontSize: 13),
-                                    ),
-                                    subtitle: Text(
-                                      '${_formatMoney(unitPrice)} each',
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        color: p.textMuted,
-                                      ),
-                                    ),
-                                    onChanged: (val) {
-                                      setDialogState(() {
-                                        selectedForReturn[idx] = val == true;
-                                        if (val == true &&
-                                            (returnQtyPerItem[idx] ?? 0) <= 0) {
-                                          returnQtyPerItem[idx] = maxQty;
-                                        }
-                                        validationError = null;
-                                      });
-                                    },
-                                  ),
-                                  if (checked)
-                                    Row(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.spaceBetween,
-                                      children: [
-                                        const Text(
-                                          'Return Qty:',
-                                          style: TextStyle(
-                                            fontSize: 12,
-                                            fontWeight: FontWeight.w500,
-                                          ),
-                                        ),
-                                        Row(
-                                          children: [
-                                            IconButton(
-                                              visualDensity:
-                                                  VisualDensity.compact,
-                                              icon: const Icon(
-                                                Icons.remove_circle_outline,
-                                              ),
-                                              onPressed: currentRetQty > 1
-                                                  ? () => setDialogState(() {
-                                                      returnQtyPerItem[idx] =
-                                                          currentRetQty - 1;
-                                                    })
-                                                  : null,
-                                            ),
-                                            Text(
-                                              '$currentRetQty / $maxQty',
-                                              style: const TextStyle(
-                                                fontWeight: FontWeight.bold,
-                                              ),
-                                            ),
-                                            IconButton(
-                                              visualDensity:
-                                                  VisualDensity.compact,
-                                              icon: const Icon(
-                                                Icons.add_circle_outline,
-                                              ),
-                                              onPressed: currentRetQty < maxQty
-                                                  ? () => setDialogState(() {
-                                                      returnQtyPerItem[idx] =
-                                                          currentRetQty + 1;
-                                                    })
-                                                  : null,
-                                            ),
-                                          ],
-                                        ),
-                                      ],
-                                    ),
-                                ],
-                              ),
-                            ),
-                          );
-                        }),
-                        Container(
-                          padding: const EdgeInsets.all(8),
-                          decoration: BoxDecoration(
-                            color: p.surfaceAlt,
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Text(
-                                'Returning $totalPickedReturnQty / $totalBoughtQtyAllItems units:',
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                              Text(
-                                _formatMoney(estimatedRefundTotal),
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ] else ...[
-                      const Text(
-                        'Select item(s), previous & new quantities, and replacement product:',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      if (indexedSaleItems.isEmpty)
-                        const Text('No items found in this sale.')
-                      else
-                        ...List.generate(indexedSaleItems.length, (idx) {
-                          final Map item = indexedSaleItems[idx]['item'] as Map;
-                          final String itemName =
-                              item['name']?.toString() ?? 'Item';
-                          final int maxPrevQty =
-                              ProductPricingHelper.safeQuantity(item)
-                                  .clamp(1, 999999);
-                          final int currentPrevQty = (prevQtyPerItem[idx] ?? 1)
-                              .clamp(1, maxPrevQty);
-                          final int currentNewQty = (newQtyPerItem[idx] ?? 1)
-                              .clamp(1, 999999);
-                          final bool checked = selectedForReplace[idx] == true;
-                          final List<String> dropdownItems =
-                              availableProductNames.isNotEmpty
-                              ? availableProductNames
-                              : [itemName];
-                          final String currentDropdownVal =
-                              dropdownItems.contains(
-                                chosenReplacementProduct[idx],
-                              )
-                              ? chosenReplacementProduct[idx]!
-                              : dropdownItems.first;
-
-                          return Card(
-                            margin: const EdgeInsets.only(bottom: 8),
-                            child: Padding(
-                              padding: const EdgeInsets.all(8),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  CheckboxListTile(
-                                    contentPadding: EdgeInsets.zero,
-                                    value: checked,
-                                    title: Text(
-                                      '$itemName (bought x$maxPrevQty)',
-                                    ),
-                                    onChanged: (val) {
-                                      setDialogState(() {
-                                        selectedForReplace[idx] = val == true;
-                                        validationError = null;
-                                      });
-                                      syncAutoOwer(setDialogState);
-                                    },
-                                  ),
-                                  if (checked) ...[
-                                    Row(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.spaceBetween,
-                                      children: [
-                                        const Text(
-                                          'Previous Item Qty:',
-                                          style: TextStyle(
-                                            fontSize: 12,
-                                            fontWeight: FontWeight.w500,
-                                          ),
-                                        ),
-                                        Row(
-                                          children: [
-                                            IconButton(
-                                              visualDensity:
-                                                  VisualDensity.compact,
-                                              icon: const Icon(
-                                                Icons.remove_circle_outline,
-                                              ),
-                                              onPressed: currentPrevQty > 1
-                                                  ? () {
-                                                      setDialogState(() {
-                                                        prevQtyPerItem[idx] =
-                                                            currentPrevQty - 1;
-                                                      });
-                                                      syncAutoOwer(
-                                                        setDialogState,
-                                                      );
-                                                    }
-                                                  : null,
-                                            ),
-                                            Text(
-                                              '$currentPrevQty / $maxPrevQty',
-                                              style: const TextStyle(
-                                                fontWeight: FontWeight.bold,
-                                              ),
-                                            ),
-                                            IconButton(
-                                              visualDensity:
-                                                  VisualDensity.compact,
-                                              icon: const Icon(
-                                                Icons.add_circle_outline,
-                                              ),
-                                              onPressed:
-                                                  currentPrevQty < maxPrevQty
-                                                  ? () {
-                                                      setDialogState(() {
-                                                        prevQtyPerItem[idx] =
-                                                            currentPrevQty + 1;
-                                                      });
-                                                      syncAutoOwer(
-                                                        setDialogState,
-                                                      );
-                                                    }
-                                                  : null,
-                                            ),
-                                          ],
-                                        ),
-                                      ],
-                                    ),
-                                    Row(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.spaceBetween,
-                                      children: [
-                                        const Text(
-                                          'New Item Qty:',
-                                          style: TextStyle(
-                                            fontSize: 12,
-                                            fontWeight: FontWeight.w500,
-                                          ),
-                                        ),
-                                        Row(
-                                          children: [
-                                            IconButton(
-                                              visualDensity:
-                                                  VisualDensity.compact,
-                                              icon: const Icon(
-                                                Icons.remove_circle_outline,
-                                              ),
-                                              onPressed: currentNewQty > 1
-                                                  ? () {
-                                                      setDialogState(() {
-                                                        newQtyPerItem[idx] =
-                                                            currentNewQty - 1;
-                                                      });
-                                                      syncAutoOwer(
-                                                        setDialogState,
-                                                      );
-                                                    }
-                                                  : null,
-                                            ),
-                                            Text(
-                                              'x$currentNewQty',
-                                              style: const TextStyle(
-                                                fontWeight: FontWeight.bold,
-                                              ),
-                                            ),
-                                            IconButton(
-                                              visualDensity:
-                                                  VisualDensity.compact,
-                                              icon: const Icon(
-                                                Icons.add_circle_outline,
-                                              ),
-                                              onPressed: () {
-                                                setDialogState(() {
-                                                  newQtyPerItem[idx] =
-                                                      currentNewQty + 1;
-                                                });
-                                                syncAutoOwer(setDialogState);
-                                              },
-                                            ),
-                                          ],
-                                        ),
-                                      ],
-                                    ),
-                                    const SizedBox(height: 6),
-                                    DropdownButtonFormField<String>(
-                                      isExpanded: true,
-                                      initialValue: currentDropdownVal,
-                                      decoration: const InputDecoration(
-                                        labelText: 'Replace With Product',
-                                        isDense: true,
-                                      ),
-                                      items: dropdownItems
-                                          .map(
-                                            (pName) => DropdownMenuItem<String>(
-                                              value: pName,
-                                              child: Text(
-                                                pName,
-                                                overflow: TextOverflow.ellipsis,
-                                              ),
-                                            ),
-                                          )
-                                          .toList(),
-                                      onChanged: (val) {
-                                        if (val != null) {
-                                          setDialogState(() {
-                                            chosenReplacementProduct[idx] = val;
-                                          });
-                                          syncAutoOwer(setDialogState);
-                                        }
-                                      },
-                                    ),
-                                  ],
-                                ],
-                              ),
-                            ),
-                          );
-                        }),
-                      const SizedBox(height: 6),
-                      const Text(
-                        'Change Due / Who owes money:',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
                       Row(
                         children: [
                           Expanded(
                             child: ChoiceChip(
-                              label: const Center(
-                                child: Text(
-                                  'Balance Due',
-                                  style: TextStyle(fontSize: 11),
-                                ),
-                              ),
-                              selected: owedBy == 'customer',
+                              label: const Center(child: Text('Refund')),
+                              selected: mode == 'refund',
                               onSelected: (_) => setDialogState(() {
-                                owedBy = 'customer';
-                                userSelectedOwer = true;
+                                mode = 'refund';
+                                validationError = null;
                               }),
                             ),
                           ),
                           const SizedBox(width: 8),
                           Expanded(
                             child: ChoiceChip(
-                              label: const Center(
-                                child: Text(
-                                  'Refund Due',
-                                  style: TextStyle(fontSize: 11),
-                                ),
-                              ),
-                              selected: owedBy == 'me',
+                              label: const Center(child: Text('Replace')),
+                              selected: mode == 'replace',
                               onSelected: (_) => setDialogState(() {
-                                owedBy = 'me';
-                                userSelectedOwer = true;
+                                mode = 'replace';
+                                validationError = null;
                               }),
                             ),
                           ),
                         ],
                       ),
-                    ],
-                    if (validationError != null) ...[
-                      const SizedBox(height: 6),
-                      Text(
-                        validationError!,
-                        style: TextStyle(
-                          color: p.danger,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
+                      const SizedBox(height: 12),
+                      if (mode == 'refund') ...[
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            const Flexible(
+                              child: Text(
+                                'Select item(s) and quantity to return:',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                            if (indexedSaleItems.isNotEmpty)
+                              TextButton(
+                                style: TextButton.styleFrom(
+                                  padding: EdgeInsets.zero,
+                                  minimumSize: const Size(0, 28),
+                                  tapTargetSize:
+                                      MaterialTapTargetSize.shrinkWrap,
+                                ),
+                                onPressed: () {
+                                  final bool allCurrentlySelected =
+                                      totalPickedReturnQty >=
+                                          totalBoughtQtyAllItems &&
+                                      totalBoughtQtyAllItems > 0;
+                                  setDialogState(() {
+                                    for (
+                                      int i = 0;
+                                      i < indexedSaleItems.length;
+                                      i++
+                                    ) {
+                                      final Map item =
+                                          indexedSaleItems[i]['item'] as Map;
+                                      final int maxQty =
+                                          ProductPricingHelper.safeQuantity(
+                                            item,
+                                          ).clamp(1, 999999);
+                                      selectedForReturn[i] =
+                                          !allCurrentlySelected;
+                                      returnQtyPerItem[i] = maxQty;
+                                    }
+                                    validationError = null;
+                                  });
+                                },
+                                child: Text(
+                                  totalPickedReturnQty >=
+                                              totalBoughtQtyAllItems &&
+                                          totalBoughtQtyAllItems > 0
+                                      ? 'Unselect All'
+                                      : 'Select All',
+                                  style: const TextStyle(fontSize: 11),
+                                ),
+                              ),
+                          ],
                         ),
-                      ),
+                        const SizedBox(height: 6),
+                        if (indexedSaleItems.isEmpty)
+                          const Text(
+                            'No items found in this sale. Confirm full refund?',
+                          )
+                        else ...[
+                          ...List.generate(indexedSaleItems.length, (idx) {
+                            final Map item =
+                                indexedSaleItems[idx]['item'] as Map;
+                            final String itemName =
+                                item['name']?.toString() ?? 'Item';
+                            final int maxQty =
+                                ProductPricingHelper.safeQuantity(item)
+                                    .clamp(1, 999999);
+                            final int currentRetQty =
+                                (returnQtyPerItem[idx] ?? maxQty).clamp(
+                                  1,
+                                  maxQty,
+                                );
+                            final bool checked = selectedForReturn[idx] == true;
+                            final double unitPrice = _paidUnit(item);
+
+                            return Card(
+                              margin: const EdgeInsets.only(bottom: 8),
+                              child: Padding(
+                                padding: const EdgeInsets.all(8),
+                                child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    CheckboxListTile(
+                                      contentPadding: EdgeInsets.zero,
+                                      value: checked,
+                                      title: Text(
+                                        '$itemName (bought x$maxQty)',
+                                        style: const TextStyle(fontSize: 13),
+                                      ),
+                                      subtitle: Text(
+                                        '${_formatMoney(unitPrice)} each',
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          color: p.textMuted,
+                                        ),
+                                      ),
+                                      onChanged: (val) {
+                                        setDialogState(() {
+                                          selectedForReturn[idx] = val == true;
+                                          if (val == true &&
+                                              (returnQtyPerItem[idx] ?? 0) <=
+                                                  0) {
+                                            returnQtyPerItem[idx] = maxQty;
+                                          }
+                                          validationError = null;
+                                        });
+                                      },
+                                    ),
+                                    if (checked)
+                                      Row(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.spaceBetween,
+                                        children: [
+                                          const Text(
+                                            'Return Qty:',
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w500,
+                                            ),
+                                          ),
+                                          Row(
+                                            children: [
+                                              IconButton(
+                                                visualDensity:
+                                                    VisualDensity.compact,
+                                                icon: const Icon(
+                                                  Icons.remove_circle_outline,
+                                                ),
+                                                onPressed: currentRetQty > 1
+                                                    ? () => setDialogState(() {
+                                                        returnQtyPerItem[idx] =
+                                                            currentRetQty - 1;
+                                                      })
+                                                    : null,
+                                              ),
+                                              Text(
+                                                '$currentRetQty / $maxQty',
+                                                style: const TextStyle(
+                                                  fontWeight: FontWeight.bold,
+                                                ),
+                                              ),
+                                              IconButton(
+                                                visualDensity:
+                                                    VisualDensity.compact,
+                                                icon: const Icon(
+                                                  Icons.add_circle_outline,
+                                                ),
+                                                onPressed:
+                                                    currentRetQty < maxQty
+                                                    ? () => setDialogState(() {
+                                                        returnQtyPerItem[idx] =
+                                                            currentRetQty + 1;
+                                                      })
+                                                    : null,
+                                              ),
+                                            ],
+                                          ),
+                                        ],
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            );
+                          }),
+                          Container(
+                            padding: const EdgeInsets.all(8),
+                            decoration: BoxDecoration(
+                              color: p.surfaceAlt,
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Text(
+                                  'Returning $totalPickedReturnQty / $totalBoughtQtyAllItems units:',
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                Text(
+                                  _formatMoney(estimatedRefundTotal),
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ] else ...[
+                        const Text(
+                          'Select item(s), previous & new quantities, and replacement product:',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        if (indexedSaleItems.isEmpty)
+                          const Text('No items found in this sale.')
+                        else
+                          ...List.generate(indexedSaleItems.length, (idx) {
+                            final Map item =
+                                indexedSaleItems[idx]['item'] as Map;
+                            final String itemName =
+                                item['name']?.toString() ?? 'Item';
+                            final int maxPrevQty =
+                                ProductPricingHelper.safeQuantity(item)
+                                    .clamp(1, 999999);
+                            final int currentPrevQty =
+                                (prevQtyPerItem[idx] ?? 1).clamp(1, maxPrevQty);
+                            final int currentNewQty = (newQtyPerItem[idx] ?? 1)
+                                .clamp(1, 999999);
+                            final bool checked =
+                                selectedForReplace[idx] == true;
+                            final List<String> dropdownItems =
+                                availableProductNames.isNotEmpty
+                                ? availableProductNames
+                                : [itemName];
+                            final String currentDropdownVal =
+                                dropdownItems.contains(
+                                  chosenReplacementProduct[idx],
+                                )
+                                ? chosenReplacementProduct[idx]!
+                                : dropdownItems.first;
+
+                            return Card(
+                              margin: const EdgeInsets.only(bottom: 8),
+                              child: Padding(
+                                padding: const EdgeInsets.all(8),
+                                child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    CheckboxListTile(
+                                      contentPadding: EdgeInsets.zero,
+                                      value: checked,
+                                      title: Text(
+                                        '$itemName (bought x$maxPrevQty)',
+                                      ),
+                                      onChanged: (val) {
+                                        setDialogState(() {
+                                          selectedForReplace[idx] = val == true;
+                                          validationError = null;
+                                        });
+                                        syncAutoOwer(setDialogState);
+                                      },
+                                    ),
+                                    if (checked) ...[
+                                      Row(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.spaceBetween,
+                                        children: [
+                                          const Text(
+                                            'Previous Item Qty:',
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w500,
+                                            ),
+                                          ),
+                                          Row(
+                                            children: [
+                                              IconButton(
+                                                visualDensity:
+                                                    VisualDensity.compact,
+                                                icon: const Icon(
+                                                  Icons.remove_circle_outline,
+                                                ),
+                                                onPressed: currentPrevQty > 1
+                                                    ? () {
+                                                        setDialogState(() {
+                                                          prevQtyPerItem[idx] =
+                                                              currentPrevQty -
+                                                              1;
+                                                        });
+                                                        syncAutoOwer(
+                                                          setDialogState,
+                                                        );
+                                                      }
+                                                    : null,
+                                              ),
+                                              Text(
+                                                '$currentPrevQty / $maxPrevQty',
+                                                style: const TextStyle(
+                                                  fontWeight: FontWeight.bold,
+                                                ),
+                                              ),
+                                              IconButton(
+                                                visualDensity:
+                                                    VisualDensity.compact,
+                                                icon: const Icon(
+                                                  Icons.add_circle_outline,
+                                                ),
+                                                onPressed:
+                                                    currentPrevQty < maxPrevQty
+                                                    ? () {
+                                                        setDialogState(() {
+                                                          prevQtyPerItem[idx] =
+                                                              currentPrevQty +
+                                                              1;
+                                                        });
+                                                        syncAutoOwer(
+                                                          setDialogState,
+                                                        );
+                                                      }
+                                                    : null,
+                                              ),
+                                            ],
+                                          ),
+                                        ],
+                                      ),
+                                      Row(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.spaceBetween,
+                                        children: [
+                                          const Text(
+                                            'New Item Qty:',
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w500,
+                                            ),
+                                          ),
+                                          Row(
+                                            children: [
+                                              IconButton(
+                                                visualDensity:
+                                                    VisualDensity.compact,
+                                                icon: const Icon(
+                                                  Icons.remove_circle_outline,
+                                                ),
+                                                onPressed: currentNewQty > 1
+                                                    ? () {
+                                                        setDialogState(() {
+                                                          newQtyPerItem[idx] =
+                                                              currentNewQty - 1;
+                                                        });
+                                                        syncAutoOwer(
+                                                          setDialogState,
+                                                        );
+                                                      }
+                                                    : null,
+                                              ),
+                                              Text(
+                                                'x$currentNewQty',
+                                                style: const TextStyle(
+                                                  fontWeight: FontWeight.bold,
+                                                ),
+                                              ),
+                                              IconButton(
+                                                visualDensity:
+                                                    VisualDensity.compact,
+                                                icon: const Icon(
+                                                  Icons.add_circle_outline,
+                                                ),
+                                                onPressed: () {
+                                                  setDialogState(() {
+                                                    newQtyPerItem[idx] =
+                                                        currentNewQty + 1;
+                                                  });
+                                                  syncAutoOwer(setDialogState);
+                                                },
+                                              ),
+                                            ],
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 6),
+                                      DropdownButtonFormField<String>(
+                                        isExpanded: true,
+                                        initialValue: currentDropdownVal,
+                                        decoration: const InputDecoration(
+                                          labelText: 'Replace With Product',
+                                          isDense: true,
+                                        ),
+                                        items: dropdownItems
+                                            .map(
+                                              (pName) =>
+                                                  DropdownMenuItem<String>(
+                                                    value: pName,
+                                                    child: Text(
+                                                      pName,
+                                                      overflow:
+                                                          TextOverflow.ellipsis,
+                                                    ),
+                                                  ),
+                                            )
+                                            .toList(),
+                                        onChanged: (val) {
+                                          if (val != null) {
+                                            setDialogState(() {
+                                              chosenReplacementProduct[idx] =
+                                                  val;
+                                            });
+                                            syncAutoOwer(setDialogState);
+                                          }
+                                        },
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                            );
+                          }),
+                        const SizedBox(height: 6),
+                        const Text(
+                          'Change Due / Who owes money:',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: ChoiceChip(
+                                label: const Center(
+                                  child: Text(
+                                    'Balance Due',
+                                    style: TextStyle(fontSize: 11),
+                                  ),
+                                ),
+                                selected: owedBy == 'customer',
+                                onSelected: (_) => setDialogState(() {
+                                  owedBy = 'customer';
+                                  userSelectedOwer = true;
+                                }),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: ChoiceChip(
+                                label: const Center(
+                                  child: Text(
+                                    'Refund Due',
+                                    style: TextStyle(fontSize: 11),
+                                  ),
+                                ),
+                                selected: owedBy == 'me',
+                                onSelected: (_) => setDialogState(() {
+                                  owedBy = 'me';
+                                  userSelectedOwer = true;
+                                }),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                      if (validationError != null) ...[
+                        const SizedBox(height: 6),
+                        Text(
+                          validationError!,
+                          style: TextStyle(
+                            color: p.danger,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
-              ),),
+              ),
               actions: [
                 TextButton(
                   onPressed: () => Navigator.of(dialogCtx).pop(),
@@ -2051,9 +2067,9 @@ class _HistoryScreenState extends State<HistoryScreen> {
     final bool alreadyClosed = _isRefundedOrVoided(sale);
     // Product lines at what was actually paid (discounts and tax included),
     // so the lines add up to the total shown below.
-    final List items = _paidItems(
-      sale,
-    ).where((i) => !ProductPricingHelper.isDiscountRow(i)).toList();
+    final List items = _paidItems(sale)
+        .where((i) => !ProductPricingHelper.isDiscountRow(i))
+        .toList();
     final String? replacementProof = sale['replacementProof']?.toString();
 
     showDialog(
@@ -2075,6 +2091,13 @@ class _HistoryScreenState extends State<HistoryScreen> {
                 'Date: ${_formatDateTime(sale['completedAt'] ?? sale['date'] ?? sale['createdAt'] ?? sale['timestamp'])}',
               ),
               Text('Payment: ${sale['paymentMethod'] ?? 'Cash'}'),
+              if ((sale['memberName']?.toString() ?? '').isNotEmpty)
+                Text(
+                  'Member: ${sale['memberName']}'
+                  '${sale['memberTier'] == null ? '' : ' · ${MemberTier.parse(sale['memberTier']).label}'}'
+                  '${sale['memberCard'] == null ? '' : ' (${sale['memberCard']})'}',
+                  key: const Key('history-member'),
+                ),
               if (replacementProof != null && replacementProof.isNotEmpty) ...[
                 const SizedBox(height: 8),
                 Text(
@@ -2100,21 +2123,48 @@ class _HistoryScreenState extends State<HistoryScreen> {
                   final String name = raw['name']?.toString() ?? 'Item';
                   final int qty = ProductPricingHelper.safeQuantity(raw);
                   final double unitPrice = _paidUnit(raw);
+                  // A member price is labelled with the member's tier.
+                  final MemberTier? tier = Membership.lineTier(raw);
+                  final double selling = ProductPricingHelper.toDouble(
+                    raw['price'],
+                  );
+                  final bool tierOff =
+                      tier != null &&
+                      ProductPricingHelper.unitDiscount(raw, selling) > 0;
+                  final bool percent = ProductPricingHelper.isPercentageType(
+                    raw['discountType']?.toString(),
+                  );
+                  final double shown = ProductPricingHelper.shownPercent(raw);
                   return Padding(
                     padding: const EdgeInsets.symmetric(vertical: 2),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Expanded(
-                          child: Text(
-                            '$name x$qty',
-                            overflow: TextOverflow.ellipsis,
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Expanded(
+                              child: Text(
+                                '$name x$qty',
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            Text(
+                              '$currency${(unitPrice * qty).toStringAsFixed(2)}',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ],
+                        ),
+                        if (tierOff)
+                          Text(
+                            percent
+                                ? '  ${tier.discountLabel} (-${shown.toStringAsFixed(shown % 1 == 0 ? 0 : 1)}%)'
+                                : '  ${tier.discountLabel}',
+                            key: const Key('history-tier-discount'),
+                            style: TextStyle(fontSize: 12, color: p.success),
                           ),
-                        ),
-                        Text(
-                          '$currency${(unitPrice * qty).toStringAsFixed(2)}',
-                          style: const TextStyle(fontWeight: FontWeight.w500),
-                        ),
                       ],
                     ),
                   );
@@ -2257,12 +2307,13 @@ class _HistoryScreenState extends State<HistoryScreen> {
                 // The camera only when this device uses it (Profile).
                 if (ScannerSettings.cameraEnabled)
                   IconButton(
-                  tooltip: 'Scan receipt barcode',
-                  icon: Icon(
-                    _showScanner ? Icons.videocam_off : Icons.qr_code_scanner,
+                    tooltip: 'Scan receipt barcode',
+                    icon: Icon(
+                      _showScanner ? Icons.videocam_off : Icons.qr_code_scanner,
+                    ),
+                    onPressed: () =>
+                        setState(() => _showScanner = !_showScanner),
                   ),
-                  onPressed: () => setState(() => _showScanner = !_showScanner),
-                ),
               ],
             ),
           ),
@@ -2369,17 +2420,17 @@ class _HistoryScreenState extends State<HistoryScreen> {
                             ),
                             const SizedBox(height: 2),
                             Text(
-                                _formatDateTime(
-                                  sale['completedAt'] ??
-                                      sale['date'] ??
-                                      sale['createdAt'] ??
-                                      sale['timestamp'],
-                                ),
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: p.textMuted,
-                                ),
+                              _formatDateTime(
+                                sale['completedAt'] ??
+                                    sale['date'] ??
+                                    sale['createdAt'] ??
+                                    sale['timestamp'],
                               ),
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: p.textMuted,
+                              ),
+                            ),
                             if (receiptBarcode.isNotEmpty) ...[
                               const SizedBox(height: 2),
                               Text(

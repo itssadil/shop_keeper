@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
@@ -227,6 +228,11 @@ class _VerifyCodeDialogState extends State<_VerifyCodeDialog> {
   bool _sending = false;
   String _status = '';
   bool _failed = false;
+
+  /// What was copied last ('Link' / 'Message'), shown on its button for a
+  /// moment: a snackbar would be hidden behind the dialog.
+  String? _copied;
+  Timer? _copiedTimer;
   Uri? _link;
   String _message = '';
 
@@ -242,6 +248,7 @@ class _VerifyCodeDialogState extends State<_VerifyCodeDialog> {
 
   @override
   void dispose() {
+    _copiedTimer?.cancel();
     _code.dispose();
     super.dispose();
   }
@@ -284,11 +291,19 @@ class _VerifyCodeDialogState extends State<_VerifyCodeDialog> {
     });
   }
 
+  /// Copies [text] and says so on the button straight away (some devices
+  /// are slow to answer the clipboard call); a failure undoes that.
   Future<void> _copy(String text, String what) async {
-    await Clipboard.setData(ClipboardData(text: text));
-    if (!mounted) return;
-    ScaffoldMessenger.maybeOf(context)
-        ?.showSnackBar(SnackBar(content: Text('$what copied.')));
+    _copiedTimer?.cancel();
+    setState(() => _copied = what);
+    _copiedTimer = Timer(const Duration(seconds: 2), () {
+      if (mounted) setState(() => _copied = null);
+    });
+    try {
+      await Clipboard.setData(ClipboardData(text: text));
+    } catch (_) {
+      if (mounted && _copied == what) setState(() => _copied = null);
+    }
   }
 
   void _confirm() {
@@ -400,8 +415,15 @@ class _VerifyCodeDialogState extends State<_VerifyCodeDialog> {
                     TextButton.icon(
                       key: const Key('copy-link'),
                       onPressed: () => _copy(link.toString(), 'Link'),
-                      icon: const Icon(Icons.link_rounded, size: 16),
-                      label: const Text('Copy Link'),
+                      icon: Icon(
+                        _copied == 'Link'
+                            ? Icons.check_rounded
+                            : Icons.link_rounded,
+                        size: 16,
+                      ),
+                      label: Text(
+                        _copied == 'Link' ? 'Link copied' : 'Copy Link',
+                      ),
                     ),
                   ],
                 ),
@@ -431,8 +453,15 @@ class _VerifyCodeDialogState extends State<_VerifyCodeDialog> {
                 child: TextButton.icon(
                   key: const Key('copy-message'),
                   onPressed: () => _copy(_message, 'Message'),
-                  icon: const Icon(Icons.copy_rounded, size: 16),
-                  label: const Text('Copy Message'),
+                  icon: Icon(
+                    _copied == 'Message'
+                        ? Icons.check_rounded
+                        : Icons.copy_rounded,
+                    size: 16,
+                  ),
+                  label: Text(
+                    _copied == 'Message' ? 'Message copied' : 'Copy Message',
+                  ),
                 ),
               ),
               const SizedBox(height: 4),
@@ -444,7 +473,7 @@ class _VerifyCodeDialogState extends State<_VerifyCodeDialog> {
                 keyboardType: TextInputType.number,
                 maxLength: 6,
                 decoration: const InputDecoration(
-                  labelText: 'Code the customer received',
+                  labelText: 'Code received',
                   counterText: '',
                 ),
                 onSubmitted: (_) => _confirm(),

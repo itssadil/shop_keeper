@@ -358,7 +358,9 @@ void main() {
       await tester.tap(find.byKey(const Key('copy-message')));
       await tester.pumpAndSettle();
       expect(copied, shownMessage(tester));
-      expect(find.text('Message copied.'), findsOneWidget);
+      expect(find.text('Message copied'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 3));
+      expect(find.text('Copy Message'), findsOneWidget);
       await tester.tap(find.byKey(const Key('copy-link')));
       await tester.pumpAndSettle();
       expect(copied, startsWith('sms:'));

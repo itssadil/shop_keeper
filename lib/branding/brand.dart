@@ -25,9 +25,7 @@ class Brand {
   static const String configCollection = 'config';
   static const String configDoc = 'brand';
 
-  static final ValueNotifier<String> _name = ValueNotifier<String>(
-    defaultName,
-  );
+  static final ValueNotifier<String> _name = ValueNotifier<String>(defaultName);
 
   /// Listens for brand name changes.
   static ValueListenable<String> get listenable => _name;
@@ -45,8 +43,9 @@ class Brand {
   @visibleForTesting
   static void reset() => _name.value = defaultName;
 
-  /// Reads the override from [db] (`config/brand.name`). Never throws: no
-  /// connection, no document or no permission keeps the current name.
+  /// Reads the override from [db] (`config/brand.name`). No document (or an
+  /// empty name) means the built-in name. Never throws: no connection or no
+  /// permission keeps the current name.
   static Future<void> load(
     FirebaseFirestore? db, {
     Duration timeout = const Duration(seconds: 6),
@@ -58,10 +57,10 @@ class Brand {
           .doc(configDoc)
           .get()
           .timeout(timeout);
-      final dynamic name = doc.data()?['name'];
-      if (name != null) apply(name);
+      // No document (or no usable name): the built-in name.
+      apply(doc.data()?['name']);
     } catch (_) {
-      // Keep the built-in (or last known) name.
+      // Offline or not allowed: keep the built-in (or last known) name.
     }
   }
 }

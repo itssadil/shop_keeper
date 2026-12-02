@@ -162,9 +162,21 @@ class AppFlow {
     return connectingExistingStore && storeUser != null;
   }
 
+  /// Debug builds only: `--dart-define=SHOPKEEPER_START_DEMO=true` opens the
+  /// in-memory demo at start without signing out or changing the saved
+  /// session, to try the app on a device that has a real store. Ignored in
+  /// release builds.
+  static const bool debugStartDemo =
+      kDebugMode && bool.fromEnvironment('SHOPKEEPER_START_DEMO');
+
   /// Loads the right account and returns the route to open.
   Future<String> resolveStartRoute() async {
     await start();
+
+    if (debugStartDemo) {
+      await AppData.instance.useAccount(AppData.demoNamespace);
+      return AppRoutes.home;
+    }
 
     final User? user = currentUser;
     if (user != null) {

@@ -758,21 +758,23 @@ class _ProfileScreenState extends State<ProfileScreen> {
             width: double.infinity,
             child: SegmentedButton<ThemeMode>(
               showSelectedIcon: false,
+              // Labels shrink on narrow phones instead of breaking mid-word
+              // ("Syste / m").
               segments: const <ButtonSegment<ThemeMode>>[
                 ButtonSegment<ThemeMode>(
                   value: ThemeMode.system,
                   icon: Icon(Icons.brightness_auto_outlined, size: 18),
-                  label: Text('System'),
+                  label: _OneLine('System'),
                 ),
                 ButtonSegment<ThemeMode>(
                   value: ThemeMode.light,
                   icon: Icon(Icons.light_mode_outlined, size: 18),
-                  label: Text('Light'),
+                  label: _OneLine('Light'),
                 ),
                 ButtonSegment<ThemeMode>(
                   value: ThemeMode.dark,
                   icon: Icon(Icons.dark_mode_outlined, size: 18),
-                  label: Text('Dark'),
+                  label: _OneLine('Dark'),
                 ),
               ],
               selected: <ThemeMode>{mode},
@@ -1027,4 +1029,17 @@ class _FadeSlideIn extends StatelessWidget {
       child: child,
     );
   }
+}
+
+/// A label kept on one line, scaled down when there isn't room.
+class _OneLine extends StatelessWidget {
+  const _OneLine(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => FittedBox(
+    fit: BoxFit.scaleDown,
+    child: Text(text, maxLines: 1, softWrap: false),
+  );
 }
