@@ -565,6 +565,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
         },
       ),
     );
+    // The tile's count changes when the log was cleared.
+    if (mounted) setState(() {});
   }
 
   Widget _buildErrorLogTile() {
