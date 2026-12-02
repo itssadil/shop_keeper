@@ -432,16 +432,16 @@ Future<Map<String, dynamic>?> registerMember(BuildContext context) async {
     builder: (_) => const _AddMemberDialog(),
   );
   if (draft == null || !context.mounted) return null;
-  final MemberChannel? channel = await chooseMemberChannel(
+  final CodeDelivery? via = await chooseCodeDelivery(
     context,
     draft,
     title: 'Where should the code go?',
   );
-  if (channel == null || !context.mounted) return null;
+  if (via == null || !context.mounted) return null;
   final bool ok = await verifyMemberCode(
     context,
     draft,
-    channel,
+    via,
     title: 'Confirm the new member',
   );
   if (!ok || !context.mounted) return null;
@@ -449,7 +449,7 @@ Future<Map<String, dynamic>?> registerMember(BuildContext context) async {
   if (Membership.find(draft['barcode'].toString()) != null) {
     draft['barcode'] = BarcodeNumbers.newMemberCode();
   }
-  Membership.add(draft, channel);
+  Membership.add(draft, via.channel);
   AppData.instance.saveSoon();
   ScaffoldMessenger.maybeOf(context)?.showSnackBar(
     SnackBar(
@@ -608,16 +608,16 @@ Future<bool> applyMemberCard(BuildContext context, String code) async {
     say('${member['name']}\'s card has no phone or email to confirm it.');
     return false;
   }
-  final MemberChannel? channel = await chooseMemberChannel(
+  final CodeDelivery? via = await chooseCodeDelivery(
     context,
     member,
     title: 'Confirm ${member['name']}\'s card',
   );
-  if (channel == null || !context.mounted) return false;
+  if (via == null || !context.mounted) return false;
   final bool ok = await verifyMemberCode(
     context,
     member,
-    channel,
+    via,
     title: 'Confirm ${member['name']}\'s card',
   );
   if (!ok || !context.mounted) return false;

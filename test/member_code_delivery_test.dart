@@ -1,3 +1,7 @@
+import 'dart:convert';
+
+import 'package:barcode_widget/barcode_widget.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -18,6 +22,15 @@ class _Launcher {
   Future<bool> call(Uri uri) async {
     opened.add(uri);
     return opens;
+  }
+}
+
+/// No `sms:` handler (e.g. Windows without Phone Link); web links open.
+class _ConditionalLauncher extends _Launcher {
+  @override
+  Future<bool> call(Uri uri) async {
+    opened.add(uri);
+    return uri.scheme != 'sms';
   }
 }
 
@@ -109,8 +122,8 @@ void main() {
   });
 
   group('Channel choice', () {
-    Future<MemberChannel?> choose(WidgetTester tester, Map member) async {
-      MemberChannel? chosen;
+    Future<CodeDelivery?> choose(WidgetTester tester, Map member) async {
+      CodeDelivery? chosen;
       await tester.pumpWidget(
         MaterialApp(
           theme: AppTheme.light(),
@@ -118,7 +131,7 @@ void main() {
             body: Builder(
               builder: (c) => ElevatedButton(
                 onPressed: () async =>
-                    chosen = await chooseMemberChannel(c, member),
+                    chosen = await chooseCodeDelivery(c, member),
                 child: const Text('go'),
               ),
             ),
@@ -130,19 +143,115 @@ void main() {
       return chosen;
     }
 
-    testWidgets('one way: used straight away, no chooser', (tester) async {
-      expect(
-        await choose(tester, {'phone': '07700900123'}),
-        MemberChannel.phone,
-      );
+    testWidgets('email only: used straight away, no chooser', (tester) async {
+      expect(await choose(tester, {'email': 'ann@b.co'}), CodeDelivery.email);
       expect(find.byKey(const Key('member-channel-chooser')), findsNothing);
     });
 
-    testWidgets('both: phone or email chooser', (tester) async {
+    testWidgets('phone only: SMS (with WhatsApp box) and QR, no email', (
+      tester,
+    ) async {
+      await choose(tester, {'phone': '07700900123'});
+      expect(find.byKey(const Key('member-channel-chooser')), findsOneWidget);
+      expect(find.text('Send via SMS'), findsOneWidget);
+      expect(find.text('Send via WhatsApp'), findsOneWidget);
+      expect(find.text('QR Code (Scan with Phone)'), findsOneWidget);
+      expect(find.text('Send via Email'), findsNothing);
+      // The WhatsApp box sits directly under Send via SMS, unchecked.
+      final double smsY = tester
+          .getTopLeft(find.byKey(const Key('channel-phone')))
+          .dy;
+      final double boxY = tester
+          .getTopLeft(find.byKey(const Key('channel-whatsapp-checkbox')))
+          .dy;
+      final double qrY = tester
+          .getTopLeft(find.byKey(const Key('channel-qr')))
+          .dy;
+      expect(boxY, greaterThan(smsY));
+      expect(qrY, greaterThan(boxY));
+      expect(
+        tester
+            .widget<CheckboxListTile>(
+              find.byKey(const Key('channel-whatsapp-checkbox')),
+            )
+            .value,
+        isFalse,
+      );
+    });
+
+    testWidgets('both: SMS, Email and QR', (tester) async {
       await choose(tester, {'phone': '07700900123', 'email': 'ann@b.co'});
       expect(find.byKey(const Key('member-channel-chooser')), findsOneWidget);
       expect(find.text('•••• 0123'), findsOneWidget);
       expect(find.text('a•••@b.co'), findsOneWidget);
+      expect(find.byKey(const Key('channel-phone')), findsOneWidget);
+      expect(find.byKey(const Key('channel-email')), findsOneWidget);
+      expect(find.byKey(const Key('channel-qr')), findsOneWidget);
+    });
+
+    Future<CodeDelivery?> pick(
+      WidgetTester tester,
+      Map member,
+      List<String> taps,
+    ) async {
+      CodeDelivery? chosen;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light(),
+          home: Scaffold(
+            body: Builder(
+              builder: (c) => ElevatedButton(
+                onPressed: () async =>
+                    chosen = await chooseCodeDelivery(c, member),
+                child: const Text('go'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('go'));
+      await tester.pumpAndSettle();
+      for (final String key in taps) {
+        await tester.tap(find.byKey(Key(key)));
+        await tester.pumpAndSettle();
+      }
+      return chosen;
+    }
+
+    testWidgets('SMS by default; the WhatsApp box switches it', (tester) async {
+      final Map m = {'phone': '07700900123'};
+      expect(await pick(tester, m, ['channel-phone']), CodeDelivery.sms);
+      expect(
+        await pick(tester, m, ['channel-whatsapp-checkbox', 'channel-phone']),
+        CodeDelivery.whatsApp,
+      );
+      expect(await pick(tester, m, ['channel-qr']), CodeDelivery.qr);
+      expect(CodeDelivery.qr.channel, MemberChannel.phone);
+      expect(CodeDelivery.whatsApp.channel, MemberChannel.phone);
+    });
+  });
+
+  group('WhatsApp and QR links', () {
+    test('WhatsApp: api.whatsapp.com with digits-only phone and text', () {
+      final Uri uri = DeviceAppCodeSender.whatsAppLinkFor(
+        '+44 7700-900123',
+        '654321',
+      );
+      expect(uri.toString(), startsWith('https://api.whatsapp.com/send?'));
+      expect(uri.queryParameters['phone'], '447700900123');
+      expect(
+        uri.queryParameters['text'],
+        startsWith('Sonia Store membership code: 654321.'),
+      );
+      // Spaces as %20, not "+".
+      expect(uri.query, contains('text=Sonia%20Store'));
+    });
+
+    test('QR payload: SMSTO:<number>:<message>', () {
+      expect(
+        DeviceAppCodeSender.qrPayload('+44 7700 900123', '111222'),
+        startsWith('SMSTO:+447700900123:Sonia Store membership code: 111222.'),
+      );
     });
   });
 
@@ -182,7 +291,7 @@ void main() {
   group('Code dialog', () {
     Future<void> openDialog(
       WidgetTester tester,
-      MemberChannel channel, {
+      CodeDelivery delivery, {
       Map? member,
       void Function(bool)? onResult,
     }) async {
@@ -205,7 +314,7 @@ void main() {
                           'phone': '07700900123',
                           'email': 'ann@example.com',
                         },
-                    channel,
+                    delivery,
                   );
                   onResult?.call(ok);
                 },
@@ -249,11 +358,7 @@ void main() {
       );
       MemberCodes.sender = sender;
       bool? result;
-      await openDialog(
-        tester,
-        MemberChannel.email,
-        onResult: (r) => result = r,
-      );
+      await openDialog(tester, CodeDelivery.email, onResult: (r) => result = r);
       expect(launch.opened.single.scheme, 'mailto');
       expect(status(tester), contains('email app: tap Send'));
       // The full message, code included, readable on screen.
@@ -281,7 +386,7 @@ void main() {
         DeviceAppCodeSender(launch: launch.call),
       );
       MemberCodes.sender = sender;
-      await openDialog(tester, MemberChannel.phone);
+      await openDialog(tester, CodeDelivery.sms);
       expect(find.byKey(const Key('send-via-phone')), findsOneWidget);
       expect(find.byKey(const Key('send-via-email')), findsOneWidget);
       expect(find.text('Send via SMS'), findsOneWidget);
@@ -314,7 +419,7 @@ void main() {
       MemberCodes.sender = DeviceAppCodeSender(launch: _Launcher().call);
       await openDialog(
         tester,
-        MemberChannel.phone,
+        CodeDelivery.sms,
         member: {'name': 'Ann', 'phone': '07700900123'},
       );
       expect(find.byKey(const Key('send-via-phone')), findsOneWidget);
@@ -331,11 +436,7 @@ void main() {
       );
       MemberCodes.sender = sender;
       bool? result;
-      await openDialog(
-        tester,
-        MemberChannel.phone,
-        onResult: (r) => result = r,
-      );
+      await openDialog(tester, CodeDelivery.sms, onResult: (r) => result = r);
       expect(status(tester), contains('No messaging app'));
       expect(shownMessage(tester), contains(sender.code!));
 
@@ -377,7 +478,7 @@ void main() {
     testWidgets('tapping the link opens it again', (tester) async {
       final _Launcher launch = _Launcher();
       MemberCodes.sender = DeviceAppCodeSender(launch: launch.call);
-      await openDialog(tester, MemberChannel.email);
+      await openDialog(tester, CodeDelivery.email);
       await tester.tap(find.byKey(const Key('member-code-link')));
       await tester.pumpAndSettle();
       expect(launch.opened, hasLength(2));
@@ -385,6 +486,142 @@ void main() {
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
     });
+
+    testWidgets('Send via WhatsApp box: SMS button opens WhatsApp', (
+      tester,
+    ) async {
+      final _Launcher launch = _Launcher();
+      MemberCodes.sender = DeviceAppCodeSender(launch: launch.call);
+      await openDialog(
+        tester,
+        CodeDelivery.sms,
+        member: {'name': 'Ann', 'phone': '+44 7700 900123'},
+      );
+      expect(launch.opened.single.scheme, 'sms');
+      // Unchecked by default; checking it makes Send via SMS use WhatsApp.
+      expect(
+        tester
+            .widget<CheckboxListTile>(find.byKey(const Key('whatsapp-toggle')))
+            .value,
+        isFalse,
+      );
+      await tester.tap(find.byKey(const Key('whatsapp-toggle')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('send-via-phone')));
+      await tester.pumpAndSettle();
+      final Uri wa = launch.opened.last;
+      expect(wa.host, 'api.whatsapp.com');
+      expect(wa.queryParameters['phone'], '447700900123');
+      final String message = shownMessage(tester);
+      expect(wa.queryParameters['text'], message);
+      expect(shownLink(tester), wa.toString());
+      expect(find.text('WhatsApp link'), findsOneWidget);
+      expect(status(tester), contains('WhatsApp is open'));
+      expect(find.byKey(const Key('copy-link')), findsOneWidget);
+      expect(find.byKey(const Key('copy-message')), findsOneWidget);
+      // The code in the WhatsApp message confirms the member.
+      bool? result;
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      await openDialog(
+        tester,
+        CodeDelivery.whatsApp,
+        member: {'name': 'Ann', 'phone': '07700900123'},
+        onResult: (r) => result = r,
+      );
+      expect(launch.opened.last.host, 'api.whatsapp.com');
+      expect(status(tester), contains('country code'));
+      final String code = RegExp(r'code: (\d{6})\.')
+          .firstMatch(shownMessage(tester))!
+          .group(1)!;
+      await tester.enterText(find.byKey(const Key('member-code-field')), code);
+      await tester.tap(find.byKey(const Key('member-code-confirm')));
+      await tester.pumpAndSettle();
+      expect(result, isTrue);
+    });
+
+    testWidgets('QR Code: a qrCode BarcodeWidget with the SMS payload', (
+      tester,
+    ) async {
+      final _Launcher launch = _Launcher();
+      MemberCodes.sender = DeviceAppCodeSender(launch: launch.call);
+      await openDialog(tester, CodeDelivery.qr);
+      expect(launch.opened, isEmpty, reason: 'scanned, not launched');
+      final BarcodeWidget qr = tester.widget<BarcodeWidget>(
+        find.descendant(
+          of: find.byKey(const Key('member-code-qr')),
+          matching: find.byType(BarcodeWidget),
+        ),
+      );
+      expect(qr.barcode.name, Barcode.qrCode().name);
+      expect(utf8.decode(qr.data), 'SMSTO:07700900123:${shownMessage(tester)}');
+      final Container box = tester.widget<Container>(
+        find.byKey(const Key('member-code-qr')),
+      );
+      expect((box.decoration! as BoxDecoration).color, Colors.white);
+      expect(status(tester), contains('Scan the QR code'));
+      // The SMS link and message are there too.
+      expect(shownLink(tester), startsWith('sms:07700900123?body='));
+      expect(find.byKey(const Key('copy-message')), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+    });
+
+    for (final TargetPlatform platform in [
+      TargetPlatform.windows,
+      TargetPlatform.android,
+    ]) {
+      testWidgets('no sms: handler on ${platform.name}', (tester) async {
+        debugDefaultTargetPlatformOverride = platform;
+        try {
+          final _Launcher launch = _ConditionalLauncher();
+          MemberCodes.sender = DeviceAppCodeSender(launch: launch.call);
+          String? copied;
+          tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+            SystemChannels.platform,
+            (call) async {
+              if (call.method == 'Clipboard.setData') {
+                copied = (call.arguments as Map)['text'] as String?;
+              }
+              return null;
+            },
+          );
+          await openDialog(tester, CodeDelivery.sms);
+          if (platform == TargetPlatform.windows) {
+            // Phone Link missing: Google Messages for web, message copied,
+            // QR code on screen, link and message still there.
+            expect(launch.opened.map((u) => u.toString()), [
+              startsWith('sms:'),
+              'https://messages.google.com/web',
+            ]);
+            expect(copied, shownMessage(tester));
+            expect(status(tester), contains('Google Messages for web is open'));
+            expect(find.byKey(const Key('member-code-qr')), findsOneWidget);
+            expect(find.byKey(const Key('open-google-messages')), findsOne);
+            expect(shownLink(tester), startsWith('sms:'));
+            expect(find.byKey(const Key('copy-link')), findsOneWidget);
+            // The Google Messages button opens it again.
+            await tester.tap(find.byKey(const Key('open-google-messages')));
+            await tester.pumpAndSettle();
+            expect(launch.opened.last, DeviceAppCodeSender.googleMessagesWeb);
+          } else {
+            // Android: no web fallback, just the reason and the message.
+            expect(launch.opened.single.scheme, 'sms');
+            expect(status(tester), contains('No messaging app'));
+            expect(find.byKey(const Key('member-code-qr')), findsNothing);
+            expect(find.byKey(const Key('open-google-messages')), findsNothing);
+          }
+          await tester.tap(find.text('Cancel'));
+          await tester.pumpAndSettle();
+        } finally {
+          tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+            SystemChannels.platform,
+            null,
+          );
+          debugDefaultTargetPlatformOverride = null;
+        }
+      });
+    }
   });
 }
 

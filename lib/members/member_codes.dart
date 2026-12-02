@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math';
 
+import 'package:barcode_widget/barcode_widget.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -81,6 +82,36 @@ class DeviceAppCodeSender implements MemberCodeSender {
     );
   }
 
+  /// The phone number as WhatsApp wants it: digits only, no `+`.
+  static String whatsAppDigits(String phone) =>
+      Membership.normalisePhone(phone).replaceAll(RegExp(r'[^0-9]'), '');
+
+  /// A WhatsApp chat to [phone] with the message filled in
+  /// (`https://api.whatsapp.com/send?phone=…&text=…`). Staff still tap
+  /// Send in WhatsApp.
+  static Uri whatsAppLinkFor(String phone, String code, {String? store}) =>
+      Uri.parse(
+        'https://api.whatsapp.com/send'
+        '?phone=${whatsAppDigits(phone)}'
+        '&text=${Uri.encodeComponent(messageText(code, store: store))}',
+      );
+
+  /// What the QR code holds: `SMSTO:<number>:<message>`. Android and iOS
+  /// cameras open the messaging app with the number and message filled in.
+  static String qrPayload(String phone, String code, {String? store}) =>
+      'SMSTO:${Membership.normalisePhone(phone)}:'
+      '${messageText(code, store: store)}';
+
+  /// Google Messages for web: sends texts through a paired Android phone.
+  static final Uri googleMessagesWeb = Uri.parse(
+    'https://messages.google.com/web',
+  );
+
+  /// Windows and the web often have no `sms:` handler (Phone Link not set
+  /// up): there a failed text falls back to Google Messages for web.
+  static bool get usesWebSmsFallback =>
+      kIsWeb || defaultTargetPlatform == TargetPlatform.windows;
+
   @override
   Future<String?> send(
     MemberChannel channel,
@@ -99,6 +130,26 @@ class DeviceAppCodeSender implements MemberCodeSender {
         ? 'No messaging app could send a text from this device.'
         : 'No email app could send the code from this device.';
   }
+}
+
+/// How a confirmation code reaches the member.
+enum CodeDelivery {
+  /// A text from this device's messaging app (`sms:`).
+  sms(MemberChannel.phone),
+
+  /// A WhatsApp chat (`https://api.whatsapp.com/send?phone=…&text=…`).
+  whatsApp(MemberChannel.phone),
+
+  /// An email from this device's mail app (`mailto:`).
+  email(MemberChannel.email),
+
+  /// A QR code to scan with a phone, which then sends the text itself.
+  qr(MemberChannel.phone);
+
+  const CodeDelivery(this.channel);
+
+  /// The contact the code goes to (and the member is verified by).
+  final MemberChannel channel;
 }
 
 /// Confirmation codes: 6 digits, valid for 10 minutes, 5 tries.
@@ -143,60 +194,99 @@ class PendingCode {
   }
 }
 
-/// Asks which way the code should go when the member has both a phone and
-/// an email; with one way it is used straight away. Null when cancelled or
-/// when the member has neither.
-Future<MemberChannel?> chooseMemberChannel(
+/// Asks how the code should go. With a phone number: Send via SMS (with a
+/// "Send via WhatsApp" checkbox under it) and QR Code (Scan with Phone);
+/// with an email: Send via Email. An email-only member skips the question.
+/// Null when cancelled or when the member has neither.
+Future<CodeDelivery?> chooseCodeDelivery(
   BuildContext context,
   Map member, {
   String title = 'Send the confirmation code',
 }) async {
   final List<MemberChannel> ways = Membership.channelsOf(member);
   if (ways.isEmpty) return null;
-  if (ways.length == 1) return ways.single;
-  return showDialog<MemberChannel>(
+  if (!ways.contains(MemberChannel.phone)) return CodeDelivery.email;
+  bool whatsApp = false;
+  final String phone = Membership.mask(
+    Membership.addressOf(member, MemberChannel.phone),
+    MemberChannel.phone,
+  );
+  return showDialog<CodeDelivery>(
     context: context,
-    builder: (context) => SimpleDialog(
-      key: const Key('member-channel-chooser'),
-      title: Text(title),
-      children: [
-        for (final MemberChannel c in ways)
+    builder: (context) => StatefulBuilder(
+      builder: (context, setState) => SimpleDialog(
+        key: const Key('member-channel-chooser'),
+        title: Text(title),
+        children: [
           SimpleDialogOption(
-            key: Key('channel-${c.name}'),
-            onPressed: () => Navigator.of(context).pop(c),
+            key: const Key('channel-phone'),
+            onPressed: () =>
+                Navigator.of(context)
+                    .pop(whatsApp ? CodeDelivery.whatsApp : CodeDelivery.sms),
             child: ListTile(
               contentPadding: EdgeInsets.zero,
-              leading: Icon(
-                c == MemberChannel.phone
-                    ? Icons.sms_rounded
-                    : Icons.email_rounded,
-              ),
-              title: Text(
-                c == MemberChannel.phone ? 'Send via SMS' : 'Send via Email',
-              ),
-              subtitle: Text(
-                Membership.mask(Membership.addressOf(member, c), c),
-              ),
+              leading: const Icon(Icons.sms_rounded),
+              title: const Text('Send via SMS'),
+              subtitle: Text(whatsApp ? '$phone · by WhatsApp' : phone),
             ),
           ),
-      ],
+          Padding(
+            padding: const EdgeInsets.only(left: 40, right: 16),
+            child: CheckboxListTile(
+              key: const Key('channel-whatsapp-checkbox'),
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              controlAffinity: ListTileControlAffinity.leading,
+              value: whatsApp,
+              onChanged: (v) => setState(() => whatsApp = v ?? false),
+              title: const Text('Send via WhatsApp'),
+            ),
+          ),
+          if (ways.contains(MemberChannel.email))
+            SimpleDialogOption(
+              key: const Key('channel-email'),
+              onPressed: () => Navigator.of(context).pop(CodeDelivery.email),
+              child: ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.email_rounded),
+                title: const Text('Send via Email'),
+                subtitle: Text(
+                  Membership.mask(
+                    Membership.addressOf(member, MemberChannel.email),
+                    MemberChannel.email,
+                  ),
+                ),
+              ),
+            ),
+          SimpleDialogOption(
+            key: const Key('channel-qr'),
+            onPressed: () => Navigator.of(context).pop(CodeDelivery.qr),
+            child: ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.qr_code_2_rounded),
+              title: const Text('QR Code (Scan with Phone)'),
+              subtitle: Text('A text to $phone, sent from a phone'),
+            ),
+          ),
+        ],
+      ),
     ),
   );
 }
 
-/// Sends a code to [member] by [channel] and asks for it. True once the
+/// Sends a code to [member] by [delivery] and asks for it. True once the
 /// right code was typed in; false when cancelled.
 Future<bool> verifyMemberCode(
   BuildContext context,
   Map member,
-  MemberChannel channel, {
+  CodeDelivery delivery, {
   String title = 'Enter the confirmation code',
 }) async {
   final bool? ok = await showDialog<bool>(
     context: context,
     barrierDismissible: false,
     builder: (_) =>
-        _VerifyCodeDialog(member: member, channel: channel, title: title),
+        _VerifyCodeDialog(member: member, delivery: delivery, title: title),
   );
   return ok == true;
 }
@@ -204,30 +294,36 @@ Future<bool> verifyMemberCode(
 class _VerifyCodeDialog extends StatefulWidget {
   const _VerifyCodeDialog({
     required this.member,
-    required this.channel,
+    required this.delivery,
     required this.title,
   });
 
   final Map member;
-  final MemberChannel channel;
+  final CodeDelivery delivery;
   final String title;
 
   @override
   State<_VerifyCodeDialog> createState() => _VerifyCodeDialogState();
 }
 
-/// The code dialog. Besides opening the SMS / email app, it always shows
-/// the link it opened (tap to open again, or copy it) and the full message
-/// with the code (copy it into WhatsApp, another phone, … or read it out),
-/// so a device without a messaging or mail app still works.
+/// The code dialog. Besides opening the SMS / WhatsApp / email app (or
+/// showing a QR code), it always shows the link (tap to open again, or copy
+/// it) and the full message with the code (copy it, or read it out), so a
+/// device without a messaging or mail app still works. On Windows and the
+/// web a text that cannot open falls back to Google Messages for web.
 class _VerifyCodeDialogState extends State<_VerifyCodeDialog> {
   final TextEditingController _code = TextEditingController();
-  late MemberChannel _channel = widget.channel;
+  late CodeDelivery _delivery = widget.delivery;
+  late bool _whatsApp = widget.delivery == CodeDelivery.whatsApp;
   PendingCode? _pending;
   String? _error;
   bool _sending = false;
   String _status = '';
   bool _failed = false;
+
+  /// The QR code is on screen (chosen, or after the Google Messages
+  /// fallback).
+  bool _showQr = false;
 
   /// What was copied last ('Link' / 'Message'), shown on its button for a
   /// moment: a snackbar would be hidden behind the dialog.
@@ -236,14 +332,17 @@ class _VerifyCodeDialogState extends State<_VerifyCodeDialog> {
   Uri? _link;
   String _message = '';
 
+  MemberChannel get _channel => _delivery.channel;
   bool get _phone => _channel == MemberChannel.phone;
   String get _address => Membership.addressOf(widget.member, _channel);
   String get _where => Membership.mask(_address, _channel);
+  String get _phoneAddress =>
+      Membership.addressOf(widget.member, MemberChannel.phone);
 
   @override
   void initState() {
     super.initState();
-    _send(widget.channel);
+    _send(widget.delivery);
   }
 
   @override
@@ -253,30 +352,91 @@ class _VerifyCodeDialogState extends State<_VerifyCodeDialog> {
     super.dispose();
   }
 
-  /// A new code by [channel]: the app opens, and the link and message show.
-  Future<void> _send(MemberChannel channel) async {
+  /// Opens [uri] the way codes are sent (replaceable in tests).
+  Future<bool> _open(Uri uri) async {
+    final MemberCodeSender sender = MemberCodes.sender;
+    try {
+      return sender is DeviceAppCodeSender
+          ? await sender.launch(uri)
+          : await DeviceAppCodeSender.openLink(uri);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Uri? _linkFor(CodeDelivery d, String code) {
+    if (_address.isEmpty) return null;
+    return switch (d) {
+      CodeDelivery.whatsApp => DeviceAppCodeSender.whatsAppLinkFor(
+        _address,
+        code,
+      ),
+      CodeDelivery.email => DeviceAppCodeSender.linkFor(
+        MemberChannel.email,
+        _address,
+        code,
+      ),
+      _ => DeviceAppCodeSender.linkFor(MemberChannel.phone, _address, code),
+    };
+  }
+
+  /// A new code by [d]: the app opens (or the QR shows), and the link and
+  /// message show.
+  Future<void> _send(CodeDelivery d) async {
     final String code = MemberCodes.newCode();
     setState(() {
-      _channel = channel;
-      _sending = true;
+      _delivery = d;
+      _sending = d != CodeDelivery.qr;
       _error = null;
       _failed = false;
+      _showQr = d == CodeDelivery.qr;
       _pending = PendingCode(code);
       _code.clear();
       _message = DeviceAppCodeSender.messageText(code);
-      _link = _address.isEmpty
-          ? null
-          : DeviceAppCodeSender.linkFor(channel, _address, code);
-      _status = _phone
-          ? 'Opening a text to $_where…'
-          : 'Opening an email to $_where…';
+      _link = _linkFor(d, code);
+      _status = switch (d) {
+        CodeDelivery.sms => 'Opening a text to $_where…',
+        CodeDelivery.whatsApp => 'Opening WhatsApp to $_where…',
+        CodeDelivery.email => 'Opening an email to $_where…',
+        CodeDelivery.qr =>
+          'Scan the QR code with a phone camera: it opens a text to '
+              '$_where with the code filled in. Tap Send on that phone.',
+      };
     });
+    if (d == CodeDelivery.qr) return;
+
+    if (d == CodeDelivery.whatsApp) {
+      final Uri? link = _link;
+      final bool opened = link != null && await _open(link);
+      if (!mounted) return;
+      final bool local =
+          !_phoneAddress.trim().startsWith('+') &&
+          !_phoneAddress.trim().startsWith('00');
+      setState(() {
+        _sending = false;
+        _failed = !opened;
+        _status = opened
+            ? 'WhatsApp is open with a chat to $_where and the message '
+                  'filled in: tap Send there.'
+                  '${local ? ' (WhatsApp needs the number with its country code.)' : ''}'
+            : 'WhatsApp could not be opened on this device. Copy the link '
+                  'or the message below, or read the code to the customer.';
+      });
+      return;
+    }
+
     final String? problem = await MemberCodes.sender.send(
-      channel,
+      d.channel,
       _address,
       code,
     );
     if (!mounted) return;
+    if (problem != null &&
+        d == CodeDelivery.sms &&
+        DeviceAppCodeSender.usesWebSmsFallback) {
+      await _googleMessages(fallback: true);
+      return;
+    }
     setState(() {
       _sending = false;
       _failed = problem != null;
@@ -288,6 +448,30 @@ class _VerifyCodeDialogState extends State<_VerifyCodeDialog> {
                       'Send there.'
                 : 'An email to $_where is ready in the email app: tap '
                       'Send there.');
+    });
+  }
+
+  /// Google Messages for web, with the message copied to paste there and
+  /// the QR code shown to send from a phone instead. Used when Phone Link /
+  /// `sms:` is not available on Windows or the web, or when chosen.
+  Future<void> _googleMessages({bool fallback = false}) async {
+    unawaited(_copy(_message, 'Message'));
+    final bool opened = await _open(DeviceAppCodeSender.googleMessagesWeb);
+    if (!mounted) return;
+    setState(() {
+      _sending = false;
+      _showQr = true;
+      _failed = !opened;
+      final String why = fallback
+          ? 'No SMS app (Phone Link) is set up on this device. '
+          : '';
+      _status = opened
+          ? '${why}Google Messages for web is open and the message is '
+                'copied: start a chat to $_where, paste and send. Or scan '
+                'the QR code with a phone.'
+          : '${why}Google Messages could not be opened. The message is '
+                'copied: send it another way, or scan the QR code with a '
+                'phone.';
     });
   }
 
@@ -317,12 +501,29 @@ class _VerifyCodeDialogState extends State<_VerifyCodeDialog> {
     }
   }
 
+  Widget _sendButton({
+    required String key,
+    required bool selected,
+    required IconData icon,
+    required String label,
+    required VoidCallback onPressed,
+  }) => (selected ? FilledButton.icon : OutlinedButton.icon)(
+    key: Key(key),
+    onPressed: _sending ? null : onPressed,
+    icon: Icon(icon, size: 18),
+    label: Text(label),
+  );
+
   @override
   Widget build(BuildContext context) {
     final p = context.pal;
     final Color statusColor = _failed ? p.danger : p.textMuted;
     final List<MemberChannel> ways = Membership.channelsOf(widget.member);
+    final bool hasPhone = ways.contains(MemberChannel.phone);
     final Uri? link = _link;
+    final String? qr = _phoneAddress.trim().isEmpty || _pending == null
+        ? null
+        : DeviceAppCodeSender.qrPayload(_phoneAddress, _pending!.code);
     return AlertDialog(
       key: const Key('member-code-dialog'),
       title: Text(widget.title),
@@ -333,30 +534,63 @@ class _VerifyCodeDialogState extends State<_VerifyCodeDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // Send (or send again / switch) by SMS or email.
+              // Send (or send again / switch).
               Wrap(
                 spacing: 8,
                 runSpacing: 6,
                 children: [
-                  for (final MemberChannel c in ways)
-                    (c == _channel ? FilledButton.icon : OutlinedButton.icon)(
-                      key: Key('send-via-${c.name}'),
-                      onPressed: _sending ? null : () => _send(c),
-                      icon: Icon(
-                        c == MemberChannel.phone
-                            ? Icons.sms_rounded
-                            : Icons.email_rounded,
-                        size: 18,
+                  if (hasPhone)
+                    _sendButton(
+                      key: 'send-via-phone',
+                      selected:
+                          _delivery == CodeDelivery.sms ||
+                          _delivery == CodeDelivery.whatsApp,
+                      icon: Icons.sms_rounded,
+                      label: 'Send via SMS',
+                      onPressed: () => _send(
+                        _whatsApp ? CodeDelivery.whatsApp : CodeDelivery.sms,
                       ),
-                      label: Text(
-                        c == MemberChannel.phone
-                            ? 'Send via SMS'
-                            : 'Send via Email',
-                      ),
+                    ),
+                  if (ways.contains(MemberChannel.email))
+                    _sendButton(
+                      key: 'send-via-email',
+                      selected: _delivery == CodeDelivery.email,
+                      icon: Icons.email_rounded,
+                      label: 'Send via Email',
+                      onPressed: () => _send(CodeDelivery.email),
+                    ),
+                  if (hasPhone)
+                    _sendButton(
+                      key: 'send-via-qr',
+                      selected: _delivery == CodeDelivery.qr,
+                      icon: Icons.qr_code_2_rounded,
+                      label: 'QR Code',
+                      onPressed: () => _send(CodeDelivery.qr),
+                    ),
+                  if (hasPhone && DeviceAppCodeSender.usesWebSmsFallback)
+                    OutlinedButton.icon(
+                      key: const Key('open-google-messages'),
+                      onPressed: _sending || !_phone
+                          ? null
+                          : () => _googleMessages(),
+                      icon: const Icon(Icons.open_in_new_rounded, size: 18),
+                      label: const Text('Google Messages'),
                     ),
                 ],
               ),
-              const SizedBox(height: 10),
+              if (hasPhone)
+                CheckboxListTile(
+                  key: const Key('whatsapp-toggle'),
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  value: _whatsApp,
+                  onChanged: _sending
+                      ? null
+                      : (v) => setState(() => _whatsApp = v ?? false),
+                  title: const Text('Send via WhatsApp'),
+                ),
+              const SizedBox(height: 6),
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -371,7 +605,9 @@ class _VerifyCodeDialogState extends State<_VerifyCodeDialog> {
                         : Icon(
                             _failed
                                 ? Icons.error_outline_rounded
-                                : Icons.check_circle_outline_rounded,
+                                : (_delivery == CodeDelivery.qr
+                                      ? Icons.qr_code_scanner_rounded
+                                      : Icons.check_circle_outline_rounded),
                             size: 18,
                             color: _failed ? p.danger : p.success,
                           ),
@@ -385,21 +621,50 @@ class _VerifyCodeDialogState extends State<_VerifyCodeDialog> {
                   ),
                 ],
               ),
-              if (link != null) ...[
+              if (_showQr && qr != null) ...[
                 const SizedBox(height: 10),
+                Center(
+                  // White quiet zone round the code so cameras find it.
+                  child: Container(
+                    key: const Key('member-code-qr'),
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: p.border),
+                    ),
+                    child: BarcodeWidget(
+                      barcode: Barcode.qrCode(),
+                      data: qr,
+                      width: 180,
+                      height: 180,
+                      color: Colors.black,
+                      backgroundColor: Colors.white,
+                      drawText: false,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 4),
                 Text(
-                  _phone ? 'SMS link' : 'Email link',
+                  'Scan with an Android or iPhone camera to text the code '
+                  'from that phone.',
+                  textAlign: TextAlign.center,
                   style: TextStyle(fontSize: 11, color: p.textMuted),
                 ),
+              ],
+              if (link != null) ...[
+                const SizedBox(height: 10),
+                Text(switch (_delivery) {
+                  CodeDelivery.whatsApp => 'WhatsApp link',
+                  CodeDelivery.email => 'Email link',
+                  _ => 'SMS link',
+                }, style: TextStyle(fontSize: 11, color: p.textMuted)),
                 Row(
                   children: [
                     Expanded(
                       child: InkWell(
                         key: const Key('member-code-link'),
-                        onTap: () => MemberCodes.sender is DeviceAppCodeSender
-                            ? (MemberCodes.sender as DeviceAppCodeSender)
-                                  .launch(link)
-                            : DeviceAppCodeSender.openLink(link),
+                        onTap: () => _open(link),
                         child: Text(
                           link.toString(),
                           maxLines: 2,

@@ -554,7 +554,11 @@ void main() {
           .replaceFirst('Card ', '');
       expect(card, matches(RegExp(r'^m-\d{12}$')));
       await fill(tester, phone: '07700 900123');
-      expect(find.byKey(const Key('member-channel-chooser')), findsNothing);
+      // A phone gets the chooser (SMS / WhatsApp / QR); SMS here.
+      expect(find.byKey(const Key('member-channel-chooser')), findsOneWidget);
+      expect(find.byKey(const Key('channel-email')), findsNothing);
+      await tester.tap(find.byKey(const Key('channel-phone')));
+      await tester.pumpAndSettle();
       expect(sender.sent.single.$1, MemberChannel.phone);
       expect(sender.sent.single.$2, '07700 900123');
       expect(Members.members, isEmpty, reason: 'not before the code');
@@ -740,12 +744,14 @@ void main() {
       expect(Cart.member, isNull);
     });
 
-    testWidgets('phone only: no chooser, the code goes by text', (
+    testWidgets('phone only: Send via SMS, the code goes by text', (
       tester,
     ) async {
       Members.members.add(member());
       await openCheckout(tester, 'M-000000000001');
-      expect(find.byKey(const Key('member-channel-chooser')), findsNothing);
+      expect(find.byKey(const Key('member-channel-chooser')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('channel-phone')));
+      await tester.pumpAndSettle();
       expect(sender.sent.single.$1, MemberChannel.phone);
       await enterCode(tester);
       expect(Cart.member?['name'], 'Ann');
@@ -780,6 +786,8 @@ void main() {
     ) async {
       Members.members.add(member());
       await openCheckout(tester, 'm-000000000001');
+      await tester.tap(find.byKey(const Key('channel-phone')));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
       expect(Cart.member, isNull);

@@ -320,6 +320,8 @@ void main() {
       );
       await tester.tap(find.byKey(const Key('link-card-confirm')));
       await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('channel-phone')));
+      await tester.pumpAndSettle();
       await tester.enterText(
         find.byKey(const Key('member-code-field')),
         sender.codes.single,
