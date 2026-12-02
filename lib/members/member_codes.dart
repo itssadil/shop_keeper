@@ -115,6 +115,11 @@ class DeviceAppCodeSender implements MemberCodeSender {
   /// Running in a browser ([debugOnWeb] stands in for it in tests).
   static bool get onWeb => debugOnWeb ?? kIsWeb;
 
+  /// The QR code option and fallback: everywhere but Android, where the
+  /// device itself is the phone that sends the text.
+  static bool get showsQr =>
+      onWeb || defaultTargetPlatform != TargetPlatform.android;
+
   /// Pretends to run (or not) in a browser, for tests.
   @visibleForTesting
   static bool? debugOnWeb;
@@ -265,16 +270,17 @@ Future<CodeDelivery?> chooseCodeDelivery(
                 ),
               ),
             ),
-          SimpleDialogOption(
-            key: const Key('channel-qr'),
-            onPressed: () => Navigator.of(context).pop(CodeDelivery.qr),
-            child: ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: const Icon(Icons.qr_code_2_rounded),
-              title: const Text('QR Code (Scan with Phone)'),
-              subtitle: Text('A text to $phone, sent from a phone'),
+          if (DeviceAppCodeSender.showsQr)
+            SimpleDialogOption(
+              key: const Key('channel-qr'),
+              onPressed: () => Navigator.of(context).pop(CodeDelivery.qr),
+              child: ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.qr_code_2_rounded),
+                title: const Text('QR Code (Scan with Phone)'),
+                subtitle: Text('A text to $phone, sent from a phone'),
+              ),
             ),
-          ),
         ],
       ),
     ),
@@ -320,7 +326,7 @@ class _VerifyCodeDialog extends StatefulWidget {
 /// web a text that cannot open falls back to Google Messages for web.
 class _VerifyCodeDialogState extends State<_VerifyCodeDialog> {
   final TextEditingController _code = TextEditingController();
-  late CodeDelivery _delivery = widget.delivery;
+  late CodeDelivery _delivery = _usable(widget.delivery);
   late bool _whatsApp = widget.delivery == CodeDelivery.whatsApp;
   PendingCode? _pending;
   String? _error;
@@ -349,8 +355,14 @@ class _VerifyCodeDialogState extends State<_VerifyCodeDialog> {
   @override
   void initState() {
     super.initState();
-    _send(widget.delivery);
+    _send(_delivery);
   }
+
+  /// No QR code on Android: a text from this device instead.
+  static CodeDelivery _usable(CodeDelivery d) =>
+      d == CodeDelivery.qr && !DeviceAppCodeSender.showsQr
+      ? CodeDelivery.sms
+      : d;
 
   @override
   void dispose() {
@@ -389,7 +401,8 @@ class _VerifyCodeDialogState extends State<_VerifyCodeDialog> {
 
   /// A new code by [d]: the app opens (or the QR shows), and the link and
   /// message show.
-  Future<void> _send(CodeDelivery d) async {
+  Future<void> _send(CodeDelivery want) async {
+    final CodeDelivery d = _usable(want);
     final String code = MemberCodes.newCode();
     setState(() {
       _delivery = d;
@@ -449,7 +462,7 @@ class _VerifyCodeDialogState extends State<_VerifyCodeDialog> {
     if (problem == null && d == CodeDelivery.sms && DeviceAppCodeSender.onWeb) {
       setState(() {
         _sending = false;
-        _showQr = true;
+        _showQr = DeviceAppCodeSender.showsQr;
         _status =
             'If a text app opened, tap Send there. Nothing opened? Scan the '
             'QR code with a phone to text $_where, or use Google Messages.';
@@ -479,7 +492,7 @@ class _VerifyCodeDialogState extends State<_VerifyCodeDialog> {
     if (!mounted) return;
     setState(() {
       _sending = false;
-      _showQr = true;
+      _showQr = DeviceAppCodeSender.showsQr;
       _failed = !opened;
       final String why = fallback
           ? 'No SMS app (Phone Link) is set up on this device. '
@@ -616,7 +629,7 @@ class _VerifyCodeDialogState extends State<_VerifyCodeDialog> {
                       label: 'Send via Email',
                       onPressed: () => _send(CodeDelivery.email),
                     ),
-                  if (hasPhone)
+                  if (hasPhone && DeviceAppCodeSender.showsQr)
                     _sendButton(
                       key: 'send-via-qr',
                       selected: _delivery == CodeDelivery.qr,
@@ -666,7 +679,7 @@ class _VerifyCodeDialogState extends State<_VerifyCodeDialog> {
                   ),
                 ],
               ),
-              if (_showQr && qr != null) ...[
+              if (_showQr && qr != null && DeviceAppCodeSender.showsQr) ...[
                 const SizedBox(height: 10),
                 Center(
                   // White quiet zone round the code so cameras find it.
@@ -780,7 +793,7 @@ class _VerifyCodeDialogState extends State<_VerifyCodeDialog> {
                 controller: _code,
                 enabled: _pending != null && !_sending,
                 // Not for the QR code: a phone keyboard would cover it.
-                autofocus: widget.delivery != CodeDelivery.qr,
+                autofocus: _delivery != CodeDelivery.qr,
                 keyboardType: TextInputType.number,
                 maxLength: 6,
                 decoration: const InputDecoration(

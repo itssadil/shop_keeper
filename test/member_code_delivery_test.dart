@@ -177,7 +177,7 @@ void main() {
             .value,
         isFalse,
       );
-    });
+    }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 
     testWidgets('both: SMS, Email and QR', (tester) async {
       await choose(tester, {'phone': '07700900123', 'email': 'ann@b.co'});
@@ -187,7 +187,29 @@ void main() {
       expect(find.byKey(const Key('channel-phone')), findsOneWidget);
       expect(find.byKey(const Key('channel-email')), findsOneWidget);
       expect(find.byKey(const Key('channel-qr')), findsOneWidget);
-    });
+    }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+
+    testWidgets('Android: no QR option; SMS, WhatsApp box and Email stay', (
+      tester,
+    ) async {
+      await choose(tester, {'phone': '07700900123', 'email': 'ann@b.co'});
+      expect(find.byKey(const Key('member-channel-chooser')), findsOneWidget);
+      expect(find.byKey(const Key('channel-qr')), findsNothing);
+      expect(find.text('QR Code (Scan with Phone)'), findsNothing);
+      expect(find.byKey(const Key('channel-phone')), findsOneWidget);
+      expect(
+        find.byKey(const Key('channel-whatsapp-checkbox')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('channel-email')), findsOneWidget);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+    testWidgets('web: the QR option is offered', (tester) async {
+      DeviceAppCodeSender.debugOnWeb = true;
+      addTearDown(() => DeviceAppCodeSender.debugOnWeb = null);
+      await choose(tester, {'phone': '07700900123'});
+      expect(find.byKey(const Key('channel-qr')), findsOneWidget);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
     Future<CodeDelivery?> pick(
       WidgetTester tester,
@@ -228,7 +250,7 @@ void main() {
       expect(await pick(tester, m, ['channel-qr']), CodeDelivery.qr);
       expect(CodeDelivery.qr.channel, MemberChannel.phone);
       expect(CodeDelivery.whatsApp.channel, MemberChannel.phone);
-    });
+    }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
   });
 
   group('WhatsApp and QR links', () {
@@ -545,6 +567,7 @@ void main() {
       MemberCodes.sender = DeviceAppCodeSender(launch: launch.call);
       await openDialog(tester, CodeDelivery.qr);
       expect(launch.opened, isEmpty, reason: 'scanned, not launched');
+      expect(find.byKey(const Key('send-via-qr')), findsOneWidget);
       final BarcodeWidget qr = tester.widget<BarcodeWidget>(
         find.descendant(
           of: find.byKey(const Key('member-code-qr')),
@@ -563,7 +586,7 @@ void main() {
       expect(find.byKey(const Key('copy-message')), findsOneWidget);
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
-    });
+    }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 
     testWidgets('web: after Send via SMS the QR code shows too', (
       tester,
@@ -594,6 +617,44 @@ void main() {
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
     });
+
+    final Map<String, Future<bool> Function(Uri)> androidLaunchers = {
+      'opens': (_) async => true,
+      'cannot open (false)': (_) async => false,
+      'throws': (_) async => throw Exception('no handler'),
+    };
+    for (final MapEntry<String, Future<bool> Function(Uri)> e
+        in androidLaunchers.entries) {
+      testWidgets('Android: no QR code when the text ${e.key}', (tester) async {
+        MemberCodes.sender = DeviceAppCodeSender(launch: e.value);
+        await openDialog(tester, CodeDelivery.sms);
+        expect(find.byKey(const Key('send-via-qr')), findsNothing);
+        expect(find.byKey(const Key('member-code-qr')), findsNothing);
+        expect(find.byType(BarcodeWidget), findsNothing);
+        expect(find.byKey(const Key('open-google-messages')), findsNothing);
+        // SMS (with the WhatsApp box), Email, link and message remain.
+        expect(find.byKey(const Key('send-via-phone')), findsOneWidget);
+        expect(find.byKey(const Key('whatsapp-toggle')), findsOneWidget);
+        expect(find.byKey(const Key('send-via-email')), findsOneWidget);
+        expect(shownLink(tester), startsWith('sms:'));
+        expect(find.byKey(const Key('copy-message')), findsOneWidget);
+        await tester.tap(find.text('Cancel'));
+        await tester.pumpAndSettle();
+      }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+    }
+
+    testWidgets('Android: asked for a QR code, it opens a text instead', (
+      tester,
+    ) async {
+      final _Launcher launch = _Launcher();
+      MemberCodes.sender = DeviceAppCodeSender(launch: launch.call);
+      await openDialog(tester, CodeDelivery.qr);
+      expect(launch.opened.single.scheme, 'sms');
+      expect(find.byType(BarcodeWidget), findsNothing);
+      expect(status(tester), contains('ready in the messaging app'));
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
     for (final TargetPlatform platform in [
       TargetPlatform.windows,
