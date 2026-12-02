@@ -54,10 +54,16 @@ class MembershipPolicy {
     this.goldOn = false,
     this.goldPrice = 0,
     this.goldExtra = 0,
+    this.bronzeDays = defaultCardDays,
+    this.goldDays = defaultCardDays,
     this._updatedAt,
   });
 
   static final DateTime unsetStamp = DateTime.utc(2000);
+
+  /// How long a bought Bronze or Gold card lasts unless the owner sets
+  /// otherwise.
+  static const int defaultCardDays = 365;
 
   /// The periods offered to the owner.
   static const List<int> periods = [3, 6];
@@ -71,6 +77,12 @@ class MembershipPolicy {
   final bool goldOn;
   final double goldPrice;
   final double goldExtra;
+
+  /// Days a bought Bronze card lasts before it goes back to Blue.
+  final int bronzeDays;
+
+  /// Days a bought Gold card lasts before it goes back to Blue.
+  final int goldDays;
   final DateTime? _updatedAt;
 
   /// When the owner last changed it ([unsetStamp] for the default).
@@ -94,6 +106,13 @@ class MembershipPolicy {
     MemberTier.gold => goldPrice,
   };
 
+  /// Days a bought [tier] card lasts (0 for Blue, which never expires).
+  int daysOf(MemberTier tier) => switch (tier) {
+    MemberTier.blue => 0,
+    MemberTier.bronze => bronzeDays,
+    MemberTier.gold => goldDays,
+  };
+
   /// Extra discount percent of [tier] over a product's member discount.
   double extraPercentOf(MemberTier tier) => switch (tier) {
     MemberTier.blue => 0,
@@ -110,11 +129,17 @@ class MembershipPolicy {
       if (bronzeExtra <= 0) {
         return 'Enter Bronze\'s extra discount (a positive %).';
       }
+      if (bronzeDays <= 0) {
+        return 'Enter how many days a Bronze card lasts (1 or more).';
+      }
     }
     if (goldOn) {
       if (!bronzeOn) return 'Gold needs Bronze to be on.';
       if (goldPrice <= 0) return 'Enter the Gold card price.';
       if (goldExtra <= 0) return 'Enter Gold\'s extra discount (a positive %).';
+      if (goldDays <= 0) {
+        return 'Enter how many days a Gold card lasts (1 or more).';
+      }
     }
     if (bronzeExtra + goldExtra > 100) {
       return 'Extra discounts can\'t add up to more than 100%.';
@@ -132,6 +157,8 @@ class MembershipPolicy {
     bool? goldOn,
     double? goldPrice,
     double? goldExtra,
+    int? bronzeDays,
+    int? goldDays,
     DateTime? at,
   }) {
     final bool bronze = bronzeOn ?? this.bronzeOn;
@@ -146,6 +173,8 @@ class MembershipPolicy {
       goldOn: bronze && (goldOn ?? this.goldOn),
       goldPrice: goldPrice ?? this.goldPrice,
       goldExtra: goldExtra ?? this.goldExtra,
+      bronzeDays: bronzeDays ?? this.bronzeDays,
+      goldDays: goldDays ?? this.goldDays,
       updatedAt: at ?? updatedAt,
     );
   }
@@ -160,6 +189,8 @@ class MembershipPolicy {
     'goldOn': goldOn,
     'goldPrice': goldPrice,
     'goldExtra': goldExtra,
+    'bronzeDays': bronzeDays,
+    'goldDays': goldDays,
     'updatedAt': updatedAt.toUtc().toIso8601String(),
   };
 
@@ -168,6 +199,12 @@ class MembershipPolicy {
     double pos(String key) {
       final double v = ProductPricingHelper.toDouble(data[key]);
       return v < 0 ? 0 : v;
+    }
+
+    // Missing (older policies) or not a positive number: the default.
+    int days(String key) {
+      final int v = ProductPricingHelper.toInt(data[key], defaultCardDays);
+      return v > 0 ? v : defaultCardDays;
     }
 
     final bool bronzeOn = data['bronzeOn'] == true;
@@ -181,6 +218,8 @@ class MembershipPolicy {
       goldOn: bronzeOn && data['goldOn'] == true,
       goldPrice: pos('goldPrice'),
       goldExtra: pos('goldExtra'),
+      bronzeDays: days('bronzeDays'),
+      goldDays: days('goldDays'),
       updatedAt:
           DateTime.tryParse(data['updatedAt']?.toString() ?? '') ?? unsetStamp,
     );
@@ -260,6 +299,8 @@ class Membership {
     bool? goldOn,
     double? goldPrice,
     double? goldExtra,
+    int? bronzeDays,
+    int? goldDays,
   }) {
     DateTime at = DateTime.now().toUtc();
     final DateTime previous = policy.value.updatedAt;
@@ -278,6 +319,8 @@ class Membership {
       goldOn: goldOn,
       goldPrice: goldPrice,
       goldExtra: goldExtra,
+      bronzeDays: bronzeDays,
+      goldDays: goldDays,
       at: at,
     );
     final String? problem = next.problem;
@@ -542,14 +585,117 @@ class Membership {
   /// The master switch is on.
   static bool get isOn => policy.value.membershipOn;
 
-  static MemberTier tierOf(Map member) => MemberTier.parse(member['tier']);
+  /// The tier [member] has now: a Bronze or Gold card past its
+  /// `expiresAt` counts as Blue straight away (also before
+  /// [expireIfDue] has saved the change).
+  static MemberTier tierOf(Map member, {DateTime? now}) {
+    final MemberTier stored = MemberTier.parse(member['tier']);
+    if (stored == MemberTier.blue) return stored;
+    final DateTime? ends = expiresAt(member);
+    if (ends != null && !ends.isAfter(now ?? DateTime.now())) {
+      return MemberTier.blue;
+    }
+    return stored;
+  }
 
-  /// Gives [member] the bought [tier] (never a lower one than it has).
-  static bool upgrade(Map member, MemberTier tier) {
-    if (tier.index <= tierOf(member).index) return false;
+  /// When [member]'s Bronze / Gold card runs out (null: Blue, or a card
+  /// bought before cards expired).
+  static DateTime? expiresAt(Map member) =>
+      DateTime.tryParse(member['expiresAt']?.toString() ?? '')?.toLocal();
+
+  /// Gives [member] the bought [tier], valid for the policy's days for that
+  /// tier. A higher tier replaces the current one and starts its own
+  /// period; buying the same tier again renews it, adding the days to what
+  /// is left. A lower tier than the member has changes nothing. True when
+  /// the member changed.
+  static bool upgrade(
+    Map member,
+    MemberTier tier, {
+    DateTime? now,
+    MembershipPolicy? rule,
+  }) {
+    if (tier == MemberTier.blue) return false;
+    final DateTime t = now ?? DateTime.now();
+    final MemberTier current = tierOf(member, now: t);
+    if (tier.index < current.index) return false;
+    final int days = (rule ?? policy.value).daysOf(tier);
+    DateTime from = t;
+    final DateTime? ends = expiresAt(member);
+    if (tier == current && ends != null && ends.isAfter(t)) from = ends;
     member['tier'] = tier.name;
+    member['tierSince'] = t.toUtc().toIso8601String();
+    member['expiresAt'] = from
+        .add(Duration(days: days))
+        .toUtc()
+        .toIso8601String();
+    member.remove('expiredAt');
     return true;
   }
+
+  /// Puts an expired Bronze / Gold card back on Blue (and notes when).
+  /// A Bronze / Gold card bought before cards expired gets its period
+  /// counted from now. True when [member] changed.
+  static bool expireIfDue(Map member, {DateTime? now, MembershipPolicy? rule}) {
+    final MemberTier stored = MemberTier.parse(member['tier']);
+    if (stored == MemberTier.blue) return false;
+    final DateTime t = now ?? DateTime.now();
+    final DateTime? ends = expiresAt(member);
+    if (ends == null) {
+      final int days = (rule ?? policy.value).daysOf(stored);
+      member['expiresAt'] = t
+          .add(Duration(days: days))
+          .toUtc()
+          .toIso8601String();
+      return true;
+    }
+    if (ends.isAfter(t)) return false;
+    member['tier'] = MemberTier.blue.name;
+    member['expiredAt'] = t.toUtc().toIso8601String();
+    member.remove('expiresAt');
+    member.remove('tierSince');
+    return true;
+  }
+
+  /// Runs [expireIfDue] over every member (and the sale's member). Returns
+  /// how many changed; the caller saves them.
+  static int expireDue({DateTime? now}) {
+    int changed = 0;
+    for (final dynamic m in Members.members) {
+      if (m is Map && expireIfDue(m, now: now)) changed++;
+    }
+    final Map<String, dynamic>? sale = Cart.member;
+    if (sale != null && !Members.members.contains(sale)) {
+      expireIfDue(sale, now: now);
+    }
+    return changed;
+  }
+
+  /// "Expires in 364 days (2 Dec 2027)" for a Bronze / Gold card; null for
+  /// Blue.
+  static String? expiryLabel(Map member, {DateTime? now}) {
+    final DateTime t = now ?? DateTime.now();
+    if (tierOf(member, now: t) == MemberTier.blue) return null;
+    final DateTime? ends = expiresAt(member);
+    if (ends == null) return null;
+    final int days = DateTime(
+      ends.year,
+      ends.month,
+      ends.day,
+    ).difference(DateTime(t.year, t.month, t.day)).inDays;
+    final String when = days <= 0
+        ? 'Expires today'
+        : 'Expires in $days ${days == 1 ? 'day' : 'days'}';
+    return '$when (${formatDay(ends)})';
+  }
+
+  static const List<String> _months = [
+    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', //
+    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+  ];
+
+  /// "2 Dec 2027".
+  static String formatDay(DateTime d) =>
+      '${d.day} ${_months[d.month - 1]} ${d.year}';
 
   /// True when a product line gets its discount: always, unless the
   /// product's discount is for members only while membership is on. A

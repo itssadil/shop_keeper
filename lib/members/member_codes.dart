@@ -294,13 +294,22 @@ Future<bool> verifyMemberCode(
   BuildContext context,
   Map member,
   CodeDelivery delivery, {
-  String title = 'Enter the confirmation code',
+  String title = 'Verify Member',
+  String intro =
+      'Send a 6-digit code to the member, then enter the code they '
+      'received.',
+  String confirmLabel = 'Confirm & Activate',
 }) async {
   final bool? ok = await showDialog<bool>(
     context: context,
     barrierDismissible: false,
-    builder: (_) =>
-        _VerifyCodeDialog(member: member, delivery: delivery, title: title),
+    builder: (_) => _VerifyCodeDialog(
+      member: member,
+      delivery: delivery,
+      title: title,
+      intro: intro,
+      confirmLabel: confirmLabel,
+    ),
   );
   return ok == true;
 }
@@ -310,11 +319,19 @@ class _VerifyCodeDialog extends StatefulWidget {
     required this.member,
     required this.delivery,
     required this.title,
+    required this.intro,
+    required this.confirmLabel,
   });
 
   final Map member;
   final CodeDelivery delivery;
   final String title;
+
+  /// One line under the title saying what this step is for.
+  final String intro;
+
+  /// The main button ("Confirm & Activate").
+  final String confirmLabel;
 
   @override
   State<_VerifyCodeDialog> createState() => _VerifyCodeDialogState();
@@ -345,6 +362,11 @@ class _VerifyCodeDialogState extends State<_VerifyCodeDialog> {
   Timer? _copiedTimer;
   Uri? _link;
   String _message = '';
+
+  /// Message & link details unfolded: as chosen, else only when nothing
+  /// could be opened.
+  bool? _details;
+  bool get _showDetails => _details ?? _failed;
 
   MemberChannel get _channel => _delivery.channel;
   bool get _phone => _channel == MemberChannel.phone;
@@ -550,6 +572,253 @@ class _VerifyCodeDialogState extends State<_VerifyCodeDialog> {
     label: Text(label),
   );
 
+  /// Small grey heading over a section of the dialog.
+  Widget _heading(String text) => Padding(
+    padding: const EdgeInsets.only(bottom: 6),
+    child: Text(
+      text.toUpperCase(),
+      style: TextStyle(
+        fontSize: 11,
+        fontWeight: FontWeight.w700,
+        letterSpacing: 0.8,
+        color: context.pal.textMuted,
+      ),
+    ),
+  );
+
+  /// Who the code is for: name, card number and where the code goes.
+  Widget _summary() {
+    final p = context.pal;
+    final String name = widget.member['name']?.toString().trim() ?? '';
+    final String card = widget.member['barcode']?.toString() ?? '';
+    return Container(
+      key: const Key('member-code-summary'),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: p.surfaceAlt,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: p.border),
+      ),
+      child: Row(
+        children: [
+          CircleAvatar(
+            radius: 20,
+            backgroundColor: p.primary.withValues(alpha: 0.12),
+            child: Text(
+              name.isEmpty ? '?' : name.characters.first.toUpperCase(),
+              style: TextStyle(color: p.primary, fontWeight: FontWeight.w800),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  name,
+                  key: const Key('member-code-name'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 15,
+                    color: p.textPrimary,
+                  ),
+                ),
+                if (card.isNotEmpty)
+                  Text(
+                    'Card $card',
+                    key: const Key('member-code-card'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 12, color: p.textMuted),
+                  ),
+                const SizedBox(height: 2),
+                Row(
+                  children: [
+                    Icon(
+                      _phone ? Icons.phone_iphone_rounded : Icons.email_rounded,
+                      size: 14,
+                      color: p.textMuted,
+                    ),
+                    const SizedBox(width: 4),
+                    Expanded(
+                      child: Text(
+                        _where,
+                        key: const Key('member-code-destination'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 12, color: p.textPrimary),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// The message (code included) and the link, folded away unless asked
+  /// for (or nothing could be opened); Copy Message is always in reach.
+  /// "Copy Message" / "Copy Link" ("Message copied" for a moment); just
+  /// the icon when the dialog is [narrow] (small phones).
+  Widget _copyButton({
+    required String key,
+    required String what,
+    required String text,
+    required IconData icon,
+    required bool narrow,
+  }) {
+    final bool done = _copied == what;
+    final Icon shown = Icon(done ? Icons.check_rounded : icon, size: 16);
+    final String label = done ? '$what copied' : 'Copy $what';
+    if (narrow) {
+      return IconButton(
+        key: Key(key),
+        tooltip: label,
+        onPressed: () => _copy(text, what),
+        icon: shown,
+      );
+    }
+    return TextButton.icon(
+      key: Key(key),
+      onPressed: () => _copy(text, what),
+      icon: shown,
+      label: Text(label),
+    );
+  }
+
+  Widget _detailsBox(Uri? link) => LayoutBuilder(
+    builder: (context, box) =>
+        _detailsContent(link, narrow: box.maxWidth < 300),
+  );
+
+  Widget _detailsContent(Uri? link, {required bool narrow}) {
+    final p = context.pal;
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: p.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: InkWell(
+                  key: const Key('member-code-details'),
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: () => setState(() => _details = !_showDetails),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 10, 4, 10),
+                    child: Row(
+                      children: [
+                        Icon(
+                          _showDetails
+                              ? Icons.expand_less_rounded
+                              : Icons.expand_more_rounded,
+                          size: 20,
+                          color: p.textMuted,
+                        ),
+                        const SizedBox(width: 6),
+                        Flexible(
+                          child: Text(
+                            _showDetails ? 'Hide message' : 'Message & link',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: p.textPrimary,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              _copyButton(
+                key: 'copy-message',
+                what: 'Message',
+                text: _message,
+                icon: Icons.copy_rounded,
+                narrow: narrow,
+              ),
+              const SizedBox(width: 4),
+            ],
+          ),
+          if (_showDetails) ...[
+            Divider(height: 1, color: p.border),
+            Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // The whole message, code included: read it out or paste
+                  // it into WhatsApp / SMS / email on any device.
+                  Container(
+                    key: const Key('member-code-message'),
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: p.surfaceAlt,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: SelectableText(
+                      _message,
+                      style: TextStyle(
+                        fontSize: 13,
+                        height: 1.35,
+                        color: p.textPrimary,
+                      ),
+                    ),
+                  ),
+                  if (link != null) ...[
+                    const SizedBox(height: 10),
+                    Text(switch (_delivery) {
+                      CodeDelivery.whatsApp => 'WhatsApp link',
+                      CodeDelivery.email => 'Email link',
+                      _ => 'SMS link',
+                    }, style: TextStyle(fontSize: 11, color: p.textMuted)),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: InkWell(
+                            key: const Key('member-code-link'),
+                            onTap: () => _open(link),
+                            child: Text(
+                              link.toString(),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: p.primary,
+                                decoration: TextDecoration.underline,
+                              ),
+                            ),
+                          ),
+                        ),
+                        _copyButton(
+                          key: 'copy-link',
+                          what: 'Link',
+                          text: link.toString(),
+                          icon: Icons.link_rounded,
+                          narrow: narrow,
+                        ),
+                      ],
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = context.pal;
@@ -562,271 +831,252 @@ class _VerifyCodeDialogState extends State<_VerifyCodeDialog> {
         : DeviceAppCodeSender.qrPayload(_phoneAddress, _pending!.code);
     return AlertDialog(
       key: const Key('member-code-dialog'),
+      // 420 px of content at most, however long the texts inside.
+      constraints: const BoxConstraints(minWidth: 280, maxWidth: 468),
+      titlePadding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
+      contentPadding: const EdgeInsets.fromLTRB(24, 8, 24, 8),
+      actionsPadding: const EdgeInsets.fromLTRB(24, 8, 24, 20),
       title: Text(widget.title),
-      content: SizedBox(
-        width: 420,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // Send (or send again / switch).
-              Wrap(
-                spacing: 8,
-                runSpacing: 6,
-                children: [
-                  // Send via SMS, with the WhatsApp box right under it.
-                  if (hasPhone)
-                    Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        _sendButton(
-                          key: 'send-via-phone',
-                          selected:
-                              _delivery == CodeDelivery.sms ||
-                              _delivery == CodeDelivery.whatsApp,
-                          icon: Icons.sms_rounded,
-                          label: 'Send via SMS',
-                          onPressed: () => _send(
-                            _whatsApp
-                                ? CodeDelivery.whatsApp
-                                : CodeDelivery.sms,
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 420),
+        child: SizedBox(
+          width: double.maxFinite,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  widget.intro,
+                  key: const Key('member-code-intro'),
+                  style: TextStyle(fontSize: 13, color: p.textMuted),
+                ),
+                const SizedBox(height: 12),
+                _summary(),
+                const SizedBox(height: 16),
+
+                // 1. Send the code (again, or another way).
+                _heading('Send the code'),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.start,
+                  children: [
+                    // Send via SMS, with the WhatsApp box right under it.
+                    if (hasPhone)
+                      Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          _sendButton(
+                            key: 'send-via-phone',
+                            selected:
+                                _delivery == CodeDelivery.sms ||
+                                _delivery == CodeDelivery.whatsApp,
+                            icon: Icons.sms_rounded,
+                            label: 'Send via SMS',
+                            onPressed: () => _send(
+                              _whatsApp
+                                  ? CodeDelivery.whatsApp
+                                  : CodeDelivery.sms,
+                            ),
                           ),
-                        ),
-                        InkWell(
-                          borderRadius: BorderRadius.circular(6),
-                          onTap: _sending
-                              ? null
-                              : () => setState(() => _whatsApp = !_whatsApp),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Checkbox(
-                                key: const Key('whatsapp-toggle'),
-                                value: _whatsApp,
-                                visualDensity: VisualDensity.compact,
-                                onChanged: _sending
-                                    ? null
-                                    : (v) => setState(
-                                        () => _whatsApp = v ?? false,
-                                      ),
-                              ),
-                              Text(
-                                'Send via WhatsApp',
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  color: p.textPrimary,
+                          InkWell(
+                            borderRadius: BorderRadius.circular(6),
+                            onTap: _sending
+                                ? null
+                                : () => setState(() => _whatsApp = !_whatsApp),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Checkbox(
+                                  key: const Key('whatsapp-toggle'),
+                                  value: _whatsApp,
+                                  visualDensity: VisualDensity.compact,
+                                  onChanged: _sending
+                                      ? null
+                                      : (v) => setState(
+                                          () => _whatsApp = v ?? false,
+                                        ),
                                 ),
-                              ),
-                              const SizedBox(width: 8),
-                            ],
+                                Text(
+                                  'Send via WhatsApp',
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    color: p.textPrimary,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                              ],
+                            ),
                           ),
-                        ),
-                      ],
-                    ),
-                  if (ways.contains(MemberChannel.email))
-                    _sendButton(
-                      key: 'send-via-email',
-                      selected: _delivery == CodeDelivery.email,
-                      icon: Icons.email_rounded,
-                      label: 'Send via Email',
-                      onPressed: () => _send(CodeDelivery.email),
-                    ),
-                  if (hasPhone && DeviceAppCodeSender.showsQr)
-                    _sendButton(
-                      key: 'send-via-qr',
-                      selected: _delivery == CodeDelivery.qr,
-                      icon: Icons.qr_code_2_rounded,
-                      label: 'QR Code',
-                      onPressed: () => _send(CodeDelivery.qr),
-                    ),
-                  if (hasPhone && DeviceAppCodeSender.usesWebSmsFallback)
-                    OutlinedButton.icon(
+                        ],
+                      ),
+                    if (ways.contains(MemberChannel.email))
+                      _sendButton(
+                        key: 'send-via-email',
+                        selected: _delivery == CodeDelivery.email,
+                        icon: Icons.email_rounded,
+                        label: 'Send via Email',
+                        onPressed: () => _send(CodeDelivery.email),
+                      ),
+                    if (hasPhone && DeviceAppCodeSender.showsQr)
+                      _sendButton(
+                        key: 'send-via-qr',
+                        selected: _delivery == CodeDelivery.qr,
+                        icon: Icons.qr_code_2_rounded,
+                        label: 'QR Code',
+                        onPressed: () => _send(CodeDelivery.qr),
+                      ),
+                  ],
+                ),
+                // Windows / web: text from Google Messages for web.
+                if (hasPhone && DeviceAppCodeSender.usesWebSmsFallback)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
                       key: const Key('open-google-messages'),
                       onPressed: _sending || !_phone
                           ? null
                           : () => _googleMessages(),
-                      icon: const Icon(Icons.open_in_new_rounded, size: 18),
-                      label: const Text('Google Messages'),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 6),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.only(top: 1, right: 8),
-                    child: _sending
-                        ? const SizedBox(
-                            width: 16,
-                            height: 16,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : Icon(
-                            _failed
-                                ? Icons.error_outline_rounded
-                                : (_delivery == CodeDelivery.qr
-                                      ? Icons.qr_code_scanner_rounded
-                                      : Icons.check_circle_outline_rounded),
-                            size: 18,
-                            color: _failed ? p.danger : p.success,
-                          ),
-                  ),
-                  Expanded(
-                    child: Text(
-                      _status,
-                      key: const Key('member-code-status'),
-                      style: TextStyle(color: statusColor, fontSize: 13),
+                      icon: const Icon(Icons.open_in_new_rounded, size: 16),
+                      label: const Text('No text app? Use Google Messages'),
                     ),
                   ),
-                ],
-              ),
-              if (_showQr && qr != null && DeviceAppCodeSender.showsQr) ...[
-                const SizedBox(height: 10),
-                Center(
-                  // White quiet zone round the code so cameras find it.
-                  child: Container(
-                    key: const Key('member-code-qr'),
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: p.border),
+                const SizedBox(height: 8),
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: (_failed ? p.danger : p.primary).withValues(
+                      alpha: 0.06,
                     ),
-                    child: BarcodeWidget(
-                      barcode: Barcode.qrCode(),
-                      data: qr,
-                      width: 180,
-                      height: 180,
-                      color: Colors.black,
-                      backgroundColor: Colors.white,
-                      drawText: false,
-                    ),
+                    borderRadius: BorderRadius.circular(10),
                   ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  'Scan with an Android or iPhone camera to text the code '
-                  'from that phone.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 11, color: p.textMuted),
-                ),
-              ],
-              if (link != null) ...[
-                const SizedBox(height: 10),
-                Text(switch (_delivery) {
-                  CodeDelivery.whatsApp => 'WhatsApp link',
-                  CodeDelivery.email => 'Email link',
-                  _ => 'SMS link',
-                }, style: TextStyle(fontSize: 11, color: p.textMuted)),
-                Row(
-                  children: [
-                    Expanded(
-                      child: InkWell(
-                        key: const Key('member-code-link'),
-                        onTap: () => _open(link),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.only(top: 1, right: 8),
+                        child: _sending
+                            ? const SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : Icon(
+                                _failed
+                                    ? Icons.error_outline_rounded
+                                    : (_delivery == CodeDelivery.qr
+                                          ? Icons.qr_code_scanner_rounded
+                                          : Icons.check_circle_outline_rounded),
+                                size: 18,
+                                color: _failed ? p.danger : p.success,
+                              ),
+                      ),
+                      Expanded(
                         child: Text(
-                          link.toString(),
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: p.primary,
-                            decoration: TextDecoration.underline,
-                          ),
+                          _status,
+                          key: const Key('member-code-status'),
+                          style: TextStyle(color: statusColor, fontSize: 13),
                         ),
                       ),
-                    ),
-                    TextButton.icon(
-                      key: const Key('copy-link'),
-                      onPressed: () => _copy(link.toString(), 'Link'),
-                      icon: Icon(
-                        _copied == 'Link'
-                            ? Icons.check_rounded
-                            : Icons.link_rounded,
-                        size: 16,
-                      ),
-                      label: Text(
-                        _copied == 'Link' ? 'Link copied' : 'Copy Link',
-                      ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-              ],
-              const SizedBox(height: 8),
-              // The whole message, code included: read it out or paste it
-              // into WhatsApp / SMS / email on any device.
-              Container(
-                key: const Key('member-code-message'),
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: p.surfaceAlt,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: p.border),
-                ),
-                child: SelectableText(
-                  _message,
+                if (_showQr && qr != null && DeviceAppCodeSender.showsQr) ...[
+                  const SizedBox(height: 12),
+                  Center(
+                    // White quiet zone round the code so cameras find it.
+                    child: Container(
+                      key: const Key('member-code-qr'),
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: p.border),
+                      ),
+                      child: BarcodeWidget(
+                        barcode: Barcode.qrCode(),
+                        data: qr,
+                        width: 180,
+                        height: 180,
+                        color: Colors.black,
+                        backgroundColor: Colors.white,
+                        drawText: false,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Scan with an Android or iPhone camera to text the code '
+                    'from that phone.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 11, color: p.textMuted),
+                  ),
+                ],
+                const SizedBox(height: 10),
+                _detailsBox(link),
+                const SizedBox(height: 16),
+
+                // 2. Type the code the member received.
+                _heading('Enter the code'),
+                TextField(
+                  key: const Key('member-code-field'),
+                  controller: _code,
+                  enabled: _pending != null && !_sending,
+                  // Not for the QR code: a phone keyboard would cover it.
+                  autofocus: _delivery != CodeDelivery.qr,
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  maxLength: 6,
+                  textAlign: TextAlign.center,
                   style: TextStyle(
-                    fontSize: 14,
-                    height: 1.35,
+                    fontSize: 24,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 8,
                     color: p.textPrimary,
                   ),
-                ),
-              ),
-              Align(
-                alignment: Alignment.centerRight,
-                child: TextButton.icon(
-                  key: const Key('copy-message'),
-                  onPressed: () => _copy(_message, 'Message'),
-                  icon: Icon(
-                    _copied == 'Message'
-                        ? Icons.check_rounded
-                        : Icons.copy_rounded,
-                    size: 16,
+                  onChanged: (_) {
+                    if (_error != null) setState(() => _error = null);
+                  },
+                  decoration: InputDecoration(
+                    labelText: '6-digit code',
+                    hintText: '000000',
+                    hintStyle: TextStyle(
+                      fontSize: 24,
+                      letterSpacing: 8,
+                      color: p.textMuted.withValues(alpha: 0.4),
+                    ),
+                    floatingLabelBehavior: FloatingLabelBehavior.always,
+                    counterText: '',
+                    border: const OutlineInputBorder(),
+                    error: _error == null
+                        ? null
+                        : Text(
+                            _error!,
+                            key: const Key('member-code-error'),
+                            style: TextStyle(color: p.danger, fontSize: 12),
+                          ),
                   ),
-                  label: Text(
-                    _copied == 'Message' ? 'Message copied' : 'Copy Message',
-                  ),
-                ),
-              ),
-              const SizedBox(height: 4),
-              TextField(
-                key: const Key('member-code-field'),
-                controller: _code,
-                enabled: _pending != null && !_sending,
-                // Not for the QR code: a phone keyboard would cover it.
-                autofocus: _delivery != CodeDelivery.qr,
-                keyboardType: TextInputType.number,
-                maxLength: 6,
-                decoration: const InputDecoration(
-                  labelText: 'Code received',
-                  counterText: '',
-                ),
-                onSubmitted: (_) => _confirm(),
-              ),
-              if (_error != null) ...[
-                const SizedBox(height: 8),
-                Text(
-                  _error!,
-                  key: const Key('member-code-error'),
-                  style: TextStyle(color: p.danger, fontSize: 12),
+                  onSubmitted: (_) => _confirm(),
                 ),
               ],
-            ],
+            ),
           ),
         ),
       ),
       actions: [
         TextButton(
+          key: const Key('member-code-cancel'),
           onPressed: () => Navigator.of(context).pop(false),
           child: const Text('Cancel'),
         ),
-        ElevatedButton(
+        FilledButton(
           key: const Key('member-code-confirm'),
           onPressed: _pending == null || _sending ? null : _confirm,
-          child: const Text('Confirm'),
+          child: Text(widget.confirmLabel),
         ),
       ],
     );

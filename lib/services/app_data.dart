@@ -223,6 +223,8 @@ class AppData with WidgetsBindingObserver {
 
     _restoreCart(namespace);
     _accountLoaded = true;
+    // Bronze / Gold cards past their expiry go back to Blue.
+    Membership.expireDue();
     await saveNow(force: !stored);
     if (legacy != null && await ShopStore.instance.hasData(namespace)) {
       await LocalStore.instance.removeShopData(namespace);

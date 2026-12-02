@@ -61,6 +61,7 @@ class MemberCardInfo {
     this.contact = '',
     this.tier = MemberTier.blue,
     this.brand = Brand.defaultName,
+    this.validThru = '',
   });
 
   final String storeName;
@@ -74,6 +75,10 @@ class MemberCardInfo {
 
   /// The platform's name in the centre of the card ([Brand.name]).
   final String brand;
+
+  /// When a Bronze / Gold card runs out, as on a bank card ("12/27");
+  /// empty for Blue.
+  final String validThru;
 
   /// Card width : height (85.6 mm × 54 mm).
   static const double aspectRatio = 85.6 / 54;

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:shopkeeper/utils/scan_sound_helper.dart';
+import 'package:shopkeeper/utils/scanner_settings.dart';
 
 class InlineBarcodeScannerBox extends StatefulWidget {
   final double height;
@@ -22,7 +23,11 @@ class InlineBarcodeScannerBox extends StatefulWidget {
 }
 
 class _InlineBarcodeScannerBoxState extends State<InlineBarcodeScannerBox> {
-  final MobileScannerController _controller = MobileScannerController();
+  /// Only made where the camera plugin exists: on Windows / Linux even
+  /// creating one logs MissingPluginException / controllerUninitialized.
+  final MobileScannerController? _controller = ScannerSettings.cameraSupported
+      ? MobileScannerController()
+      : null;
   String? _lastCode;
   DateTime? _lastScanTime;
   bool _isClosing = false;
@@ -32,7 +37,7 @@ class _InlineBarcodeScannerBoxState extends State<InlineBarcodeScannerBox> {
     _isClosing = true;
 
     try {
-      await _controller.stop();
+      await _controller?.stop();
     } catch (_) {}
 
     if (mounted) {
@@ -42,8 +47,11 @@ class _InlineBarcodeScannerBoxState extends State<InlineBarcodeScannerBox> {
 
   @override
   void dispose() {
-    unawaited(_controller.stop());
-    unawaited(_controller.dispose());
+    final MobileScannerController? c = _controller;
+    if (c != null) {
+      unawaited(c.stop().catchError((_) {}));
+      unawaited(c.dispose().catchError((_) {}));
+    }
     super.dispose();
   }
 
@@ -70,6 +78,34 @@ class _InlineBarcodeScannerBoxState extends State<InlineBarcodeScannerBox> {
 
   @override
   Widget build(BuildContext context) {
+    final MobileScannerController? controller = _controller;
+    if (controller == null) {
+      return SizedBox(
+        height: widget.height,
+        width: double.infinity,
+        child: Card(
+          key: const Key('scanner-unavailable'),
+          child: Row(
+            children: [
+              const SizedBox(width: 16),
+              const Icon(Icons.no_photography_outlined),
+              const SizedBox(width: 12),
+              const Expanded(
+                child: Text(
+                  "Camera scanning isn't available on this device. "
+                  'Type the barcode or use a USB scanner.',
+                ),
+              ),
+              IconButton(
+                tooltip: 'Close',
+                icon: const Icon(Icons.close),
+                onPressed: _closeScanner,
+              ),
+            ],
+          ),
+        ),
+      );
+    }
     return SizedBox(
       height: widget.height,
       width: double.infinity,
@@ -78,7 +114,7 @@ class _InlineBarcodeScannerBoxState extends State<InlineBarcodeScannerBox> {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            MobileScanner(controller: _controller, onDetect: _onDetect),
+            MobileScanner(controller: controller, onDetect: _onDetect),
             Positioned(
               top: 8,
               right: 8,
@@ -94,7 +130,7 @@ class _InlineBarcodeScannerBoxState extends State<InlineBarcodeScannerBox> {
                         color: Colors.white,
                         size: 18,
                       ),
-                      onPressed: () => _controller.toggleTorch(),
+                      onPressed: () => controller.toggleTorch(),
                     ),
                   ),
                   const SizedBox(width: 6),

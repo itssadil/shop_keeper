@@ -351,6 +351,11 @@ void main() {
       );
       await tester.tap(find.text('open'));
       await tester.pumpAndSettle();
+      // Unfold the message & link details (folded unless nothing opened).
+      if (find.byKey(const Key('member-code-message')).evaluate().isEmpty) {
+        await tester.tap(find.byKey(const Key('member-code-details')));
+        await tester.pumpAndSettle();
+      }
     }
 
     String status(WidgetTester tester) =>

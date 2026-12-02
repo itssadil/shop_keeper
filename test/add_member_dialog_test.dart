@@ -165,4 +165,111 @@ void main() {
     await tester.pumpAndSettle();
     expect(Members.members, isEmpty);
   });
+
+  Future<void> toConfirm(WidgetTester tester, Size size) async {
+    await open(tester, size);
+    await tester.enterText(find.byKey(const Key('member-name')), 'Ann Lee');
+    await tester.enterText(
+      find.byKey(const Key('member-email')),
+      'ann@example.com',
+    );
+    await tester.tap(find.byKey(const Key('member-submit')));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('Confirm New Member: header, summary, delivery, code, actions', (
+    tester,
+  ) async {
+    await toConfirm(tester, const Size(1280, 900));
+    expect(find.text('Confirm New Member'), findsOneWidget);
+    expect(
+      tester.widget<Text>(find.byKey(const Key('member-code-intro'))).data,
+      contains('activate their card'),
+    );
+    // Who and where.
+    expect(
+      tester.widget<Text>(find.byKey(const Key('member-code-name'))).data,
+      'Ann Lee',
+    );
+    expect(
+      tester.widget<Text>(find.byKey(const Key('member-code-card'))).data,
+      startsWith('Card m-'),
+    );
+    expect(
+      tester
+          .widget<Text>(find.byKey(const Key('member-code-destination')))
+          .data,
+      contains('@example.com'),
+    );
+    // Delivery and folded message details with Copy Message in reach.
+    expect(find.byKey(const Key('send-via-email')), findsOneWidget);
+    expect(find.byKey(const Key('copy-message')), findsOneWidget);
+    expect(find.byKey(const Key('member-code-message')), findsNothing);
+    await tester.tap(find.byKey(const Key('member-code-details')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('member-code-message')), findsOneWidget);
+    expect(find.byKey(const Key('copy-link')), findsOneWidget);
+    // The code field.
+    final TextField code = tester.widget<TextField>(
+      find.byKey(const Key('member-code-field')),
+    );
+    expect(code.decoration!.labelText, '6-digit code');
+    expect(code.maxLength, 6);
+    expect(find.text('Cancel'), findsOneWidget);
+    expect(find.text('Confirm & Activate'), findsOneWidget);
+    // No wider than 420 px.
+    expect(
+      tester.getSize(find.byKey(const Key('member-code-field'))).width,
+      lessThanOrEqualTo(420),
+    );
+
+    // A wrong code: an inline error, cleared by typing.
+    final String right = (MemberCodes.sender as _FakeSender).codes.last;
+    await tester.enterText(
+      find.byKey(const Key('member-code-field')),
+      right == '000000' ? '111111' : '000000',
+    );
+    await tester.tap(find.byKey(const Key('member-code-confirm')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('member-code-error')), findsOneWidget);
+    await tester.enterText(find.byKey(const Key('member-code-field')), '1');
+    await tester.pump();
+    expect(find.byKey(const Key('member-code-error')), findsNothing);
+
+    // Cancel: nobody is saved.
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(Members.members, isEmpty);
+  });
+
+  testWidgets('Confirm New Member fits a small phone with the keyboard up', (
+    tester,
+  ) async {
+    await toConfirm(tester, const Size(320, 640));
+    expect(tester.takeException(), isNull);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+    addTearDown(tester.view.resetViewInsets);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.byKey(const Key('member-code-details')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('member-code-field')));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.text('Confirm & Activate'), findsOneWidget);
+  });
+
+  testWidgets('Confirm & Activate with the right code adds the member', (
+    tester,
+  ) async {
+    await toConfirm(tester, const Size(1280, 900));
+    await tester.enterText(
+      find.byKey(const Key('member-code-field')),
+      (MemberCodes.sender as _FakeSender).codes.last,
+    );
+    await tester.tap(find.text('Confirm & Activate'));
+    await tester.pumpAndSettle();
+    expect(Members.members.single['name'], 'Ann Lee');
+    expect(Members.members.single['tier'], anyOf(isNull, 'blue'));
+  });
 }

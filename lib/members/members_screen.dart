@@ -26,6 +26,8 @@ class _MembersScreenState extends State<MembersScreen> {
     super.initState();
     AppData.instance.remoteChanges.addListener(_refresh);
     Membership.policy.addListener(_refresh);
+    // Bronze / Gold cards past their expiry go back to Blue.
+    if (Membership.expireDue() > 0) AppData.instance.saveSoon();
   }
 
   @override
@@ -167,6 +169,12 @@ class _MembersScreenState extends State<MembersScreen> {
                       color: status.isFrozen ? p.warning : p.textMuted,
                     ),
                   ),
+                  if (Membership.expiryLabel(m) case final String ends)
+                    Text(
+                      ends,
+                      key: Key('member-expiry-${m['barcode']}'),
+                      style: TextStyle(fontSize: 12, color: p.textMuted),
+                    ),
                   if (contact.isNotEmpty)
                     Text(
                       contact,
@@ -232,6 +240,12 @@ class _PolicyDialogState extends State<_PolicyDialog> {
   late final TextEditingController _bronzeExtra = _money(_current.bronzeExtra);
   late final TextEditingController _goldPrice = _money(_current.goldPrice);
   late final TextEditingController _goldExtra = _money(_current.goldExtra);
+  late final TextEditingController _bronzeDays = TextEditingController(
+    text: '${_current.bronzeDays}',
+  );
+  late final TextEditingController _goldDays = TextEditingController(
+    text: '${_current.goldDays}',
+  );
   late int _months = _current.months;
   late bool _bronzeOn = _current.bronzeOn;
   late bool _goldOn = _current.goldActive;
@@ -251,6 +265,8 @@ class _PolicyDialogState extends State<_PolicyDialog> {
       _bronzeExtra,
       _goldPrice,
       _goldExtra,
+      _bronzeDays,
+      _goldDays,
     ]) {
       c.dispose();
     }
@@ -272,6 +288,15 @@ class _PolicyDialogState extends State<_PolicyDialog> {
       setState(() => _error = 'Enter numbers of 0 or more.');
       return;
     }
+    final int? bd = int.tryParse(_bronzeDays.text.trim());
+    final int? gd = int.tryParse(_goldDays.text.trim());
+    if ((_bronzeOn && (bd == null || bd < 1)) ||
+        (_bronzeOn && _goldOn && (gd == null || gd < 1))) {
+      setState(
+        () => _error = 'Expiry must be a whole number of days (1 or more).',
+      );
+      return;
+    }
     final String? problem = Membership.setPolicy(
       minSpend: min,
       months: _months,
@@ -281,6 +306,8 @@ class _PolicyDialogState extends State<_PolicyDialog> {
       goldOn: _bronzeOn && _goldOn,
       goldPrice: gp,
       goldExtra: gx,
+      bronzeDays: bd != null && bd > 0 ? bd : null,
+      goldDays: gd != null && gd > 0 ? gd : null,
     );
     if (problem != null) {
       setState(() => _error = problem);
@@ -288,6 +315,25 @@ class _PolicyDialogState extends State<_PolicyDialog> {
     }
     Navigator.of(context).pop(true);
   }
+
+  /// Whole days a Bronze / Gold card lasts before it goes back to Blue.
+  Widget _days(String key, TextEditingController c) => Padding(
+    padding: const EdgeInsets.only(top: 8),
+    child: TextField(
+      key: Key(key),
+      controller: c,
+      keyboardType: TextInputType.number,
+      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+      onChanged: (_) {
+        if (_error != null) setState(() => _error = null);
+      },
+      decoration: const InputDecoration(
+        labelText: 'Expiry (days)',
+        helperText: 'Then the card goes back to Blue.',
+        isDense: true,
+      ),
+    ),
+  );
 
   Widget _number(
     String key,
@@ -373,6 +419,7 @@ class _PolicyDialogState extends State<_PolicyDialog> {
             if (_bronzeOn) ...[
               _number('bronze-price', _bronzePrice, 'Card price ($cur)'),
               _number('bronze-extra', _bronzeExtra, 'Extra % over Blue'),
+              _days('bronze-days', _bronzeDays),
             ],
             SwitchListTile(
               key: const Key('gold-toggle'),
@@ -396,6 +443,7 @@ class _PolicyDialogState extends State<_PolicyDialog> {
             if (_bronzeOn && _goldOn) ...[
               _number('gold-price', _goldPrice, 'Card price ($cur)'),
               _number('gold-extra', _goldExtra, 'Extra % over Bronze'),
+              _days('gold-days', _goldDays),
             ],
             if (_error != null) ...[
               const SizedBox(height: 10),
@@ -442,7 +490,10 @@ Future<Map<String, dynamic>?> registerMember(BuildContext context) async {
     context,
     draft,
     via,
-    title: 'Confirm the new member',
+    title: 'Confirm New Member',
+    intro:
+        'Send a 6-digit code to the new member, then enter it to '
+        'activate their card.',
   );
   if (!ok || !context.mounted) return null;
   // The card number could have been taken (another till) meanwhile.
@@ -709,6 +760,7 @@ Future<bool> applyMemberCard(BuildContext context, String code) async {
     say('No membership card ${code.trim()}.');
     return false;
   }
+  if (Membership.expireIfDue(member)) AppData.instance.saveSoon();
   final MemberStatus status = Membership.statusOf(member);
   if (status.isFrozen) {
     say(
@@ -733,7 +785,11 @@ Future<bool> applyMemberCard(BuildContext context, String code) async {
     context,
     member,
     via,
-    title: 'Confirm ${member['name']}\'s card',
+    title: 'Verify Member',
+    intro:
+        'Send a 6-digit code to the member, then enter it to unlock '
+        'member discounts.',
+    confirmLabel: 'Confirm & Apply',
   );
   if (!ok || !context.mounted) return false;
   Membership.attachToCart(member);

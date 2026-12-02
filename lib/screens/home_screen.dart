@@ -314,8 +314,17 @@ class _HomeScreenState extends State<HomeScreen> {
       final Map<String, dynamic> member =
           Membership.findById(buyer[Membership.idKey]?.toString() ?? '') ??
           buyer;
+      Membership.expireIfDue(member);
+      final MemberTier before = Membership.tierOf(member);
       if (Membership.upgrade(member, cardTier)) {
-        upgraded = '${member['name']} is now a ${cardTier.label} member.';
+        final String until = Membership.formatDay(
+          Membership.expiresAt(member)!,
+        );
+        upgraded = before == cardTier
+            ? "${member['name']}'s ${cardTier.label} card is renewed "
+                  'until $until.'
+            : '${member['name']} is now a ${cardTier.label} member '
+                  'until $until.';
       }
     }
 

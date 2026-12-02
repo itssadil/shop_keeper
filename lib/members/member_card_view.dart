@@ -4,6 +4,7 @@ import 'package:barcode_widget/barcode_widget.dart';
 import 'package:flutter/material.dart';
 import 'package:shopkeeper/branding/brand.dart';
 import 'package:shopkeeper/members/membership.dart';
+import 'package:shopkeeper/services/app_data.dart';
 import 'package:shopkeeper/printing/barcode_label.dart';
 import 'package:shopkeeper/services/store_profile.dart';
 import 'package:shopkeeper/widgets/print_barcode_sheet.dart';
@@ -22,11 +23,24 @@ MemberCardInfo memberCardInfo(Map member, {String? storeName}) {
         : MemberCardInfo.maskEmail(Membership.emailOf(member)),
     tier: Membership.tierOf(member),
     brand: Brand.name,
+    validThru: validThruOf(member),
   );
+}
+
+/// "12/27" for a Bronze / Gold card that runs out in December 2027; ''
+/// for Blue (which never runs out).
+String validThruOf(Map member, {DateTime? now}) {
+  if (Membership.tierOf(member, now: now) == MemberTier.blue) return '';
+  final DateTime? ends = Membership.expiresAt(member);
+  if (ends == null) return '';
+  return '${ends.month.toString().padLeft(2, '0')}/'
+      '${(ends.year % 100).toString().padLeft(2, '0')}';
 }
 
 /// Opens the member's card: the branded preview and printing.
 Future<void> showMemberCardSheet(BuildContext context, Map member) {
+  // An expired Bronze / Gold card shows (and is saved) as Blue.
+  if (Membership.expireIfDue(member)) AppData.instance.saveSoon();
   final MemberCardInfo card = memberCardInfo(member);
   return showPrintBarcodeSheet(
     context,
@@ -183,25 +197,43 @@ class _CardFace extends StatelessWidget {
                         ),
                       ),
                     ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
-                        border: Border.all(color: text, width: 1),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Text(
-                        card.tierTitle,
-                        key: const Key('member-card-tier'),
-                        style: TextStyle(
-                          color: text,
-                          fontSize: 10,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: 1.4,
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            border: Border.all(color: text, width: 1),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(
+                            card.tierTitle,
+                            key: const Key('member-card-tier'),
+                            style: TextStyle(
+                              color: text,
+                              fontSize: 10,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 1.4,
+                            ),
+                          ),
                         ),
-                      ),
+                        if (card.validThru.isNotEmpty) ...[
+                          const SizedBox(height: 4),
+                          Text(
+                            'VALID THRU ${card.validThru}',
+                            key: const Key('member-card-valid-thru'),
+                            style: TextStyle(
+                              color: muted,
+                              fontSize: 8.5,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 0.8,
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
                   ],
                 ),
