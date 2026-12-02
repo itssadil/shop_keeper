@@ -110,7 +110,14 @@ class DeviceAppCodeSender implements MemberCodeSender {
   /// Windows and the web often have no `sms:` handler (Phone Link not set
   /// up): there a failed text falls back to Google Messages for web.
   static bool get usesWebSmsFallback =>
-      kIsWeb || defaultTargetPlatform == TargetPlatform.windows;
+      onWeb || defaultTargetPlatform == TargetPlatform.windows;
+
+  /// Running in a browser ([debugOnWeb] stands in for it in tests).
+  static bool get onWeb => debugOnWeb ?? kIsWeb;
+
+  /// Pretends to run (or not) in a browser, for tests.
+  @visibleForTesting
+  static bool? debugOnWeb;
 
   @override
   Future<String?> send(
@@ -435,6 +442,18 @@ class _VerifyCodeDialogState extends State<_VerifyCodeDialog> {
         d == CodeDelivery.sms &&
         DeviceAppCodeSender.usesWebSmsFallback) {
       await _googleMessages(fallback: true);
+      return;
+    }
+    // A browser reports an sms: link as opened even when no text app
+    // took it, so on the web the QR code is shown as well.
+    if (problem == null && d == CodeDelivery.sms && DeviceAppCodeSender.onWeb) {
+      setState(() {
+        _sending = false;
+        _showQr = true;
+        _status =
+            'If a text app opened, tap Send there. Nothing opened? Scan the '
+            'QR code with a phone to text $_where, or use Google Messages.';
+      });
       return;
     }
     setState(() {

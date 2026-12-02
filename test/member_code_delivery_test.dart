@@ -565,6 +565,36 @@ void main() {
       await tester.pumpAndSettle();
     });
 
+    testWidgets('web: after Send via SMS the QR code shows too', (
+      tester,
+    ) async {
+      DeviceAppCodeSender.debugOnWeb = true;
+      addTearDown(() => DeviceAppCodeSender.debugOnWeb = null);
+      final _Launcher launch = _Launcher(); // browsers always say "opened"
+      MemberCodes.sender = DeviceAppCodeSender(launch: launch.call);
+      await openDialog(tester, CodeDelivery.sms);
+      expect(launch.opened.single.scheme, 'sms');
+      expect(find.byKey(const Key('member-code-qr')), findsOneWidget);
+      expect(find.byKey(const Key('open-google-messages')), findsOneWidget);
+      expect(status(tester), contains('Nothing opened? Scan the QR code'));
+      expect(shownLink(tester), startsWith('sms:'));
+      // Email does not show the QR code.
+      await tester.tap(find.byKey(const Key('send-via-email')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('member-code-qr')), findsNothing);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('not web: a text that opened shows no QR code', (tester) async {
+      MemberCodes.sender = DeviceAppCodeSender(launch: _Launcher().call);
+      await openDialog(tester, CodeDelivery.sms);
+      expect(find.byKey(const Key('member-code-qr')), findsNothing);
+      expect(status(tester), contains('ready in the messaging app'));
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+    });
+
     for (final TargetPlatform platform in [
       TargetPlatform.windows,
       TargetPlatform.android,
