@@ -27,6 +27,33 @@ file, sign-in isn't available (the demo still works).
 
 Optional: `APP_CHECK_WEB_SITE_KEY` (reCAPTCHA v3 site key, see §5).
 
+### Accounts and projects
+
+| | Shopkeeper (the app) | A shop's store (e.g. Sonia Store) |
+|---|---|---|
+| Firebase project | `shopkeeper-pos-8cf87` | `myshop-fc424` |
+| Owner (Google account) | adilbhaia13@gmail.com (developer) | tapader17@gmail.com (the shop) |
+| `.firebaserc` alias | `shopkeeper` | `store-myshop` |
+| Used for | Google sign-in for every user, account documents (`users/{uid}`), the built-in config in `firebase_config.json`, **web hosting and the privacy policy** | that shop's products, sales, cash book… (its Firestore) |
+| Rules file | `firestore.rules` today (the project doubles as a store database, see below) | `firestore.rules` |
+
+- tapader17@gmail.com is an ordinary Shopkeeper **user**: it signs in to the
+  app through the Shopkeeper project like any shop, and owns its own store
+  project. Nothing in the app is tied to that address.
+- `.firebaserc` has no default project on purpose: every `firebase`
+  command names its project (and account), so a store project is never
+  changed by accident. Examples:
+  - web app + policy: `firebase deploy --only hosting --project shopkeeper --account adilbhaia13@gmail.com`
+  - store rules: `firebase deploy --only firestore:rules --project store-myshop --account tapader17@gmail.com`
+- **Authorized sign-in domains** live in the *Shopkeeper* project
+  (Authentication → Settings → Authorized domains), because web sign-in
+  uses its Auth. `localhost`, `shopkeeper-pos-8cf87.firebaseapp.com` and
+  `shopkeeper-pos-8cf87.web.app` are there by default. Add a domain only if
+  the web app is served somewhere else (a custom domain). A store project
+  needs no authorized domains for Shopkeeper: the app reuses the Google
+  credential there, which needs the Shopkeeper Web client ID safelisted
+  (§2).
+
 ---
 
 ## 2. Two databases

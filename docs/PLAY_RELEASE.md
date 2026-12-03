@@ -2,26 +2,33 @@
 
 ## Privacy policy
 
-The policy is `web/privacy.html`. It is built into the web app, so once the
-web build is hosted (e.g. Firebase Hosting) it is at
-`https://<your-domain>/privacy.html`. Use that URL in Play Console →
-App content → Privacy policy, and in the store listing.
+The policy is `web/privacy.html`. It is built into the web app, so it is
+served with the hosted web build at `/privacy.html`. Use that URL in Play
+Console → App content → Privacy policy, and in the store listing.
 
 Privacy and account deletion requests go to **adilbhaia13@gmail.com** (set in the policy's
 section 6 and contact section). Change it there if that address changes.
 
-The web app, with the policy, is on Firebase Hosting for `myshop-fc424`:
+The web app and the policy are hosted on the **Shopkeeper project**
+(`shopkeeper-pos-8cf87`, owned by adilbhaia13@gmail.com), never on a
+shop's store project. Web sign-in runs against that project's Firebase Auth,
+and its own `.web.app` / `.firebaseapp.com` domains are authorized for
+sign-in by default:
 
-- App: https://myshop-fc424.web.app/
-- Policy: https://myshop-fc424.web.app/privacy.html
-- Deletion URL for Play: https://myshop-fc424.web.app/privacy.html#delete
+- App: https://shopkeeper-pos-8cf87.web.app/
+- Policy: https://shopkeeper-pos-8cf87.web.app/privacy.html
+- Deletion URL for Play: https://shopkeeper-pos-8cf87.web.app/privacy.html#delete
 
-Deploy a new build with:
+Deploy a new build (signed in to the Firebase CLI as adilbhaia13@gmail.com;
+`shopkeeper` is the alias in `.firebaserc`):
 
 ```
 flutter build web --release --dart-define-from-file=firebase_config.json
-firebase deploy --only hosting --project myshop-fc424 --account <owner-account>
+firebase deploy --only hosting --project shopkeeper --account adilbhaia13@gmail.com
 ```
+
+See `docs/SETUP.md` → *Accounts and projects* for which account owns
+what.
 
 ## Data safety form (Play Console → App content → Data safety)
 
@@ -33,7 +40,7 @@ Answers that match what the app does today.
 |---|---|
 | Does your app collect or share any of the required user data types? | **Yes** |
 | Is all of the user data collected by your app encrypted in transit? | **Yes** (Firebase uses HTTPS / TLS) |
-| Do you provide a way for users to request that their data is deleted? | **Yes**: in the app (Profile → Account → Delete account) and by email to adilbhaia13@gmail.com. Play also asks for a deletion URL: use `https://myshop-fc424.web.app/privacy.html#delete`. |
+| Do you provide a way for users to request that their data is deleted? | **Yes**: in the app (Profile → Account → Delete account) and by email to adilbhaia13@gmail.com. Play also asks for a deletion URL: use `https://shopkeeper-pos-8cf87.web.app/privacy.html#delete`. |
 
 ### Data types
 
@@ -72,10 +79,11 @@ payments are just a label on the sale).
 
 ## Backups
 
-- **Cloud:** every till syncs the store to Cloud Firestore
-  (`myshop-fc424`, Spark plan). A reinstalled or new device gets the whole
-  store back by signing in. The database has **delete protection** on.
-  Firestore scheduled backups and point-in-time recovery need the Blaze
+- **Cloud:** every till syncs the store to the shop's store database in
+  Cloud Firestore (for Sonia Store: `myshop-fc424`, owned by
+  tapader17@gmail.com, Spark plan). A reinstalled or new device gets the
+  whole store back by signing in. That database has **delete protection**
+  on. Firestore scheduled backups and point-in-time recovery need the Blaze
   plan, so they are **not** set up; the project stays on Spark.
 - **Local (Android and Windows):** Profile → **Backup & restore** →
   *Save backup* writes the whole store (products, discounts, members,
@@ -92,7 +100,8 @@ payments are just a label on the sale).
 ## Handling a deletion request
 
 An in-app request sets `deletionRequestedAt` (and `deletionRequestEmail`)
-on the account document `users/{uid}` in the Shopkeeper database. Email
+on the account document `users/{uid}` in the Shopkeeper database
+(`shopkeeper-pos-8cf87`, Firebase console as adilbhaia13@gmail.com). Email
 requests come to the policy's contact address. Delete within 30 days:
 
 1. **Find requests:** Firebase console → Firestore → `users`, filter

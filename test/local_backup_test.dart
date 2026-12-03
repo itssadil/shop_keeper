@@ -501,12 +501,27 @@ void main() {
       expect(html.toLowerCase(), contains('backup'));
     });
 
+    test('.firebaserc names both projects and has no default', () {
+      final Map rc = jsonDecode(File('.firebaserc').readAsStringSync()) as Map;
+      final Map projects = rc['projects'] as Map;
+      expect(projects['shopkeeper'], 'shopkeeper-pos-8cf87');
+      expect(projects['store-myshop'], 'myshop-fc424');
+      expect(projects.containsKey('default'), isFalse);
+      final Map fb =
+          jsonDecode(File('firebase.json').readAsStringSync()) as Map;
+      expect((fb['hosting'] as Map)['public'], 'build/web');
+    });
+
     test('the release notes describe local backups, not scheduled ones', () {
       final String md = File('docs/PLAY_RELEASE.md').readAsStringSync();
       expect(md, isNot(contains('[CONTACT EMAIL]')));
       expect(md, contains('adilbhaia13@gmail.com'));
       expect(md, contains('Backup & restore'));
       expect(md, contains('Blaze'));
+      // The app and policy are hosted on the Shopkeeper project, where
+      // web sign-in runs, not on a shop's store project.
+      expect(md, contains('https://shopkeeper-pos-8cf87.web.app/privacy.html'));
+      expect(md, isNot(contains('myshop-fc424.web.app')));
     });
   });
 }
