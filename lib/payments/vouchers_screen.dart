@@ -251,6 +251,7 @@ class _SellVoucherDialogState extends State<SellVoucherDialog> {
               prefixText: Currencies.selectedSymbol,
             ),
           ),
+          const SizedBox(height: 12),
           DropdownButtonFormField<String>(
             key: const Key('sell-voucher-method'),
             initialValue: _method,

@@ -342,6 +342,7 @@ class _ReceiveStockDialogState extends State<ReceiveStockDialog> {
                     'In stock now: ${StockAlerts.stockOf(widget.product) ?? 0}',
               ),
             ),
+            const SizedBox(height: 12),
             TextField(
               key: const Key('receive-supplier'),
               controller: _supplier,
@@ -350,6 +351,7 @@ class _ReceiveStockDialogState extends State<ReceiveStockDialog> {
                 labelText: 'Supplier (optional)',
               ),
             ),
+            const SizedBox(height: 12),
             TextField(
               key: const Key('receive-ref'),
               controller: _ref,
@@ -357,6 +359,7 @@ class _ReceiveStockDialogState extends State<ReceiveStockDialog> {
                 labelText: 'Invoice / delivery ref (optional)',
               ),
             ),
+            const SizedBox(height: 12),
             TextField(
               key: const Key('receive-cost'),
               controller: _cost,
@@ -483,6 +486,7 @@ class _AdjustStockDialogState extends State<AdjustStockDialog> {
                 labelText: counting ? 'Counted stock' : 'Units to remove',
               ),
             ),
+            const SizedBox(height: 12),
             TextField(
               key: const Key('adjust-note'),
               controller: _note,
