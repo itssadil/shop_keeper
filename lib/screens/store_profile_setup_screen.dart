@@ -29,7 +29,6 @@ class _StoreProfileSetupScreenState extends State<StoreProfileSetupScreen> {
   late final TextEditingController _prefix;
   late final TextEditingController _address;
   late final TextEditingController _phone;
-  late final TextEditingController _email;
   late final TextEditingController _vat;
   late final TextEditingController _returnDays;
   late final TextEditingController _tax;
@@ -59,11 +58,6 @@ class _StoreProfileSetupScreenState extends State<StoreProfileSetupScreen> {
     );
     _address = TextEditingController(text: pick(profile.address));
     _phone = TextEditingController(text: pick(profile.phone));
-    _email = TextEditingController(
-      text: profile.email.isNotEmpty
-          ? profile.email
-          : (AuthService.instance.currentUser?.email ?? ''),
-    );
     _vat = TextEditingController(text: pick(profile.vatNumber));
     _returnDays = TextEditingController(text: '${profile.returnDays}');
     _tax = TextEditingController(text: _formatNumber(profile.taxPercent));
@@ -101,7 +95,6 @@ class _StoreProfileSetupScreenState extends State<StoreProfileSetupScreen> {
       receiptPrefix: prefix,
       address: _address.text.trim(),
       phone: _phone.text.trim(),
-      email: _email.text.trim(),
       vatNumber: _vat.text.trim(),
       returnDays: int.tryParse(_returnDays.text.trim()) ?? 15,
       taxPercent: double.tryParse(_tax.text.trim()) ?? 0.0,
@@ -261,12 +254,6 @@ class _StoreProfileSetupScreenState extends State<StoreProfileSetupScreen> {
                             controller: _phone,
                             keyboardType: TextInputType.phone,
                             labelText: 'Phone',
-                          ),
-                          _gap(),
-                          ClearableTextField(
-                            controller: _email,
-                            keyboardType: TextInputType.emailAddress,
-                            labelText: 'E-mail',
                           ),
                           _gap(),
                           ClearableTextField(
@@ -465,7 +452,6 @@ class _StoreProfileSetupScreenState extends State<StoreProfileSetupScreen> {
       _prefix,
       _address,
       _phone,
-      _email,
       _vat,
       _returnDays,
       _tax,

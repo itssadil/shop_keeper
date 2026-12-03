@@ -57,4 +57,44 @@ void main() {
     expect(field.controller!.text.length, lessThanOrEqualTo(2));
     expect(field.controller!.text, 'AB');
   });
+
+  testWidgets('store setup has no e-mail field (Google sign-in gives it)', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    await LocalStore.instance.init();
+    StoreProfileState.notifier.value = const StoreProfile();
+    tester.view.physicalSize = const Size(800, 2400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: const StoreProfileSetupScreen(),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('Phone'), findsOneWidget);
+    expect(find.text('E-mail'), findsNothing);
+    expect(find.textContaining('mail'), findsNothing);
+    final Iterable<TextField> fields = tester.widgetList<TextField>(
+      find.byType(TextField),
+    );
+    expect(
+      fields.where((f) => f.keyboardType == TextInputType.emailAddress),
+      isEmpty,
+    );
+  });
+
+  test('profiles no longer keep a store e-mail; old ones still load', () {
+    final StoreProfile old = StoreProfile.fromJson({
+      'name': 'Corner Shop',
+      'phone': '0700',
+      'email': 'shop@example.com',
+    });
+    expect(old.name, 'Corner Shop');
+    expect(old.phone, '0700');
+    expect(old.toJson().containsKey('email'), isFalse);
+  });
 }

@@ -11,7 +11,6 @@ class StoreProfile {
     this.receiptPrefix = 'SK',
     this.address = '',
     this.phone = '',
-    this.email = '',
     this.vatNumber = '',
     this.returnDays = 15,
     this.taxPercent = 7.5,
@@ -27,7 +26,6 @@ class StoreProfile {
   final String receiptPrefix;
   final String address;
   final String phone;
-  final String email;
   final String vatNumber;
   final int returnDays;
 
@@ -88,7 +86,6 @@ class StoreProfile {
     String? receiptPrefix,
     String? address,
     String? phone,
-    String? email,
     String? vatNumber,
     int? returnDays,
     double? taxPercent,
@@ -104,7 +101,6 @@ class StoreProfile {
       receiptPrefix: receiptPrefix ?? this.receiptPrefix,
       address: address ?? this.address,
       phone: phone ?? this.phone,
-      email: email ?? this.email,
       vatNumber: vatNumber ?? this.vatNumber,
       returnDays: returnDays ?? this.returnDays,
       taxPercent: taxPercent ?? this.taxPercent,
@@ -123,7 +119,6 @@ class StoreProfile {
     'receiptPrefix': receiptPrefix,
     'address': address,
     'phone': phone,
-    'email': email,
     'vatNumber': vatNumber,
     'returnDays': returnDays,
     'taxPercent': taxPercent,
@@ -162,7 +157,6 @@ class StoreProfile {
           : cleanPrefix(str('receiptPrefix', d.receiptPrefix)),
       address: str('address', d.address),
       phone: str('phone', d.phone),
-      email: str('email', d.email),
       vatNumber: str('vatNumber', d.vatNumber),
       returnDays: integer('returnDays', d.returnDays),
       taxPercent: dbl('taxPercent', d.taxPercent),
