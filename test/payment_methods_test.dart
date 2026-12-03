@@ -532,6 +532,39 @@ void main() {
       expect(paidWith, 'Mobile Wallet');
     });
 
+    testWidgets('no discount shows as 0.00, not -0.00', (tester) async {
+      Iterable<String> amounts(RegExp r) => tester
+          .widgetList<Text>(find.byType(Text))
+          .map((t) => t.data ?? '')
+          .where(r.hasMatch);
+      final RegExp minusZero = RegExp(r'^-\D*0\.00$');
+      final RegExp minusFive = RegExp(r'^-\D*5\.00$');
+
+      await pump(
+        tester,
+        CartSummaryCard(
+          subtotal: 10,
+          discounts: 0,
+          tax: 0,
+          grandTotal: 10,
+          onCompleteSale: (_, _) {},
+        ),
+      );
+      expect(amounts(minusZero), isEmpty);
+
+      await pump(
+        tester,
+        CartSummaryCard(
+          subtotal: 10,
+          discounts: 5,
+          tax: 0,
+          grandTotal: 5,
+          onCompleteSale: (_, _) {},
+        ),
+      );
+      expect(amounts(minusFive), hasLength(1));
+    });
+
     testWidgets('the method used is on every receipt', (tester) async {
       final ReceiptData data = ReceiptData.fromSale(
         {

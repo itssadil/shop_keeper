@@ -68,3 +68,6 @@ android/build/
 # Built-in Firebase config passed with --dart-define-from-file (see docs/SETUP.md)
 firebase_config.json
 
+
+# Rendered tutorial videos (large binaries)
+/tutorial/

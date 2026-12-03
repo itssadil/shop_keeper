@@ -331,7 +331,9 @@ class _CartSummaryCardState extends State<CartSummaryCard> {
                 ),
                 _buildAmountRow(
                   label: 'Discounts',
-                  value: '-$currency${widget.discounts.toStringAsFixed(2)}',
+                  value:
+                      '${widget.discounts > 0 ? '-' : ''}'
+                      '$currency${widget.discounts.toStringAsFixed(2)}',
                   valueColor: widget.discounts > 0 ? p.success : null,
                 ),
                 ..._memberDiscountRows(currency),
