@@ -20,7 +20,7 @@ Answers that match what the app does today.
 |---|---|
 | Does your app collect or share any of the required user data types? | **Yes** |
 | Is all of the user data collected by your app encrypted in transit? | **Yes** (Firebase uses HTTPS / TLS) |
-| Do you provide a way for users to request that their data is deleted? | **Yes**, by email (see the policy, section 6). Play also asks for a deletion URL: use `https://<your-domain>/privacy.html#delete` or the policy URL. |
+| Do you provide a way for users to request that their data is deleted? | **Yes**: in the app (Profile → Account → Delete account) and by email. Play also asks for a deletion URL: use `https://<your-domain>/privacy.html#delete`. |
 
 ### Data types
 
@@ -47,11 +47,30 @@ payments are just a label on the sale).
 
 - **Ads:** No ads.
 - **Target audience:** 18+ (a business tool).
-- **Account deletion:** Play requires apps where users create an account
-  to let them request deletion inside the app *and* from a web link. The
-  web/email route is in the policy. There is no in-app "Delete account"
-  button yet, and the Firestore rules don't let the app delete sales or
-  cash book records (they are append-only). Deleting an account today is
-  done by the developer in the Firebase console. An in-app request button
-  should be added before publishing on Play.
+- **Account deletion:** in the app (Profile → Account → Delete account)
+  and on the web (`privacy.html#delete`, by email). Play Console → App
+  content → Data deletion: answer that users can request deletion of their
+  account and data, and give the `#delete` URL.
 - **Permissions:** Camera (barcode scanning), Internet.
+
+## Handling a deletion request
+
+An in-app request sets `deletionRequestedAt` (and `deletionRequestEmail`)
+on the account document `users/{uid}` in the Shopkeeper database. Email
+requests come to the policy's contact address. Delete within 30 days:
+
+1. **Find requests:** Firebase console → Firestore → `users`, filter
+   `deletionRequestedAt` is not null (or check the inbox for emails).
+2. **Delete the store data** (sales and cash book can't be deleted by the
+   app, so this is done with admin rights, which bypass the rules):
+
+   ```
+   firebase firestore:delete "users/<uid>" --recursive --project <store-project-id>
+   ```
+
+   If the store database is a different project from the Shopkeeper
+   database, run it for both projects. A shop that uses its own Firebase
+   project deletes its store data there itself.
+3. **Delete the sign-in:** Firebase console → Authentication → Users →
+   find the email → Delete account.
+4. **Confirm** to the requester's email that it's done.

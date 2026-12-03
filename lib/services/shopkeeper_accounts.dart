@@ -21,6 +21,7 @@ class ShopkeeperAccount {
     this.storeSetupComplete = false,
     this.storeDatabases = const {},
     this.legacyPaymentMethods = const [],
+    this.deletionRequestedAt,
   });
 
   final String uid;
@@ -38,6 +39,13 @@ class ShopkeeperAccount {
   /// Payment methods an older version kept here (`appSettings`). They now
   /// live in the store database; this is read once to move them there.
   final List<String> legacyPaymentMethods;
+
+  /// When the owner asked (in Profile → Account) for this account and its
+  /// store data to be deleted; null when not asked. The developer deletes
+  /// it within 30 days (see docs/PLAY_RELEASE.md).
+  final DateTime? deletionRequestedAt;
+
+  bool get deletionRequested => deletionRequestedAt != null;
 
   /// This Google account already has a store.
   bool get isRegistered => storeSetupComplete || profile.setupComplete;
@@ -75,6 +83,7 @@ class ShopkeeperAccount {
     final dynamic rawProfile = data['storeProfile'];
     final dynamic rawDbs = data['storeDatabases'];
     final dynamic rawSettings = data['appSettings'];
+    final dynamic rawDeletion = data[ShopkeeperAccounts.deletionRequestedKey];
     return ShopkeeperAccount(
       uid: uid,
       email: data['email']?.toString() ?? '',
@@ -96,6 +105,11 @@ class ShopkeeperAccount {
           for (final dynamic m in rawSettings['paymentMethods'] as List)
             if (m.toString().trim().isNotEmpty) m.toString(),
       ],
+      deletionRequestedAt: rawDeletion is Timestamp
+          ? rawDeletion.toDate()
+          : rawDeletion is DateTime
+          ? rawDeletion
+          : DateTime.tryParse(rawDeletion?.toString() ?? ''),
     );
   }
 }
@@ -120,6 +134,9 @@ class ShopkeeperAccounts {
   static final ShopkeeperAccounts instance = ShopkeeperAccounts._();
 
   static const Duration _timeout = Duration(seconds: 20);
+
+  /// Set on the account document when the owner asks for deletion.
+  static const String deletionRequestedKey = 'deletionRequestedAt';
 
   /// Key for this device's platform in [ShopkeeperAccount.storeDatabases].
   static String get platformKey =>
@@ -224,6 +241,32 @@ class ShopkeeperAccounts {
     await _doc(_requireDb(), uid).update({
       'appSettings': FieldValue.delete(),
     }).timeout(_timeout);
+  }
+
+  /// Asks for the account [uid] and its store data to be deleted. Marks the
+  /// account document, which the developer checks (Firebase console:
+  /// users where deletionRequestedAt is set). Returns when it was asked.
+  Future<DateTime> requestDeletion(
+    String uid, {
+    String email = '',
+    DateTime? now,
+  }) async {
+    final DateTime at = now ?? DateTime.now();
+    await _doc(_requireDb(), uid).set({
+      deletionRequestedKey: Timestamp.fromDate(at),
+      'deletionRequestEmail': email,
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true)).timeout(_timeout);
+    return at;
+  }
+
+  /// Withdraws a deletion request.
+  Future<void> cancelDeletion(String uid) async {
+    await _doc(_requireDb(), uid).set({
+      deletionRequestedKey: FieldValue.delete(),
+      'deletionRequestEmail': FieldValue.delete(),
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true)).timeout(_timeout);
   }
 
   /// Starts saving and receiving profile changes for [uid].

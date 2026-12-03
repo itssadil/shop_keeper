@@ -9,10 +9,12 @@ import 'package:shopkeeper/services/shopkeeper_accounts.dart';
 import 'package:shopkeeper/theme/app_theme.dart';
 import 'package:shopkeeper/theme/app_widgets.dart';
 import 'package:shopkeeper/widgets/account_avatar.dart';
+import 'package:shopkeeper/widgets/delete_account_dialog.dart';
 import 'package:shopkeeper/widgets/google_mark.dart';
 
 /// Profile-tab card: who is signed in, cloud backup state, and the account
-/// actions (edit store, switch account, sign out, Firebase settings).
+/// actions (edit store, switch account, sign out, Firebase settings,
+/// delete account).
 class AccountSyncCard extends StatefulWidget {
   const AccountSyncCard({super.key});
 
@@ -260,6 +262,26 @@ class _AccountSyncCardState extends State<AccountSyncCard> {
                 icon: const Icon(Icons.settings_rounded, size: 18),
                 label: const Text('Firebase settings'),
               ),
+              if (signedIn)
+                TextButton.icon(
+                  key: const Key('delete-account-button'),
+                  onPressed: _busy
+                      ? null
+                      : () => showDeleteAccountDialog(
+                          context,
+                          uid: user.uid,
+                          email: user.email ?? '',
+                        ),
+                  icon: Icon(
+                    Icons.delete_forever_outlined,
+                    size: 18,
+                    color: p.danger,
+                  ),
+                  label: Text(
+                    'Delete account',
+                    style: TextStyle(color: p.danger),
+                  ),
+                ),
             ],
           ),
         ],
