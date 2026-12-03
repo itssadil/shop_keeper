@@ -36,6 +36,20 @@ class _DataItem {
       '${Currencies.selectedSymbol}'
       '${ProductPricingHelper.toDouble(v, 0).toStringAsFixed(2)}';
 
+  /// "3 items": units sold, not counting discount lines.
+  static String _itemsLabel(Map sale) {
+    final dynamic items = sale['items'];
+    int units = 0;
+    if (items is List) {
+      for (final dynamic i in items) {
+        if (i is Map && !ProductPricingHelper.isDiscountRow(i)) {
+          units += ProductPricingHelper.safeQuantity(i);
+        }
+      }
+    }
+    return '$units ${units == 1 ? 'item' : 'items'}';
+  }
+
   static String _cashLabel(CashEntryType t) => switch (t) {
     CashEntryType.shiftOpen => 'Shift opened',
     CashEntryType.shiftClose => 'Shift closed',
@@ -63,7 +77,7 @@ class _DataItem {
                   '${_money(s['grandTotal'] ?? s['total'])}',
               subtitle:
                   '${ReceiptData.formatDate(DataCleanup.soldAt(s))} · '
-                  '${(s['items'] is List) ? (s['items'] as List).length : 0} items',
+                  '${_itemsLabel(s)}',
               deletable: DataCleanup.canDeleteSale(s, now: now),
               whyNot: 'Less than a month old',
               saleId: SyncLogic.saleId(s),

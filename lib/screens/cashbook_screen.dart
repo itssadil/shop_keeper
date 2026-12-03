@@ -30,9 +30,11 @@ class _CashbookScreenState extends State<CashbookScreen> {
 
   String _money(double v) {
     final String cur = Currencies.selectedSymbol;
-    return v < 0
-        ? '-$cur${(-v).toStringAsFixed(2)}'
-        : '$cur${v.toStringAsFixed(2)}';
+    // Rounding then + 0.0 turns -0.0 into 0.0, so nothing shows "-0.00".
+    final double r = (v * 100).roundToDouble() / 100 + 0.0;
+    return r < 0
+        ? '-$cur${(-r).toStringAsFixed(2)}'
+        : '$cur${r.toStringAsFixed(2)}';
   }
 
   String _time(DateTime d) => ReceiptData.formatDate(d);

@@ -35,6 +35,9 @@ class _DeleteAccountDialogState extends State<DeleteAccountDialog> {
   DateTime? _requestedAt;
   String? _problem;
 
+  /// Set after the request is withdrawn here, to say so.
+  bool _withdrawn = false;
+
   ShopkeeperAccounts get _accounts => ShopkeeperAccounts.instance;
 
   @override
@@ -93,7 +96,12 @@ class _DeleteAccountDialogState extends State<DeleteAccountDialog> {
       widget.uid,
       email: widget.email,
     );
-    if (mounted) setState(() => _requestedAt = at);
+    if (mounted) {
+      setState(() {
+        _requestedAt = at;
+        _withdrawn = false;
+      });
+    }
   });
 
   Future<void> _cancelRequest() => _run(() async {
@@ -101,6 +109,7 @@ class _DeleteAccountDialogState extends State<DeleteAccountDialog> {
     if (mounted) {
       setState(() {
         _requestedAt = null;
+        _withdrawn = true;
         _confirm.clear();
       });
     }
@@ -139,6 +148,14 @@ class _DeleteAccountDialogState extends State<DeleteAccountDialog> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        if (_withdrawn) ...[
+          Text(
+            'Deletion request withdrawn: your account and store data stay.',
+            key: const Key('delete-account-withdrawn'),
+            style: TextStyle(color: p.success, fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 10),
+        ],
         const Text(
           'This asks us to permanently delete your Shopkeeper account and '
           'all of its store data: products, stock, sales and receipts, the '

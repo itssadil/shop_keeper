@@ -465,13 +465,24 @@ void main() {
     ) async {
       await tester.runAsync(() => data.useAccount(ns));
       History.historyNotifier.value = [
-        sale('NEW-1', recent),
-        sale('OLD-1', old),
+        // A discount line isn't counted as an item.
+        sale('NEW-1', recent)
+          ..['items'] = [
+            {'name': 'Tea', 'barcode': 'T1', 'price': 5, 'quantity': 1},
+            {'type': 'discount', 'name': 'Fiver', 'barcode': 'D1'},
+          ],
+        sale('OLD-1', old)
+          ..['items'] = [
+            {'name': 'Tea', 'barcode': 'T1', 'price': 5, 'quantity': 3},
+          ],
       ];
       await pump(
         tester,
         const StoreDataCategoryScreen(category: DataCategory.sales),
       );
+      expect(find.textContaining('· 1 item'), findsOneWidget);
+      expect(find.textContaining('· 3 items'), findsOneWidget);
+      expect(find.textContaining('2 items'), findsNothing);
       // Newest first: NEW-1 is row 0.
       IconButton del(int i) =>
           tester.widget(find.byKey(Key('store-data-delete-$i')));

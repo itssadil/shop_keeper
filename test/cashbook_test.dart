@@ -133,6 +133,29 @@ void main() {
       expect(report.payment.last.value, '-£12.00');
       expect(report.headerLines.first, contains('(Z)'));
     });
+
+    test('a quiet shift never shows "-0.00"', () {
+      final quiet = summarizeShift(
+        shift: shift,
+        entries: entries
+            .where(
+              (e) =>
+                  e.type == CashEntryType.shiftOpen ||
+                  e.type == CashEntryType.shiftClose,
+            )
+            .toList(),
+        sales: const [],
+      );
+      final report = buildShiftReport(quiet, currencySymbol: '£');
+      final lines = [
+        for (final section in report.sections)
+          for (final row in section.rows) row.label,
+      ];
+      expect(lines, contains('Refunded / voided: £0.00'));
+      expect(lines, contains('Cash out: £0.00'));
+      expect(lines, contains('Expenses: £0.00'));
+      expect(lines.where((l) => l.contains('-£0.00')), isEmpty);
+    });
   });
 
   group('CashBook store', () {

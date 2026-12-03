@@ -120,6 +120,31 @@ void main() {
       expect(back!.$1, PaymentMethods.all);
       expect(back.$2, PaymentMethods.updatedAt);
     });
+
+    test('the retired Gift Voucher method is dropped from saved lists', () {
+      final String saved = PaymentMethods.encode([
+        PaymentMethod.named('Cash'),
+        PaymentMethod.named('Gift Voucher'),
+        PaymentMethod.named('Card'),
+      ], DateTime.utc(2026, 1, 1));
+      final (List<PaymentMethod>, DateTime)? back = PaymentMethods.decode(
+        saved,
+      );
+      expect([for (final m in back!.$1) m.name], ['Cash', 'Card']);
+      // Only the retired one: the store falls back to the starter list.
+      expect(
+        PaymentMethods.decode(
+          PaymentMethods.encode([PaymentMethod.named('Gift Voucher')]),
+        ),
+        isNull,
+      );
+      // However a list is loaded (e.g. rebuilt from old sales), it's gone.
+      PaymentMethods.load(
+        PaymentMethods.starterList(const ['Gift Voucher', 'Cheque']),
+        PaymentMethods.unsetStamp,
+      );
+      expect(PaymentMethods.methods, ['Cash', 'Card', 'Cheque']);
+    });
   });
 
   group('Saved with the store', () {

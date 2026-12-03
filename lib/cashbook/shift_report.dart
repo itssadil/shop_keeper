@@ -14,8 +14,13 @@ ReceiptData buildShiftReport(
 }) {
   final StoreProfile store = profile ?? StoreProfileState.current;
   final String cur = currencySymbol ?? Currencies.selectedSymbol;
-  String money(double v) =>
-      v < 0 ? '-$cur${(-v).toStringAsFixed(2)}' : '$cur${v.toStringAsFixed(2)}';
+  String money(double v) {
+    // Rounding then + 0.0 turns -0.0 into 0.0, so nothing shows "-0.00".
+    final double r = (v * 100).roundToDouble() / 100 + 0.0;
+    return r < 0
+        ? '-$cur${(-r).toStringAsFixed(2)}'
+        : '$cur${r.toStringAsFixed(2)}';
+  }
 
   final List<String> methods = s.methods.toList()..sort();
   final List<ReceiptRow> byMethod = [

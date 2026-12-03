@@ -241,7 +241,8 @@ class _HistoryScreenState extends State<HistoryScreen> {
                             if (receiptBarcode.isNotEmpty) ...[
                               const SizedBox(height: 2),
                               Text(
-                                'code: $receiptBarcode  •  $itemCount items',
+                                'code: $receiptBarcode  •  $itemCount '
+                                '${itemCount == 1 ? 'item' : 'items'}',
                                 style: TextStyle(
                                   fontSize: 11,
                                   color: p.textMuted,

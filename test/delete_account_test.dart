@@ -95,6 +95,7 @@ void main() {
     await tester.tap(find.byKey(const Key('delete-account-withdraw')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('delete-account-ask')), findsOneWidget);
+    expect(find.byKey(const Key('delete-account-withdrawn')), findsOneWidget);
     expect((await accounts.fetch(uid))!.deletionRequested, isFalse);
   });
 

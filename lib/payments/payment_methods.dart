@@ -33,11 +33,7 @@ class PaymentMethod {
     enabled: enabled ?? this.enabled,
   );
 
-  Map<String, dynamic> toJson() => {
-    'id': id,
-    'name': name,
-    'enabled': enabled,
-  };
+  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'enabled': enabled};
 
   static PaymentMethod? fromJson(dynamic json) {
     if (json is String && json.trim().isNotEmpty) {
@@ -113,6 +109,11 @@ class PaymentMethods {
     return Icons.payment_outlined;
   }
 
+  /// Ids of methods the app no longer offers, dropped when a saved list is
+  /// read: "Gift Voucher" was a preset tied to gift vouchers, which were
+  /// removed (past sales keep the name).
+  static const Set<String> retiredIds = {'gift-voucher'};
+
   /// What a new store starts with.
   static const List<String> starter = ['Cash', 'Card'];
 
@@ -157,9 +158,11 @@ class PaymentMethods {
 
   /// Replaces the list (loading a store, or a change from another device).
   static void load(List<PaymentMethod> list, DateTime stamp) {
-    notifier.value = List.unmodifiable(
-      list.isEmpty ? starterList() : list,
-    );
+    final List<PaymentMethod> kept = [
+      for (final PaymentMethod m in list)
+        if (!retiredIds.contains(m.id)) m,
+    ];
+    notifier.value = List.unmodifiable(kept.isEmpty ? starterList() : kept);
     _updatedAt = stamp;
   }
 
@@ -181,7 +184,10 @@ class PaymentMethods {
       final dynamic list = data is Map ? data['methods'] : data;
       if (list is! List) return null;
       final List<PaymentMethod> methods = [
-        for (final dynamic m in list) ?PaymentMethod.fromJson(m),
+        for (final dynamic m in list)
+          if (PaymentMethod.fromJson(m) case final PaymentMethod method
+              when !retiredIds.contains(method.id))
+            method,
       ];
       if (methods.isEmpty) return null;
       final DateTime stamp = data is Map
@@ -223,7 +229,8 @@ class PaymentMethods {
     }
     String id = PaymentMethod.idFor(clean);
     if (id.isEmpty || all.any((m) => m.id == id)) {
-      id = '${id.isEmpty ? 'method' : id}-${DateTime.now().millisecondsSinceEpoch}';
+      id =
+          '${id.isEmpty ? 'method' : id}-${DateTime.now().millisecondsSinceEpoch}';
     }
     _save([...all, PaymentMethod(id: id, name: clean)]);
   }
@@ -280,7 +287,8 @@ class PaymentMethods {
       throw PaymentMethodException('"$clean" is already a payment method.');
     }
     _save([
-      for (final PaymentMethod m in all) m.id == id ? m.copyWith(name: clean) : m,
+      for (final PaymentMethod m in all)
+        m.id == id ? m.copyWith(name: clean) : m,
     ]);
   }
 
