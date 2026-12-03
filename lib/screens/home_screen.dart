@@ -273,6 +273,18 @@ class _HomeScreenState extends State<HomeScreen> {
     String paymentMethod, {
     List<TenderPart>? tenders,
   }) async {
+    // "Gift Voucher" and similar methods only through a checked voucher
+    // code (the split payment dialog), never on the method's name alone.
+    if (tenders == null && Vouchers.isVoucherLikeMethod(paymentMethod)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Enter the voucher code to take a voucher payment.',
+          ),
+        ),
+      );
+      return;
+    }
     // A Bronze / Gold card being bought needs the member it is for.
     final MemberTier? cardTier = Membership.cardTierIn(Cart.cart);
     if (cardTier != null && Cart.member == null) {

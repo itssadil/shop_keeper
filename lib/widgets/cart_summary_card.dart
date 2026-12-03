@@ -7,6 +7,7 @@ import 'package:shopkeeper/members/membership.dart';
 import 'package:shopkeeper/payments/payment_methods.dart';
 import 'package:shopkeeper/payments/split_payment.dart';
 import 'package:shopkeeper/payments/split_payment_dialog.dart';
+import 'package:shopkeeper/payments/vouchers.dart';
 import 'package:shopkeeper/utils/lists.dart';
 import 'package:shopkeeper/utils/product_pricing_helper.dart';
 import 'package:shopkeeper/theme/app_theme.dart';
@@ -281,6 +282,18 @@ class _CartSummaryCardState extends State<CartSummaryCard> {
         : availableMethods.first;
 
     final bool isCash = activeMethod.toLowerCase() == 'cash';
+    final bool voucherPicked =
+        widget.onCompleteSplitSale != null &&
+        Vouchers.isVoucherLikeMethod(activeMethod);
+    Future<void> openSplit() async {
+      final List<TenderPart>? parts = await showSplitPayment(
+        context,
+        total: widget.grandTotal,
+        memberId: Cart.member?[Membership.idKey]?.toString() ?? '',
+      );
+      if (parts != null) widget.onCompleteSplitSale!(parts);
+    }
+
     final double parsedTendered =
         double.tryParse(_tenderedController.text.trim()) ?? 0.0;
     final bool isShortCash =
@@ -640,17 +653,7 @@ class _CartSummaryCardState extends State<CartSummaryCard> {
             const SizedBox(height: 10),
             OutlinedButton.icon(
               key: const Key('split-payment'),
-              onPressed: widget.grandTotal <= 0
-                  ? null
-                  : () async {
-                      final List<TenderPart>? parts = await showSplitPayment(
-                        context,
-                        total: widget.grandTotal,
-                        memberId:
-                            Cart.member?[Membership.idKey]?.toString() ?? '',
-                      );
-                      if (parts != null) widget.onCompleteSplitSale!(parts);
-                    },
+              onPressed: widget.grandTotal <= 0 ? null : openSplit,
               icon: const Icon(Icons.call_split_rounded, size: 18),
               label: const Text('Split payment / gift voucher'),
             ),
@@ -658,14 +661,26 @@ class _CartSummaryCardState extends State<CartSummaryCard> {
           const SizedBox(height: 14),
           SizedBox(
             height: 46,
-            child: ElevatedButton.icon(
-              onPressed: isShortCash
-                  ? null
-                  : () =>
-                        widget.onCompleteSale(effectiveTendered, activeMethod),
-              icon: const Icon(Icons.receipt_long),
-              label: const Text('Print Receipt & Complete Sale'),
-            ),
+            child: voucherPicked
+                // A "Gift Voucher" style method: check and use a real
+                // voucher (and take any rest another way) instead of
+                // completing the sale on the name alone.
+                ? ElevatedButton.icon(
+                    key: const Key('voucher-checkout'),
+                    onPressed: widget.grandTotal <= 0 ? null : openSplit,
+                    icon: const Icon(Icons.card_giftcard_rounded),
+                    label: const Text('Enter voucher code'),
+                  )
+                : ElevatedButton.icon(
+                    onPressed: isShortCash
+                        ? null
+                        : () => widget.onCompleteSale(
+                            effectiveTendered,
+                            activeMethod,
+                          ),
+                    icon: const Icon(Icons.receipt_long),
+                    label: const Text('Print Receipt & Complete Sale'),
+                  ),
           ),
         ],
       ),

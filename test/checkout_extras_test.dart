@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shopkeeper/cart/quick_keys.dart';
 import 'package:shopkeeper/cart/weighed_items.dart';
+import 'package:shopkeeper/payments/payment_methods.dart';
 import 'package:shopkeeper/payments/refund_tenders.dart';
 import 'package:shopkeeper/payments/split_payment.dart';
 import 'package:shopkeeper/payments/vouchers.dart';
@@ -395,6 +396,87 @@ void main() {
       await tester.tap(key);
       await settle(tester);
       expect((Cart.cart.single as Map)['quantity'], 2);
+    });
+  });
+
+  group('"Gift Voucher" as a payment method', () {
+    tearDown(PaymentMethods.reset);
+
+    test('voucher-like names are recognised and kept out of plain lists', () {
+      for (final String m in [
+        'Gift Voucher',
+        'gift voucher',
+        'Gift card',
+        'Store Credit',
+      ]) {
+        expect(Vouchers.isVoucherLikeMethod(m), isTrue, reason: m);
+      }
+      for (final String m in ['Cash', 'Card', 'Contactless', 'bKash']) {
+        expect(Vouchers.isVoucherLikeMethod(m), isFalse, reason: m);
+      }
+      expect(Vouchers.plainMethods(['Cash', 'Gift Voucher', 'Card']), [
+        'Cash',
+        'Card',
+      ]);
+      expect(Vouchers.plainMethods(['Gift Voucher']), ['Cash']);
+    });
+
+    testWidgets('picking it asks for a voucher code instead of completing '
+        'the sale', (tester) async {
+      PaymentMethods.load([
+        PaymentMethod.named('Cash'),
+        PaymentMethod.named('Card'),
+        PaymentMethod.named('Gift Voucher'),
+      ], DateTime(2026, 12, 3));
+      final Voucher gift = Vouchers.issue(kind: VoucherKind.gift, amount: 100);
+      Cart.cart.add({
+        ...product('Shoes', 'SH1', 50),
+        'quantity': 1,
+        'isSelected': true,
+      });
+      await pumpScreen(tester, const HomeScreen());
+      final Finder chip = find.widgetWithText(ChoiceChip, 'Gift Voucher');
+      await tester.ensureVisible(chip);
+      await tester.tap(chip);
+      await settle(tester);
+
+      expect(find.text('Print Receipt & Complete Sale'), findsNothing);
+      final Finder enter = find.byKey(const Key('voucher-checkout'));
+      expect(enter, findsOneWidget);
+      await tester.ensureVisible(enter);
+      await tester.tap(enter);
+      await settle(tester);
+      expect(find.byKey(const Key('split-dialog')), findsOneWidget);
+      expect(History.historyNotifier.value, isEmpty);
+
+      // The method list in the dialog has no plain "Gift Voucher".
+      await tester.tap(find.byKey(const Key('split-method')));
+      await settle(tester);
+      final Iterable<String?> offered = tester
+          .widgetList<DropdownMenuItem<String>>(
+            find.byType(DropdownMenuItem<String>),
+          )
+          .map((i) => i.value);
+      expect(offered, contains('Card'));
+      expect(offered, isNot(contains('Gift Voucher')));
+      await tester.tap(find.text('Card').last);
+      await settle(tester);
+
+      await tester.enterText(find.byKey(const Key('voucher-code')), gift.code);
+      await tester.tap(find.byKey(const Key('voucher-apply')));
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('split-confirm')));
+      await settle(tester);
+      if (find.text('Done').evaluate().isNotEmpty) {
+        await tester.tap(find.text('Done'));
+        await settle(tester);
+      }
+
+      final TenderPart paid = SalePayments.of(onlySale()).single;
+      expect(paid.method, Vouchers.giftMethod);
+      expect(paid.voucherCode, gift.code);
+      expect(paid.amount, 55);
+      expect(Vouchers.find(gift.code)!.balance, 45);
     });
   });
 

@@ -37,9 +37,9 @@ class _SplitPaymentDialogState extends State<SplitPaymentDialog> {
   final List<TenderPart> _parts = [];
   final TextEditingController _amount = TextEditingController();
   final TextEditingController _code = TextEditingController();
-  late String _method = PaymentMethods.methods.contains('Cash')
-      ? 'Cash'
-      : PaymentMethods.methods.first;
+  // Vouchers go through the code box above, never as a plain method.
+  final List<String> _methods = Vouchers.plainMethods(PaymentMethods.methods);
+  late String _method = _methods.contains('Cash') ? 'Cash' : _methods.first;
   String? _problem;
 
   @override
@@ -221,10 +221,11 @@ class _SplitPaymentDialogState extends State<SplitPaymentDialog> {
                           isDense: true,
                         ),
                         items: [
-                          for (final String m in PaymentMethods.methods)
+                          for (final String m in _methods)
                             DropdownMenuItem(value: m, child: Text(m)),
                         ],
-                        onChanged: (m) => setState(() => _method = m ?? _method),
+                        onChanged: (m) =>
+                            setState(() => _method = m ?? _method),
                       ),
                     ),
                     const SizedBox(width: 8),

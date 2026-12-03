@@ -193,6 +193,27 @@ class Vouchers {
   static bool isVoucherMethod(String method) =>
       method == giftMethod || method == creditMethod;
 
+  /// True for payment methods the shop added that mean a voucher ("Gift
+  /// Voucher", "Gift card", "Store credit"...). Taking one of those as a
+  /// plain tender would complete a sale without checking or using any
+  /// voucher, so checkout sends them to the voucher check instead.
+  static bool isVoucherLikeMethod(String method) {
+    final String m = method.toLowerCase().trim();
+    return m.contains('voucher') ||
+        m.contains('gift card') ||
+        m.contains('giftcard') ||
+        m.contains('store credit');
+  }
+
+  /// [methods] without the voucher-like ones (never empty: Cash then).
+  static List<String> plainMethods(List<String> methods) {
+    final List<String> plain = [
+      for (final String m in methods)
+        if (!isVoucherLikeMethod(m)) m,
+    ];
+    return plain.isEmpty ? const ['Cash'] : plain;
+  }
+
   static void load(dynamic json) {
     all.value = [
       if (json is List)
