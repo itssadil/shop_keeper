@@ -73,13 +73,26 @@ class _FirebaseSettingsScreenState extends State<FirebaseSettingsScreen> {
   );
 
   Future<void> _pasteSnippet() async {
-    final ClipboardData? data = await Clipboard.getData(Clipboard.kTextPlain);
-    final String text = data?.text ?? '';
-    final FirebaseUserConfig? parsed = FirebaseUserConfig.tryParseSnippet(text);
+    // Reading the clipboard can be refused (e.g. by the browser); then the
+    // snippet is pasted into a box instead.
+    String text = '';
+    try {
+      final ClipboardData? data = await Clipboard.getData(Clipboard.kTextPlain);
+      text = data?.text ?? '';
+    } catch (_) {
+      text = '';
+    }
+    FirebaseUserConfig? parsed = FirebaseUserConfig.tryParseSnippet(text);
     if (!mounted) return;
     if (parsed == null) {
+      final String? typed = await _askForSnippet();
+      if (!mounted || typed == null) return;
+      parsed = FirebaseUserConfig.tryParseSnippet(typed);
+    }
+    if (parsed == null) {
       setState(() {
-        _error = 'The clipboard does not contain a Firebase config snippet. '
+        _error =
+            'The clipboard does not contain a Firebase config snippet. '
             'Copy the "firebaseConfig = { ... }" block from the Firebase '
             'console first.';
         _success = null;
@@ -87,12 +100,18 @@ class _FirebaseSettingsScreenState extends State<FirebaseSettingsScreen> {
       return;
     }
     setState(() {
-      _fill(parsed);
+      _fill(parsed!);
       _showOptional = true;
       _error = null;
       _success = 'Filled in from the clipboard. Check the values, then save.';
     });
   }
+
+  /// A box to paste the snippet into (Ctrl+V / long-press → Paste).
+  Future<String?> _askForSnippet() => showDialog<String>(
+    context: context,
+    builder: (_) => const _PasteSnippetDialog(),
+  );
 
   Future<void> _save() async {
     FocusScope.of(context).unfocus();
@@ -127,9 +146,8 @@ class _FirebaseSettingsScreenState extends State<FirebaseSettingsScreen> {
     }
     // Opened from a setup or sign-in step: carry on there.
     if (error == null && Navigator.of(context).canPop()) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(_success!)),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(_success!)));
       Navigator.of(context).pop(true);
     }
   }
@@ -162,18 +180,15 @@ class _FirebaseSettingsScreenState extends State<FirebaseSettingsScreen> {
     await AppFlow.instance.signOut();
     await FirebaseService.instance.applyUserConfig(null);
     if (!mounted) return;
-    Navigator.of(context).pushNamedAndRemoveUntil(
-      AppRoutes.splash,
-      (_) => false,
-    );
+    Navigator.of(context)
+        .pushNamedAndRemoveUntil(AppRoutes.splash, (_) => false);
   }
 
   Future<void> _copy(String label, String value) async {
     await Clipboard.setData(ClipboardData(text: value));
     if (!mounted) return;
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text('$label copied.')));
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text('$label copied.')));
   }
 
   Future<void> _copyRules() async {
@@ -199,7 +214,10 @@ class _FirebaseSettingsScreenState extends State<FirebaseSettingsScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(text, style: TextStyle(fontSize: 12, color: p.textPrimary)),
+                Text(
+                  text,
+                  style: TextStyle(fontSize: 12, color: p.textPrimary),
+                ),
                 ?action,
               ],
             ),
@@ -412,7 +430,12 @@ class _FirebaseSettingsScreenState extends State<FirebaseSettingsScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        _field(_apiKey, 'API key', hint: 'AIza…', required: true),
+                        _field(
+                          _apiKey,
+                          'API key',
+                          hint: 'AIza…',
+                          required: true,
+                        ),
                         _field(
                           _appId,
                           'App ID',
@@ -528,4 +551,52 @@ class _FirebaseSettingsScreenState extends State<FirebaseSettingsScreen> {
     }
     super.dispose();
   }
+}
+
+/// Asks for the firebaseConfig snippet when the clipboard can't be read.
+class _PasteSnippetDialog extends StatefulWidget {
+  const _PasteSnippetDialog();
+
+  @override
+  State<_PasteSnippetDialog> createState() => _PasteSnippetDialogState();
+}
+
+class _PasteSnippetDialogState extends State<_PasteSnippetDialog> {
+  final TextEditingController _box = TextEditingController();
+
+  @override
+  void dispose() {
+    _box.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    key: const Key('firebase-paste-dialog'),
+    title: const Text('Paste config snippet'),
+    content: SizedBox(
+      width: 420,
+      child: TextField(
+        key: const Key('firebase-paste-box'),
+        controller: _box,
+        autofocus: true,
+        minLines: 6,
+        maxLines: 10,
+        decoration: const InputDecoration(
+          hintText: 'const firebaseConfig = { apiKey: "...", ... };',
+        ),
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Cancel'),
+      ),
+      FilledButton(
+        key: const Key('firebase-paste-use'),
+        onPressed: () => Navigator.pop(context, _box.text),
+        child: const Text('Fill in'),
+      ),
+    ],
+  );
 }
