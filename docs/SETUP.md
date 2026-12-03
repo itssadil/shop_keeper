@@ -123,8 +123,29 @@ protected by the Firestore rules (and App Check once enforced).
 
 - **Store database** – `firestore.rules`: each shop's data lives under
   `users/{uid}`, only that signed-in user can read or write it; `sales`,
-  `saleRevisions` and `cashEntries` are append-only;
-  everything else denied.
+  `saleRevisions` and `cashEntries` are append-only (never updated) and
+  can only be deleted once more than 30 days old (`completedAt` / `at`),
+  which the owner's cleanup in Profile → Storage uses; everything else
+  denied.
+
+### Storage and cleanup (Profile → Storage)
+
+The Storage card estimates how much of the Spark plan's free 1 GiB the
+store's Firestore documents and their automatic indexes take (Firestore's
+storage size rules, from the data on the device). Tapping it opens **Store
+data & storage**: per category (sales, cash book, products, discounts,
+members) the count, size and share, a searchable list with single deletes,
+and **Clean up** (sales / cash book older than 3, 6, 12 or 24 months;
+out-of-stock products never sold; ended discounts; frozen members).
+
+- Products, discounts and members sync deletions as `deleted` markers.
+- Sales and cash book entries are deleted from the store database, and the
+  cleanup is recorded in `settings/dataCleanup` (date cut-offs and ids), so
+  every till removes the same records and none uploads them again. A device
+  that was offline finishes on its next sync.
+- Records from the last 30 days, the cash entries of an open shift and half
+  a shift are never deleted. Nothing can be deleted in the demo.
+- After changing `firestore.rules`, deploy them to every store project.
 - **Shopkeeper database** – `firestore.shopkeeper.rules`: only the account
   document `users/{uid}`, owner only. The development project currently
   doubles as a store database, so it keeps `firestore.rules` (which also

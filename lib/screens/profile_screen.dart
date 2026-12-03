@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:shopkeeper/backup/backup_card.dart';
 import 'package:shopkeeper/backup/local_backup.dart';
+import 'package:shopkeeper/data_manager/storage_usage_card.dart';
 import 'package:shopkeeper/members/members_screen.dart';
 import 'package:shopkeeper/members/membership.dart';
 import 'package:shopkeeper/payments/payment_methods_bar.dart';
@@ -22,6 +23,7 @@ import 'package:shopkeeper/widgets/total_sales_filter_card.dart';
 
 part 'profile/profile_appearance.dart';
 part 'profile/profile_header.dart';
+part 'profile/profile_storage.dart';
 part 'profile/profile_store_settings.dart';
 
 class ProfileScreen extends StatefulWidget {
@@ -226,6 +228,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
             ],
           ),
         ),
+        const SizedBox(height: 22),
+        _FadeSlideIn(index: 1, child: _buildStorageSection()),
         if (LocalBackup.supported) ...[
           const SizedBox(height: 22),
           _FadeSlideIn(

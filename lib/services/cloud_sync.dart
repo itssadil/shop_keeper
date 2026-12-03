@@ -12,6 +12,7 @@ import 'package:shopkeeper/services/error_reporter.dart';
 import 'package:shopkeeper/services/firebase_service.dart';
 import 'package:shopkeeper/services/json_codec.dart';
 import 'package:shopkeeper/services/local_store.dart';
+import 'package:shopkeeper/sync/cleanup_marks.dart';
 import 'package:shopkeeper/sync/sync_logic.dart';
 import 'package:shopkeeper/utils/lists.dart';
 import 'package:shopkeeper/utils/product_pricing_helper.dart';
@@ -48,6 +49,13 @@ class SyncState {
   bool initialPullDone = false;
   bool legacyChecked = false;
 
+  /// Sales and cash book entries the owner deleted (all devices).
+  CleanupMarks cleanup = CleanupMarks();
+
+  /// This device deleted records whose cloud documents may not all be gone
+  /// yet (e.g. it was offline): finish on the next sync.
+  bool cleanupPending = false;
+
   Map<String, dynamic> toJson() => {
     'stockBase': stockBase,
     'usesBase': usesBase,
@@ -61,6 +69,8 @@ class SyncState {
     'marks': {for (final e in marks.entries) e.key: e.value.toIso8601String()},
     'initialPullDone': initialPullDone,
     'legacyChecked': legacyChecked,
+    'cleanup': cleanup.toJson(),
+    'cleanupPending': cleanupPending,
   };
 
   static SyncState fromJson(Map<String, dynamic>? json) {
@@ -103,6 +113,8 @@ class SyncState {
     }
     s.initialPullDone = json['initialPullDone'] == true;
     s.legacyChecked = json['legacyChecked'] == true;
+    s.cleanup = CleanupMarks.fromJson(json['cleanup']);
+    s.cleanupPending = json['cleanupPending'] == true;
     return s;
   }
 }
@@ -250,6 +262,23 @@ class CloudSync {
     await push();
     if (generation != _generation) return;
     _listen(db, user.uid);
+    // Finish removing deleted records from the cloud: old ones another
+    // device uploaded meanwhile, or ones this device couldn't delete before.
+    if (!_state.cleanup.isEmpty) {
+      unawaited(
+        _deleteCovered(
+          db,
+          user.uid,
+          _state.cleanup,
+          includeIds: _state.cleanupPending,
+        ).then((error) async {
+          if (error == null && _uid == user.uid) {
+            _state.cleanupPending = false;
+            await _saveState();
+          }
+        }),
+      );
+    }
   }
 
   /// Whether an account is syncing right now.
@@ -402,7 +431,7 @@ class CloudSync {
         case 'cashEntries':
           final dynamic json = _decode(data['json']);
           final CashEntry? e = json is Map ? CashEntry.fromJson(json) : null;
-          if (e != null) {
+          if (e != null && !_state.cleanup.coversCash(e.id, e.at)) {
             cash.add(e);
             _state.cashIds.add(e.id);
           }
@@ -411,6 +440,8 @@ class CloudSync {
             changed |= _applyPaymentMethods(data);
           } else if (doc.id == membershipPolicyDoc) {
             changed |= _applyMembershipPolicy(data);
+          } else if (doc.id == dataCleanupDoc) {
+            changed |= _applyCleanup(data);
           }
       }
     }
@@ -519,6 +550,7 @@ class CloudSync {
     bool changed = false;
     for (final Map<String, dynamic> sale in incoming) {
       final String id = saleId(sale);
+      if (_state.cleanup.coversSale(id, _soldAt(sale))) continue;
       final int rev = SyncLogic.revisionOf(sale);
       final int known = _state.saleRev[id] ?? -1;
       if (rev > known) _state.saleRev[id] = rev;
@@ -731,6 +763,7 @@ class CloudSync {
     for (final dynamic raw in History.historyNotifier.value) {
       if (raw is! Map) continue;
       final String id = saleId(raw);
+      if (_state.cleanup.coversSale(id, _soldAt(raw))) continue;
       final int rev = SyncLogic.revisionOf(raw);
       final int? known = _state.saleRev[id];
       if (known != null && rev <= known) continue;
@@ -848,6 +881,7 @@ class CloudSync {
   ) {
     for (final CashEntry e in CashBook.instance.entries.value) {
       if (_state.cashIds.contains(e.id)) continue;
+      if (_state.cleanup.coversCash(e.id, e.at)) continue;
       _state.cashIds.add(e.id);
       writes.add(
         () => _col(db, uid, 'cashEntries').doc(e.id).set({
@@ -858,6 +892,135 @@ class CloudSync {
           'serverUpdatedAt': FieldValue.serverTimestamp(),
         }),
       );
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Data cleanup (settings/dataCleanup): deleted sales and cash book entries
+  // ---------------------------------------------------------------------------
+
+  /// Document id of the cleanup marks in `settings`.
+  static const String dataCleanupDoc = 'dataCleanup';
+
+  /// Removes the sales and cash book entries [marks] cover from this
+  /// device's data. Returns true when anything was removed.
+  static bool removeCoveredLocally(CleanupMarks marks) {
+    if (marks.isEmpty) return false;
+    bool changed = false;
+    final List<dynamic> history = History.historyNotifier.value;
+    final List<dynamic> kept = [
+      for (final dynamic s in history)
+        if (s is! Map || !marks.coversSale(saleId(s), _soldAt(s))) s,
+    ];
+    if (kept.length != history.length) {
+      History.historyNotifier.value = kept;
+      changed = true;
+    }
+    changed |=
+        CashBook.instance.removeWhere((e) => marks.coversCash(e.id, e.at)) > 0;
+    return changed;
+  }
+
+  bool _applyCleanup(Map<String, dynamic> data) {
+    final CleanupMarks remote = CleanupMarks.fromJson(_decode(data['json']));
+    _state.cleanup.mergeFrom(remote);
+    return removeCoveredLocally(_state.cleanup);
+  }
+
+  /// Records that the owner deleted the records [added] covers: shares the
+  /// marks with every device and deletes the documents from the store
+  /// database. Returns null when the cloud is up to date, else why not (the
+  /// rest is finished on a later sync). Does nothing when not syncing.
+  Future<String?> recordCleanup(CleanupMarks added) async {
+    final String? uid = _uid;
+    final FirebaseFirestore? db = _db;
+    if (uid == null || db == null) return null;
+    _state.cleanup.mergeFrom(added);
+    _state.cleanupPending = true;
+    for (final String id in added.saleIds) {
+      _state.saleRev.remove(id);
+    }
+    _state.cashIds.removeAll(added.cashIds);
+    await _saveState();
+    try {
+      await _col(db, uid, 'settings')
+          .doc(dataCleanupDoc)
+          .set({
+            'json': _state.cleanup.encode(),
+            'updatedAt': DateTime.now().toUtc().toIso8601String(),
+            'serverUpdatedAt': FieldValue.serverTimestamp(),
+          })
+          .timeout(_timeout);
+    } catch (e) {
+      return lastError.value = 'Cleanup not synced yet: ${_describe(e)}';
+    }
+    final String? error = await _deleteCovered(db, uid, added);
+    if (error == null && _uid == uid) {
+      _state.cleanupPending = false;
+      await _saveState();
+    }
+    return error;
+  }
+
+  /// Deletes the cloud documents [marks] cover. With [includeIds] false
+  /// only the date cut-offs are applied (cheap: finds just the leftovers).
+  Future<String?> _deleteCovered(
+    FirebaseFirestore db,
+    String uid,
+    CleanupMarks marks, {
+    bool includeIds = true,
+  }) async {
+    try {
+      final List<DocumentReference<Map<String, dynamic>>> refs = [];
+      Future<void> addQuery(Query<Map<String, dynamic>> q) async {
+        final snap = await q.get().timeout(_timeout);
+        refs.addAll(snap.docs.map((d) => d.reference));
+      }
+
+      final DateTime? sales = marks.salesBefore;
+      if (sales != null) {
+        final Timestamp t = Timestamp.fromDate(sales);
+        await addQuery(
+          _col(db, uid, 'sales').where('completedAt', isLessThan: t),
+        );
+        await addQuery(
+          _col(db, uid, 'saleRevisions').where('completedAt', isLessThan: t),
+        );
+      }
+      final DateTime? cash = marks.cashBefore;
+      if (cash != null) {
+        await addQuery(
+          _col(
+            db,
+            uid,
+            'cashEntries',
+          ).where('at', isLessThan: Timestamp.fromDate(cash)),
+        );
+      }
+      if (includeIds) {
+        for (final String id in marks.saleIds) {
+          refs.add(_col(db, uid, 'sales').doc(id));
+          await addQuery(
+            _col(db, uid, 'saleRevisions').where('saleId', isEqualTo: id),
+          );
+        }
+        for (final String id in marks.cashIds) {
+          refs.add(_col(db, uid, 'cashEntries').doc(id));
+        }
+      }
+      // Batches of at most 500 writes.
+      for (int i = 0; i < refs.length; i += 400) {
+        final WriteBatch batch = db.batch();
+        for (final ref in refs.skip(i).take(400)) {
+          batch.delete(ref);
+        }
+        await batch.commit().timeout(_timeout);
+      }
+      return null;
+    } catch (e) {
+      return lastError.value =
+          'Some deleted records are still in the cloud: ${_describe(e)}. '
+          'They are removed on the next sync.';
     }
   }
 

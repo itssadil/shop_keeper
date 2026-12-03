@@ -136,6 +136,10 @@ class AppData with WidgetsBindingObserver {
   /// products, discounts or sales can refresh.
   final ValueNotifier<int> remoteChanges = ValueNotifier<int>(0);
 
+  /// Bumped after every save that changed something, so views of the
+  /// whole store (e.g. the storage estimate) can refresh.
+  final ValueNotifier<int> dataSaved = ValueNotifier<int>(0);
+
   void notifyRemoteChange() {
     remoteChanges.value++;
     saveSoon();
@@ -409,6 +413,7 @@ class AppData with WidgetsBindingObserver {
       changes.meta['schemaVersion'] = '$_schemaVersion';
       await ShopStore.instance.apply(_namespace, changes);
       cache.commitTo(this, changes);
+      dataSaved.value++;
 
       final SnapshotListener? listener = onSnapshotSaved;
       if (listener != null) {

@@ -5,12 +5,19 @@ rules_version = '2';
 //
 // Sales history is append-only: a sale and each later change to it (refund,
 // replacement, void) are separate documents that can be created but never
-// edited or deleted, so no device can overwrite another device's sales.
+// edited, so no device can overwrite another device's sales. The owner can
+// delete records once they are more than 30 days old (Profile → Storage →
+// clean up), never recent ones, so today's takings can't disappear.
 service cloud.firestore {
   match /databases/{database}/documents {
 
     function isOwner(uid) {
       return request.auth != null && request.auth.uid == uid;
+    }
+
+    // A record time (a timestamp field) more than 30 days in the past.
+    function isOld(t) {
+      return t is timestamp && t < request.time - duration.value(30, 'd');
     }
 
     match /users/{uid} {
@@ -20,21 +27,25 @@ service cloud.firestore {
       // Append-only sales and sale revisions.
       match /sales/{saleId} {
         allow read, create: if isOwner(uid);
-        allow update, delete: if false;
+        allow update: if false;
+        allow delete: if isOwner(uid) && isOld(resource.data.completedAt);
       }
       match /saleRevisions/{revisionId} {
         allow read, create: if isOwner(uid);
-        allow update, delete: if false;
+        allow update: if false;
+        allow delete: if isOwner(uid) && isOld(resource.data.completedAt);
       }
 
       // Append-only cash book entries (cash in/out, expenses, shift events).
       match /cashEntries/{entryId} {
         allow read, create: if isOwner(uid);
-        allow update, delete: if false;
+        allow update: if false;
+        allow delete: if isOwner(uid) && isOld(resource.data.at);
       }
 
       // Store settings: the payment methods (settings/paymentMethods), one
-      // document with the whole list; the newest change wins.
+      // document with the whole list; the newest change wins. Also the
+      // membership policy and settings/dataCleanup (what was deleted).
       match /settings/{settingId} {
         allow read, write: if isOwner(uid);
       }

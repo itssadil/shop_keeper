@@ -162,6 +162,18 @@ class CashBook {
     entries.value = byId.values.toList()..sort((a, b) => a.at.compareTo(b.at));
   }
 
+  /// Removes the entries [test] matches (the owner's data cleanup). Returns
+  /// how many were removed.
+  int removeWhere(bool Function(CashEntry e) test) {
+    final List<CashEntry> kept = [
+      for (final e in entries.value)
+        if (!test(e)) e,
+    ];
+    final int removed = entries.value.length - kept.length;
+    if (removed > 0) entries.value = kept;
+    return removed;
+  }
+
   /// Adds entries from another device (sync). Existing ids are kept as they
   /// are: entries never change once written.
   void mergeRemote(Iterable<CashEntry> remote) {
