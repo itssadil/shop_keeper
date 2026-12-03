@@ -548,10 +548,7 @@ class ReceiptData {
         ),
         if (SalePayments.isSplit(sale))
           for (final TenderPart t in SalePayments.of(sale))
-            ReceiptRow(
-              '  ${t.method}${t.voucherCode.isEmpty ? '' : ' ${t.voucherCode}'}',
-              money(t.amount),
-            ),
+            ReceiptRow('  ${t.method}', money(t.amount)),
         ReceiptRow('Tendered', money(tendered)),
         ReceiptRow('Change due', money(change)),
       ],

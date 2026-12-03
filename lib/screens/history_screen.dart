@@ -1,7 +1,5 @@
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
-import 'package:shopkeeper/payments/refund_tenders.dart';
-import 'package:shopkeeper/payments/vouchers.dart';
 import 'package:shopkeeper/history/adjust_reason.dart';
 import 'package:shopkeeper/members/membership.dart';
 import 'package:shopkeeper/theme/app_theme.dart';

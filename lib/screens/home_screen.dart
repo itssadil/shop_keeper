@@ -25,7 +25,6 @@ import 'package:shopkeeper/tills/till_service.dart';
 import 'package:shopkeeper/tills/till_stamp.dart';
 import 'package:shopkeeper/cart/quick_keys.dart';
 import 'package:shopkeeper/payments/split_payment.dart';
-import 'package:shopkeeper/payments/vouchers.dart';
 import 'package:shopkeeper/widgets/inline_barcode_scanner_box.dart';
 import 'package:shopkeeper/widgets/parked_carts_bar.dart';
 import 'package:shopkeeper/widgets/pos_scanner_listener.dart';
@@ -273,18 +272,6 @@ class _HomeScreenState extends State<HomeScreen> {
     String paymentMethod, {
     List<TenderPart>? tenders,
   }) async {
-    // "Gift Voucher" and similar methods only through a checked voucher
-    // code (the split payment dialog), never on the method's name alone.
-    if (tenders == null && Vouchers.isVoucherLikeMethod(paymentMethod)) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Enter the voucher code to take a voucher payment.',
-          ),
-        ),
-      );
-      return;
-    }
     // A Bronze / Gold card being bought needs the member it is for.
     final MemberTier? cardTier = Membership.cardTierIn(Cart.cart);
     if (cardTier != null && Cart.member == null) {
@@ -329,12 +316,10 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
 
-    // Split tenders must add up to the total, and every voucher must still
-    // hold what it pays (checked again here: the cart may have changed).
+    // Split tenders must add up to the total (checked again here: the cart
+    // may have changed).
     if (tenders != null) {
-      final String? problem =
-          SalePayments.validate(tenders, _grandTotal) ??
-          _voucherProblem(tenders);
+      final String? problem = SalePayments.validate(tenders, _grandTotal);
       if (problem != null) {
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text(problem)));
@@ -348,19 +333,7 @@ class _HomeScreenState extends State<HomeScreen> {
       amountTendered: amountTendered,
       paymentMethod: paymentMethod,
     );
-    if (tenders != null) {
-      SalePayments.write(saleRecord, tenders);
-      for (final TenderPart t in tenders) {
-        if (t.voucherCode.isNotEmpty) {
-          Vouchers.redeem(
-            t.voucherCode,
-            t.amount,
-            receipt: saleRecord['receiptNumber']?.toString() ?? '',
-            now: now,
-          );
-        }
-      }
-    }
+    if (tenders != null) SalePayments.write(saleRecord, tenders);
     final List soldItems = (saleRecord['items'] as List?) ?? const [];
     final List appliedDiscounts =
         (saleRecord['discountsList'] as List?) ?? const [];
@@ -452,20 +425,6 @@ class _HomeScreenState extends State<HomeScreen> {
         ],
       ),
     );
-  }
-
-  /// Why a voucher in [tenders] can't pay its part (null when all can).
-  String? _voucherProblem(List<TenderPart> tenders) {
-    for (final TenderPart t in tenders) {
-      if (t.voucherCode.isEmpty) continue;
-      final String? problem = Vouchers.problemWith(t.voucherCode);
-      if (problem != null) return problem;
-      if (Vouchers.usableFor(t.voucherCode, t.amount) + 0.004 < t.amount) {
-        return '${t.voucherCode} no longer holds '
-            '${Currencies.selectedSymbol}${t.amount.toStringAsFixed(2)}.';
-      }
-    }
-    return null;
   }
 
   bool _matchesCartItem(dynamic item) {
@@ -668,7 +627,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 onBarcodeDetected: _scan,
               ),
             ],
-            // One-tap products (same rules as a scan: stock, weight).
+            // One-tap products (same rules as a scan: stock).
             QuickKeyGrid(
               onTap: (product) => _scan('${product['barcode'] ?? ''}'),
             ),

@@ -1,12 +1,10 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:shopkeeper/cart/parked_carts.dart';
 import 'package:shopkeeper/cashbook/cash_book.dart';
 import 'package:shopkeeper/members/membership.dart';
 import 'package:shopkeeper/payments/payment_methods.dart';
-import 'package:shopkeeper/payments/vouchers.dart';
 import 'package:shopkeeper/services/data_schema.dart';
 import 'package:shopkeeper/services/json_codec.dart';
 import 'package:shopkeeper/services/local_store.dart';
@@ -61,9 +59,6 @@ class AppData with WidgetsBindingObserver {
   /// Where the store's membership policy is kept on this device.
   static const String membershipPolicyMetaKey = 'membershipPolicy';
 
-  /// Where gift vouchers and store credit are kept on this device.
-  static const String vouchersMetaKey = 'vouchers';
-
   /// Demo data is never written to the database, preferences or cloud.
   bool get _persistent => _namespace != demoNamespace;
 
@@ -93,7 +88,6 @@ class AppData with WidgetsBindingObserver {
     Cart.cart.clear();
     Cart.defaultDiscountApplied = false;
     ParkedCarts.load(const []);
-    Vouchers.load(const []);
     _newOnThisDevice = false;
     _updatedAt = null;
     _setProfile(demo.profile);
@@ -153,7 +147,6 @@ class AppData with WidgetsBindingObserver {
     // Editing payment methods saves the store (and syncs it).
     PaymentMethods.onChanged = saveSoon;
     ParkedCarts.onChanged = saveCartSoon;
-    Vouchers.onChanged = saveSoon;
     await LocalStore.instance.init();
     await ShopStore.instance.open();
 
@@ -305,7 +298,6 @@ class AppData with WidgetsBindingObserver {
       _savedSaleObjects[SyncLogic.saleId(sale)] = sale;
     }
     CashBook.instance.load(cash);
-    Vouchers.load(_decodeOrNull(meta[vouchersMetaKey]));
 
     // Payment methods are kept with the store (and synced to its store
     // database). Older stores start from what their sales used; that list
@@ -406,10 +398,6 @@ class AppData with WidgetsBindingObserver {
       if (_savedMeta[paymentMethodsMetaKey] != methods) {
         changes.meta[paymentMethodsMetaKey] = methods;
       }
-      final String vouchers = jsonEncode(Vouchers.toJsonList());
-      if ((_savedMeta[vouchersMetaKey] ?? '[]') != vouchers) {
-        changes.meta[vouchersMetaKey] = vouchers;
-      }
       final String policy = Membership.policy.value.encode();
       if (_savedMeta[membershipPolicyMetaKey] != policy) {
         changes.meta[membershipPolicyMetaKey] = policy;
@@ -508,15 +496,6 @@ class AppData with WidgetsBindingObserver {
     }
   }
 
-  static dynamic _decodeOrNull(String? raw) {
-    if (raw == null || raw.isEmpty) return null;
-    try {
-      return jsonDecode(raw);
-    } catch (_) {
-      return null;
-    }
-  }
-
   /// The current data as a JSON-safe map (DateTimes are kept as DateTime and
   /// tagged by [AppJson] when encoded).
   Map<String, dynamic> snapshot() => {
@@ -532,7 +511,6 @@ class AppData with WidgetsBindingObserver {
     'history': _deepCopyList(History.historyNotifier.value),
     'currencyCode': Currencies.selectedCode,
     'cashEntries': CashBook.instance.toJsonList(),
-    'vouchers': Vouchers.toJsonList(),
   };
 
   /// Replaces the in-memory data with [data] (from local storage or cloud).
@@ -574,7 +552,6 @@ class AppData with WidgetsBindingObserver {
     }
     final String? currency = data['currencyCode']?.toString();
     if (currency != null) Currencies.selectByCode(currency);
-    if (data.containsKey('vouchers')) Vouchers.load(data['vouchers']);
     if (data.containsKey('cashEntries')) {
       CashBook.instance.load(data['cashEntries']);
     }

@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
-import 'package:shopkeeper/payments/vouchers.dart';
 import 'package:shopkeeper/cashbook/cash_book.dart';
 import 'package:shopkeeper/cashbook/cash_entry.dart';
 import 'package:shopkeeper/members/membership.dart';
@@ -35,9 +34,6 @@ class SyncState {
   /// Cash book entries already in the cloud.
   final Set<String> cashIds = {};
 
-  /// Voucher / store credit moves already in the cloud.
-  final Set<String> voucherMoveIds = {};
-
   /// The payment methods document last uploaded or downloaded.
   String paymentMethodsFp = '';
 
@@ -60,7 +56,6 @@ class SyncState {
     'memberFp': memberFp,
     'saleRev': saleRev,
     'cashIds': cashIds.toList(),
-    'voucherMoveIds': voucherMoveIds.toList(),
     'paymentMethodsFp': paymentMethodsFp,
     'membershipPolicyFp': membershipPolicyFp,
     'marks': {for (final e in marks.entries) e.key: e.value.toIso8601String()},
@@ -97,10 +92,6 @@ class SyncState {
     ints('saleRev', s.saleRev);
     final dynamic ids = json['cashIds'];
     if (ids is List) s.cashIds.addAll(ids.map((e) => e.toString()));
-    final dynamic moveIds = json['voucherMoveIds'];
-    if (moveIds is List) {
-      s.voucherMoveIds.addAll(moveIds.map((e) => e.toString()));
-    }
     s.paymentMethodsFp = json['paymentMethodsFp']?.toString() ?? '';
     s.membershipPolicyFp = json['membershipPolicyFp']?.toString() ?? '';
     final dynamic marks = json['marks'];
@@ -129,10 +120,6 @@ class SyncState {
 ///     saleRevisions/{id}         append-only: each later version of a sale
 ///     cashEntries/{entryId}      append-only cash book entries
 ///     members/{memberId}         one per membership card (m-… barcode)
-///     voucherMoves/{code_moveId} append-only: each gift voucher / store
-///                                credit issue, redemption and refund
-///                                (with the voucher's details), so every
-///                                till derives the same balances
 ///     settings/paymentMethods    the payment methods (whole list, newest wins)
 ///     settings/membershipPolicy  minimum spend / period (newest wins)
 ///
@@ -153,7 +140,6 @@ class CloudSync {
     'sales',
     'saleRevisions',
     'cashEntries',
-    'voucherMoves',
     'settings',
   ];
 
@@ -348,7 +334,6 @@ class CloudSync {
     bool changed = false;
     final List<Map<String, dynamic>> sales = [];
     final List<CashEntry> cash = [];
-    final List<(Map, Map)> voucherMoves = [];
     for (final doc in docs) {
       final Map<String, dynamic>? data = doc.data();
       if (data == null) continue;
@@ -403,14 +388,6 @@ class CloudSync {
             cash.add(e);
             _state.cashIds.add(e.id);
           }
-        case 'voucherMoves':
-          final dynamic header = _decode(data['voucher']);
-          final dynamic move = _decode(data['json']);
-          if (header is Map && move is Map) {
-            voucherMoves.add((header, move));
-            final String id = move['id']?.toString() ?? '';
-            if (id.isNotEmpty) _state.voucherMoveIds.add(id);
-          }
         case 'settings':
           if (doc.id == paymentMethodsDoc) {
             changed |= _applyPaymentMethods(data);
@@ -420,10 +397,6 @@ class CloudSync {
       }
     }
     if (sales.isNotEmpty) changed |= _applySales(sales);
-    if (voucherMoves.isNotEmpty && Vouchers.applyRemote(voucherMoves)) {
-      changed = true;
-      AppData.instance.saveSoon(); // keep them on this device too
-    }
     if (cash.isNotEmpty) {
       final int before = CashBook.instance.entries.value.length;
       CashBook.instance.mergeRemote(cash);
@@ -632,7 +605,6 @@ class CloudSync {
       }
       _queueSales(writes, db, uid);
       _queueCash(writes, db, uid);
-      _queueVoucherMoves(writes, db, uid);
       // After the first download, so another device's list isn't replaced
       // by this device's untouched defaults.
       if (_state.initialPullDone) {
@@ -870,46 +842,6 @@ class CloudSync {
       );
     }
   }
-
-  // ---------------------------------------------------------------------------
-  // Gift vouchers and store credit (voucherMoves): append-only moves
-  // ---------------------------------------------------------------------------
-
-  /// Uploads each voucher move not yet in the cloud. Moves are never edited,
-  /// so two tills redeeming the same voucher at once both count, and a
-  /// device that was offline catches up without overwriting anything.
-  void _queueVoucherMoves(
-    List<Future<void> Function()> writes,
-    FirebaseFirestore db,
-    String uid,
-  ) {
-    for (final Voucher v in Vouchers.all.value) {
-      String? header;
-      for (final VoucherMove m in v.moves) {
-        if (m.id.isEmpty || _state.voucherMoveIds.contains(m.id)) continue;
-        _state.voucherMoveIds.add(m.id);
-        header ??= AppJson.encode(v.headerJson());
-        final String voucher = header;
-        writes.add(
-          () => _col(db, uid, 'voucherMoves')
-              .doc(voucherMoveDocId(v.code, m.id))
-              .set({
-                'code': v.code,
-                'voucher': voucher,
-                'json': AppJson.encode(m.toJson()),
-                'type': m.type,
-                'amount': m.amount,
-                'at': Timestamp.fromDate(m.at),
-                'serverUpdatedAt': FieldValue.serverTimestamp(),
-              }),
-        );
-      }
-    }
-  }
-
-  /// Firestore id of a voucher move (ids may not contain "/").
-  static String voucherMoveDocId(String code, String moveId) =>
-      '${code}_$moveId'.replaceAll('/', '-');
 
   // ---------------------------------------------------------------------------
   // Helpers

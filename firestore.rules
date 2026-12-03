@@ -33,14 +33,6 @@ service cloud.firestore {
         allow update, delete: if false;
       }
 
-      // Append-only gift voucher / store credit moves (issue, redeem,
-      // refund): balances are the sum of the moves, so no till can
-      // overwrite another till's redemption.
-      match /voucherMoves/{moveId} {
-        allow read, create: if isOwner(uid);
-        allow update, delete: if false;
-      }
-
       // Store settings: the payment methods (settings/paymentMethods), one
       // document with the whole list; the newest change wins.
       match /settings/{settingId} {
@@ -51,8 +43,7 @@ service cloud.firestore {
       // discounts, membership cards, devices, shifts, legacy catalogue).
       match /{collection}/{docId} {
         allow read, write: if isOwner(uid)
-          && !(collection in ['sales', 'saleRevisions', 'cashEntries',
-                              'voucherMoves']);
+          && !(collection in ['sales', 'saleRevisions', 'cashEntries']);
       }
     }
 

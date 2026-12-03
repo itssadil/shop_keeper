@@ -57,7 +57,7 @@ void main() {
           'Mobile Wallet',
           'Contactless',
           'Bank Transfer',
-          'Store credit',
+          'Cheque',
         ])
           PaymentMethod.named(n),
       ], DateTime.utc(2026));
@@ -89,8 +89,7 @@ void main() {
       expect(icons['Mobile Wallet'], Icons.phone_android);
       expect(icons['Contactless'], Icons.contactless_outlined);
       expect(icons['Bank Transfer'], Icons.account_balance_outlined);
-      // Store credit has its own icon; unknown names get a general one.
-      expect(icons['Store credit'], Icons.account_balance_wallet_outlined);
+      expect(icons['Cheque'], Icons.receipt_long_outlined);
       expect(icons.values.toSet(), hasLength(icons.length));
       expect(
         icons.values.where((i) => i == Icons.account_balance_outlined),
@@ -99,10 +98,7 @@ void main() {
     });
 
     test('the same icon mapping is used everywhere, with a fallback', () {
-      expect(
-        PaymentMethods.iconFor('Gift Voucher'),
-        Icons.card_giftcard_outlined,
-      );
+      expect(PaymentMethods.iconFor('bKash'), Icons.phone_android);
       expect(PaymentMethods.iconFor('Something new'), Icons.payment_outlined);
     });
   });

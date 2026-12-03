@@ -433,7 +433,7 @@ class _AddPaymentMethodDialogState extends State<AddPaymentMethodDialog> {
                         textCapitalization: TextCapitalization.words,
                         decoration: InputDecoration(
                           labelText: 'Other method',
-                          hintText: 'e.g. Store credit',
+                          hintText: 'e.g. PayPal',
                           errorText: _otherError,
                         ),
                         onSubmitted: (_) => _addOther(),

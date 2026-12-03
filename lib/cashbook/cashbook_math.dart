@@ -36,7 +36,7 @@ DateTime? _date(dynamic raw) {
 /// Every money movement recorded on [sale], in time order. A sale paid
 /// with several tenders gives one event per tender; refunds, voids and
 /// exchange differences are shared over them (or go to the refund's own
-/// method, e.g. store credit).
+/// method on older refunds that went to store credit).
 List<SaleMoneyEvent> saleMoneyEvents(Map sale) {
   final List<TenderPart> tenders = SalePayments.of(sale);
   final String saleDevice = sale['deviceId']?.toString() ?? '';

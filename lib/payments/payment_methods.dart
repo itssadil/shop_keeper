@@ -90,7 +90,6 @@ class PaymentMethods {
     'Mobile Wallet',
     'bKash',
     'Cheque',
-    'Gift Voucher',
   ];
 
   /// The icon for a method, by its name; custom methods get a general
@@ -111,10 +110,6 @@ class PaymentMethods {
     if (m.contains('cheque') || m.contains('check')) {
       return Icons.receipt_long_outlined;
     }
-    if (m.contains('voucher') || m.contains('gift')) {
-      return Icons.card_giftcard_outlined;
-    }
-    if (m.contains('credit')) return Icons.account_balance_wallet_outlined;
     return Icons.payment_outlined;
   }
 

@@ -63,7 +63,6 @@ extension _HistoryRefundDialog on _HistoryScreenState {
         .toList();
 
     String mode = 'refund'; // 'refund' | 'replace'
-    bool toCredit = false;
     String owedBy = 'customer'; // 'customer' | 'me'
     bool userSelectedOwer = false;
 
@@ -762,18 +761,6 @@ extension _HistoryRefundDialog on _HistoryScreenState {
                           adjNote = n;
                         },
                       ),
-                      if (mode == 'refund')
-                        SwitchListTile(
-                          key: const Key('refund-store-credit'),
-                          contentPadding: EdgeInsets.zero,
-                          dense: true,
-                          title: const Text('Refund as store credit'),
-                          subtitle: const Text(
-                            'No cash back: a store credit code to spend later',
-                          ),
-                          value: toCredit,
-                          onChanged: (v) => setDialogState(() => toCredit = v),
-                        ),
                       if (validationError != null) ...[
                         const SizedBox(height: 6),
                         Text(
@@ -870,7 +857,6 @@ extension _HistoryRefundDialog on _HistoryScreenState {
                           selectedReturnEntries: pickedReturns,
                           reason: adjReason,
                           reasonNote: adjNote,
-                          toStoreCredit: toCredit,
                         );
                         return;
                       }
@@ -879,7 +865,6 @@ extension _HistoryRefundDialog on _HistoryScreenState {
                         sale,
                         reason: adjReason,
                         reasonNote: adjNote,
-                        toStoreCredit: toCredit,
                       );
                       return;
                     }

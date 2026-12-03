@@ -232,14 +232,14 @@ void main() {
             ], DateTime.utc(2020)),
           });
       await AppData.instance.useAccount('till-c');
-      PaymentMethods.add('Gift Voucher'); // edited now: newer than 2020
+      PaymentMethods.add('PayPal'); // edited now: newer than 2020
       await CloudSync.instance.syncAfterSignIn(
         CloudSync.instance.debugUser!,
         namespace: 'till-c',
       );
       await pumpEventQueue();
-      expect(PaymentMethods.methods, contains('Gift Voucher'));
-      expect(await cloudJson(), contains('"Gift Voucher"'));
+      expect(PaymentMethods.methods, contains('PayPal'));
+      expect(await cloudJson(), contains('"PayPal"'));
     });
   });
 
@@ -435,15 +435,15 @@ void main() {
       await openPicker(tester);
       await tester.tap(find.text('Other method'));
       await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextField), 'Store credit');
+      await tester.enterText(find.byType(TextField), 'PayPal');
       await tester.tap(find.widgetWithText(OutlinedButton, 'Add'));
       await tester.pump();
-      expect(shownSelected(tester, 'Store credit'), isTrue);
-      expect(summary(tester), contains('Store credit'));
+      expect(shownSelected(tester, 'PayPal'), isTrue);
+      expect(summary(tester), contains('PayPal'));
 
       await tester.tap(find.widgetWithText(ElevatedButton, 'Save'));
       await tester.pumpAndSettle();
-      expect(PaymentMethods.methods, ['Cash', 'Card', 'Store credit']);
+      expect(PaymentMethods.methods, ['Cash', 'Card', 'PayPal']);
     });
 
     testWidgets('Profile: tap a method to turn it off; the last one stays on', (

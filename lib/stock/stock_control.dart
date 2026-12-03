@@ -126,8 +126,7 @@ class StockControl {
   static const String miscount = 'Miscount';
   static const int maxNoteLength = 120;
 
-  /// Products that track a unit count (not discounts, not weighed / untracked
-  /// items).
+  /// Products that track a unit count (not discounts).
   static bool tracksStock(dynamic p) =>
       p is Map && StockAlerts.stockOf(p) != null;
 

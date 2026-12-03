@@ -9,11 +9,8 @@ class ProductStats {
   final String name;
   final String barcode;
 
-  /// Units sold (weighed lines count one per sale; see [kg]).
+  /// Units sold.
   int qty = 0;
-
-  /// Kilograms sold of weighed products.
-  double kg = 0;
 
   /// What customers paid, tax included.
   double revenue = 0;
@@ -158,7 +155,7 @@ class SalesReport {
           name: '${p['name'] ?? ''}',
           barcode: '${p['barcode'] ?? ''}',
           qty: qty,
-          stock: p['trackStock'] == false || s is! num ? null : s.toInt(),
+          stock: s is! num ? null : s.toInt(),
           lastSoldAt: _lastSold[key],
         ),
       );
@@ -237,7 +234,6 @@ class SalesReport {
           ),
         );
         s.qty += qty;
-        s.kg += ProductPricingHelper.toDouble(line['weightKg']) * qty;
         s.saleCount++;
         s.revenue +=
             ProductPricingHelper.toDouble(

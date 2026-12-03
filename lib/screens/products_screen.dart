@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:shopkeeper/payments/vouchers_screen.dart';
 import 'package:shopkeeper/reports/reports_screen.dart';
 import 'package:shopkeeper/services/app_data.dart';
 import 'package:shopkeeper/stock/stock_screen.dart';
@@ -153,7 +152,6 @@ class _ProductsScreenState extends State<ProductsScreen> {
         [Icons.inventory_rounded, 'Stock Control', 4],
         [Icons.playlist_add_check_rounded, 'Reorder', 5],
         [Icons.insights_rounded, 'Reports', 6],
-        [Icons.card_giftcard_rounded, 'Vouchers', 7],
       ],
     ];
     return Column(
@@ -216,8 +214,6 @@ class _ProductsScreenState extends State<ProductsScreen> {
             _open(const StockScreen());
           case 6:
             _open(const ReportsScreen());
-          case 7:
-            _open(const VouchersScreen());
         }
       },
       child: Column(

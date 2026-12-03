@@ -252,9 +252,6 @@ class _ReportsScreenState extends State<ReportsScreen> {
                     contentPadding: EdgeInsets.zero,
                     leading: Text('${i + 1}.'),
                     title: Text(best[i].name),
-                    subtitle: best[i].kg > 0
-                        ? Text('${best[i].kg.toStringAsFixed(3)} kg')
-                        : null,
                     trailing: Text(
                       _byRevenue
                           ? _money(best[i].revenue)

@@ -1,14 +1,9 @@
-import 'dart:math';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shopkeeper/cart/quick_keys.dart';
-import 'package:shopkeeper/cart/weighed_items.dart';
 import 'package:shopkeeper/payments/payment_methods.dart';
-import 'package:shopkeeper/payments/refund_tenders.dart';
 import 'package:shopkeeper/payments/split_payment.dart';
-import 'package:shopkeeper/payments/vouchers.dart';
 import 'package:shopkeeper/screens/history_screen.dart';
 import 'package:shopkeeper/screens/home_screen.dart';
 import 'package:shopkeeper/services/local_store.dart';
@@ -18,8 +13,8 @@ import 'package:shopkeeper/utils/barcode_actions.dart';
 import 'package:shopkeeper/utils/currencies.dart';
 import 'package:shopkeeper/utils/lists.dart';
 
-/// Split payments, gift vouchers / store credit, digital receipts, weighed
-/// items, quick keys, scan messages, and the refund dialog on a small phone.
+/// Split payments, receipts, quick keys, scan messages, and the refund
+/// dialog on a small phone.
 void main() {
   Map<String, dynamic> product(String name, String code, double price) => {
     'type': 'product',
@@ -32,13 +27,6 @@ void main() {
     'stock': 10,
     'isSelected': false,
   };
-
-  Map<String, dynamic> apples() => {
-    ...product('Apples', 'AP1', 3.2),
-    'ogPrice': 1.0,
-    'unit': 'kg',
-    'trackStock': false,
-  }..remove('stock');
 
   Map onlySale() => History.historyNotifier.value.single as Map;
 
@@ -80,16 +68,15 @@ void main() {
     Currencies.selectByCode('GBP');
     Products.products
       ..clear()
-      ..addAll([product('Shoes', 'SH1', 50), apples()]);
+      ..add(product('Shoes', 'SH1', 50));
     Discounts.discounts.clear();
     Members.members.clear();
     History.historyNotifier.value = [];
     Cart.cart.clear();
     Cart.defaultDiscountApplied = false;
-    Vouchers.onChanged = null;
-    Vouchers.all.value = const [];
-    Vouchers.debugRandom = Random(7);
   });
+
+  tearDown(PaymentMethods.reset);
 
   group('split payments', () {
     test('validate: amounts above zero that add up to the total', () {
@@ -118,7 +105,7 @@ void main() {
       );
     });
 
-    test('write / of / label; one plain tender keeps no list', () {
+    test('write / of / label; one tender keeps no list', () {
       final Map<String, dynamic> sale = {'grandTotal': 10.0};
       SalePayments.write(sale, const [TenderPart('Card', 10)]);
       expect(sale.containsKey(SalePayments.key), isFalse);
@@ -131,125 +118,42 @@ void main() {
       ]);
       expect(sale['paymentMethod'], 'Cash + Card');
       expect(SalePayments.isSplit(sale), isTrue);
-      expect(SalePayments.usedVoucher(sale), isFalse);
+      expect(sale[SalePayments.key], [
+        {'method': 'Cash', 'amount': 4.0},
+        {'method': 'Card', 'amount': 6.0},
+      ]);
     });
 
     test('shares add up exactly, in proportion', () {
       final Map<String, dynamic> sale = {'grandTotal': 30.0};
       SalePayments.write(sale, const [
         TenderPart('Cash', 10),
-        TenderPart(Vouchers.giftMethod, 20, voucherCode: 'GV-AAAA-BBBB'),
+        TenderPart('Card', 20),
       ]);
       final List<TenderPart> s = SalePayments.share(sale, 10);
       expect(s.map((p) => p.amount), [3.33, 6.67]);
-      expect(s.last.voucherCode, 'GV-AAAA-BBBB');
+      expect(s.map((p) => p.method), ['Cash', 'Card']);
+    });
+
+    test('older sales paid with a voucher still read as plain tenders', () {
+      final Map<String, dynamic> sale = {
+        'grandTotal': 30.0,
+        'paymentMethod': 'Cash + Gift voucher',
+        SalePayments.key: [
+          {'method': 'Cash', 'amount': 10.0},
+          {'method': 'Gift voucher', 'amount': 20.0, 'voucherCode': 'GV-A'},
+        ],
+      };
+      expect(SalePayments.of(sale).map((p) => '${p.method} ${p.amount}'), [
+        'Cash 10.0',
+        'Gift voucher 20.0',
+      ]);
+      expect(SalePayments.of(sale).last.toJson().keys, ['method', 'amount']);
     });
   });
 
-  group('vouchers', () {
-    test('issue, find (any spacing / case), redeem, give back', () {
-      final DateTime t = DateTime(2026, 12, 1);
-      final Voucher v = Vouchers.issue(
-        kind: VoucherKind.gift,
-        amount: 25,
-        now: t,
-      );
-      expect(v.code, matches(RegExp(r'^GV-[A-Z2-9]{4}-[A-Z2-9]{4}$')));
-      expect(v.expiresAt, t.add(Vouchers.giftValidity));
-      final String loose = v.code.toLowerCase().replaceAll('-', ' ');
-      expect(Vouchers.find(loose)?.code, v.code);
-      expect(Vouchers.outstanding(t), 25);
-      expect(Vouchers.usableFor(v.code, 40, now: t), 25);
-      expect(Vouchers.usableFor(v.code, 10, now: t), 10);
-
-      Vouchers.redeem(v.code, 10, now: t);
-      expect(Vouchers.find(v.code)!.balance, 15);
-      expect(() => Vouchers.redeem(v.code, 16, now: t), throwsStateError);
-      Vouchers.giveBack(v.code, 5, now: t);
-      expect(Vouchers.find(v.code)!.balance, 20);
-      expect(Vouchers.find(v.code)!.moves.map((m) => m.type), [
-        'issue',
-        'redeem',
-        'refund',
-      ]);
-    });
-
-    test('problems: unknown, expired, empty; bad amounts refused', () {
-      final DateTime t = DateTime(2026, 1, 1);
-      final Voucher v = Vouchers.issue(
-        kind: VoucherKind.gift,
-        amount: 5,
-        now: t,
-      );
-      expect(
-        Vouchers.problemWith('GV-NOPE-NOPE'),
-        'No voucher or store credit with that code.',
-      );
-      expect(
-        Vouchers.problemWith(v.code, now: t.add(const Duration(days: 400))),
-        '${v.code} expired.',
-      );
-      Vouchers.redeem(v.code, 5, now: t);
-      expect(
-        Vouchers.problemWith(v.code, now: t),
-        '${v.code} has no balance left.',
-      );
-      expect(
-        () => Vouchers.issue(kind: VoucherKind.gift, amount: 0),
-        throwsArgumentError,
-      );
-      expect(
-        () => Vouchers.issue(kind: VoucherKind.gift, amount: 20000),
-        throwsArgumentError,
-      );
-      final Voucher credit = Vouchers.issue(
-        kind: VoucherKind.credit,
-        amount: 8,
-        memberId: 'm1',
-      );
-      expect(credit.code, startsWith('SC-'));
-      expect(credit.expiresAt, isNull);
-      expect(Vouchers.creditFor('m1').single.code, credit.code);
-    });
-
-    test('saved and loaded as JSON', () {
-      Vouchers.issue(kind: VoucherKind.credit, amount: 8, memberId: 'm1');
-      final List<Map<String, dynamic>> json = Vouchers.toJsonList();
-      Vouchers.all.value = const [];
-      Vouchers.load(json);
-      expect(Vouchers.all.value.single.balance, 8);
-      expect(Vouchers.all.value.single.memberId, 'm1');
-    });
-
-    test('refunds: to store credit, or back onto the voucher used', () {
-      final Voucher gift = Vouchers.issue(kind: VoucherKind.gift, amount: 20);
-      Vouchers.redeem(gift.code, 20);
-      final Map<String, dynamic> sale = {
-        'grandTotal': 30.0,
-        'memberId': 'm1',
-        'memberName': 'Sam',
-      };
-      SalePayments.write(sale, [
-        const TenderPart('Cash', 10),
-        TenderPart(Vouchers.giftMethod, 20, voucherCode: gift.code),
-      ]);
-
-      final Map<String, dynamic> entry = {};
-      expect(RefundTenders.settle(sale, entry, 15), isNull);
-      expect(Vouchers.find(gift.code)!.balance, 10);
-      expect(entry, isEmpty);
-
-      final Voucher? credit = RefundTenders.settle(
-        sale,
-        entry,
-        15,
-        toStoreCredit: true,
-      );
-      expect(credit!.balance, 15);
-      expect(credit.memberId, 'm1');
-      expect(entry[SalePayments.refundMethodKey], Vouchers.creditMethod);
-      expect(entry[RefundTenders.creditCodeKey], credit.code);
-    });
+  test('no gift voucher method is offered any more', () {
+    expect(PaymentMethods.presets, isNot(contains('Gift Voucher')));
   });
 
   testWidgets('receipts are printed or viewed only: no send buttons', (
@@ -279,68 +183,8 @@ void main() {
     expect(find.text('Send'), findsNothing);
   });
 
-  group('weighed items', () {
-    test('price per kg × weight, cost too; weighing again adds on', () {
-      final Map<String, dynamic> line = WeighedItems.addToCart(apples(), 0.5);
-      expect(line['price'], 1.6);
-      expect(line['ogPrice'], 0.5);
-      expect(line['quantity'], 1);
-      expect(WeighedItems.describe(line), '0.500 kg @ £3.20/kg');
-      WeighedItems.addToCart(apples(), 0.25);
-      expect(Cart.cart, hasLength(1));
-      expect((Cart.cart.single as Map)['weightKg'], 0.75);
-      expect((Cart.cart.single as Map)['price'], 2.4);
-    });
-
-    test('weight checks', () {
-      expect(WeighedItems.problemWith(null), 'Enter the weight in kg.');
-      expect(WeighedItems.problemWith(0), 'Enter the weight in kg.');
-      expect(WeighedItems.problemWith(0.0001), 'The weight is too small.');
-      expect(WeighedItems.problemWith(1001), 'The most is 1000 kg.');
-      expect(WeighedItems.problemWith(1.2345), isNull);
-      expect(WeighedItems.roundKg(1.2345), 1.235);
-    });
-
-    test('setWeighed turns unit stock off and back on', () {
-      final Map<String, dynamic> p = product('Pears', 'P1', 2);
-      WeighedItems.setWeighed(p, true);
-      expect(WeighedItems.isWeighed(p), isTrue);
-      expect(p['trackStock'], isFalse);
-      WeighedItems.setWeighed(p, false);
-      expect(WeighedItems.isWeighed(p), isFalse);
-      expect(p.containsKey('trackStock'), isFalse);
-    });
-
-    testWidgets('scanning a weighed item asks for the weight', (tester) async {
-      await pumpScreen(
-        tester,
-        Builder(
-          builder: (context) => TextButton(
-            onPressed: () => BarcodeActions.addScannedCodeToCart(
-              context: context,
-              code: 'AP1',
-            ),
-            child: const Text('scan'),
-          ),
-        ),
-      );
-      await tester.tap(find.text('scan'));
-      await settle(tester);
-      expect(find.byKey(const Key('weight-dialog')), findsOneWidget);
-      await tester.tap(find.byKey(const Key('weight-confirm')));
-      await tester.pump();
-      expect(find.text('Enter the weight in kg.'), findsOneWidget);
-      await tester.enterText(find.byKey(const Key('weight-kg')), '0.5');
-      await tester.pump();
-      expect(find.text('Price: £1.60'), findsOneWidget);
-      await tester.tap(find.byKey(const Key('weight-confirm')));
-      await settle(tester);
-      expect((Cart.cart.single as Map)['weightKg'], 0.5);
-    });
-  });
-
   group('scans', () {
-    test('invalid, unknown, out of stock and weighed scans say why', () {
+    test('invalid, unknown and out of stock scans say why', () {
       expect(BarcodeActions.isValidCode('ABC-123'), isTrue);
       expect(BarcodeActions.isValidCode('has space'), isFalse);
       expect(BarcodeActions.isValidCode('x' * 65), isFalse);
@@ -358,11 +202,21 @@ void main() {
       final ScanOutcome out = BarcodeActions.scanIntoCart('H1');
       expect(out.result, ScanResult.outOfStock);
       expect(out.message, 'Hats is out of stock.');
-
-      final ScanOutcome w = BarcodeActions.scanIntoCart('ap1');
-      expect(w.result, ScanResult.needsWeight);
-      expect(w.product?['name'], 'Apples');
       expect(Cart.cart, isEmpty);
+    });
+
+    test('a product once marked "sold by weight" scans as one unit', () {
+      Products.products.add({
+        ...product('Apples', 'AP1', 3.2),
+        'unit': 'kg',
+        'trackStock': false,
+      });
+      final ScanOutcome added = BarcodeActions.scanIntoCart('ap1');
+      expect(added.result, ScanResult.added);
+      final Map line = Cart.cart.single as Map;
+      expect(line['quantity'], 1);
+      expect(line['price'], 3.2);
+      expect(line.containsKey('weightKg'), isFalse);
     });
   });
 
@@ -399,91 +253,11 @@ void main() {
     });
   });
 
-  group('"Gift Voucher" as a payment method', () {
-    tearDown(PaymentMethods.reset);
-
-    test('voucher-like names are recognised and kept out of plain lists', () {
-      for (final String m in [
-        'Gift Voucher',
-        'gift voucher',
-        'Gift card',
-        'Store Credit',
-      ]) {
-        expect(Vouchers.isVoucherLikeMethod(m), isTrue, reason: m);
-      }
-      for (final String m in ['Cash', 'Card', 'Contactless', 'bKash']) {
-        expect(Vouchers.isVoucherLikeMethod(m), isFalse, reason: m);
-      }
-      expect(Vouchers.plainMethods(['Cash', 'Gift Voucher', 'Card']), [
-        'Cash',
-        'Card',
-      ]);
-      expect(Vouchers.plainMethods(['Gift Voucher']), ['Cash']);
-    });
-
-    testWidgets('picking it asks for a voucher code instead of completing '
-        'the sale', (tester) async {
-      PaymentMethods.load([
-        PaymentMethod.named('Cash'),
-        PaymentMethod.named('Card'),
-        PaymentMethod.named('Gift Voucher'),
-      ], DateTime(2026, 12, 3));
-      final Voucher gift = Vouchers.issue(kind: VoucherKind.gift, amount: 100);
-      Cart.cart.add({
-        ...product('Shoes', 'SH1', 50),
-        'quantity': 1,
-        'isSelected': true,
-      });
-      await pumpScreen(tester, const HomeScreen());
-      final Finder chip = find.widgetWithText(ChoiceChip, 'Gift Voucher');
-      await tester.ensureVisible(chip);
-      await tester.tap(chip);
-      await settle(tester);
-
-      expect(find.text('Print Receipt & Complete Sale'), findsNothing);
-      final Finder enter = find.byKey(const Key('voucher-checkout'));
-      expect(enter, findsOneWidget);
-      await tester.ensureVisible(enter);
-      await tester.tap(enter);
-      await settle(tester);
-      expect(find.byKey(const Key('split-dialog')), findsOneWidget);
-      expect(History.historyNotifier.value, isEmpty);
-
-      // The method list in the dialog has no plain "Gift Voucher".
-      await tester.tap(find.byKey(const Key('split-method')));
-      await settle(tester);
-      final Iterable<String?> offered = tester
-          .widgetList<DropdownMenuItem<String>>(
-            find.byType(DropdownMenuItem<String>),
-          )
-          .map((i) => i.value);
-      expect(offered, contains('Card'));
-      expect(offered, isNot(contains('Gift Voucher')));
-      await tester.tap(find.text('Card').last);
-      await settle(tester);
-
-      await tester.enterText(find.byKey(const Key('voucher-code')), gift.code);
-      await tester.tap(find.byKey(const Key('voucher-apply')));
-      await settle(tester);
-      await tester.tap(find.byKey(const Key('split-confirm')));
-      await settle(tester);
-      if (find.text('Done').evaluate().isNotEmpty) {
-        await tester.tap(find.text('Done'));
-        await settle(tester);
-      }
-
-      final TenderPart paid = SalePayments.of(onlySale()).single;
-      expect(paid.method, Vouchers.giftMethod);
-      expect(paid.voucherCode, gift.code);
-      expect(paid.amount, 55);
-      expect(Vouchers.find(gift.code)!.balance, 45);
-    });
-  });
-
-  testWidgets('home: split a sale between a gift voucher and cash', (
-    tester,
-  ) async {
-    final Voucher gift = Vouchers.issue(kind: VoucherKind.gift, amount: 30);
+  testWidgets('home: split a sale between card and cash', (tester) async {
+    PaymentMethods.load([
+      PaymentMethod.named('Cash'),
+      PaymentMethod.named('Card'),
+    ], DateTime(2026, 12, 3));
     Cart.cart.add({
       ...product('Shoes', 'SH1', 50),
       'quantity': 1,
@@ -494,9 +268,15 @@ void main() {
     await tester.ensureVisible(split);
     await tester.tap(split);
     await settle(tester);
+    expect(find.byKey(const Key('voucher-code')), findsNothing);
 
-    await tester.enterText(find.byKey(const Key('voucher-code')), gift.code);
-    await tester.tap(find.byKey(const Key('voucher-apply')));
+    // £30 by card first.
+    await tester.tap(find.byKey(const Key('split-method')));
+    await settle(tester);
+    await tester.tap(find.text('Card').last);
+    await settle(tester);
+    await tester.enterText(find.byKey(const Key('split-amount')), '30');
+    await tester.tap(find.byKey(const Key('split-add')));
     await settle(tester);
     expect(find.byKey(const Key('split-part-0')), findsOneWidget);
     // £25 still to pay: the sale can't be completed yet.
@@ -507,6 +287,10 @@ void main() {
       isNull,
     );
 
+    await tester.tap(find.byKey(const Key('split-method')));
+    await settle(tester);
+    await tester.tap(find.text('Cash').last);
+    await settle(tester);
     await tester.tap(find.byKey(const Key('split-add')));
     await settle(tester);
     await tester.tap(find.byKey(const Key('split-confirm')));
@@ -518,15 +302,14 @@ void main() {
 
     final List<TenderPart> parts = SalePayments.of(onlySale());
     expect(parts.map((p) => '${p.method} ${p.amount}'), [
-      'Gift voucher 30.0',
+      'Card 30.0',
       'Cash 25.0',
     ]);
-    expect(parts.first.voucherCode, gift.code);
-    expect(Vouchers.find(gift.code)!.balance, 0);
+    expect(onlySale()['paymentMethod'], 'Card + Cash');
   });
 
   testWidgets('refund dialog fits a 360×640 phone with the keyboard up, and '
-      'refunds to store credit', (tester) async {
+      'refunds the way the sale was paid', (tester) async {
     History.historyNotifier.value = [
       {
         'receiptNumber': 'TS0001',
@@ -554,12 +337,9 @@ void main() {
 
     expect(tester.takeException(), isNull);
     expect(find.byKey(const Key('refund-dialog')), findsOneWidget);
-    // Short button labels on a narrow screen.
+    // Short button labels on a narrow screen; no store credit option.
     expect(find.text('Confirm Refund'), findsNothing);
-    final Finder toCredit = find.byKey(const Key('refund-store-credit'));
-    await tester.ensureVisible(toCredit);
-    await tester.tap(toCredit);
-    await settle(tester);
+    expect(find.byKey(const Key('refund-store-credit')), findsNothing);
     final Finder confirm = find.widgetWithText(ElevatedButton, 'Refund');
     await tester.ensureVisible(confirm);
     await tester.tap(confirm);
@@ -568,10 +348,7 @@ void main() {
 
     expect(onlySale()['isRefunded'], isTrue);
     final Map record = (onlySale()['receiptChain'] as List).last as Map;
-    expect(record[SalePayments.refundMethodKey], Vouchers.creditMethod);
-    final Voucher credit = Vouchers.find(
-      record[RefundTenders.creditCodeKey] as String,
-    )!;
-    expect(credit.balance, 55);
+    expect(record.containsKey(SalePayments.refundMethodKey), isFalse);
+    expect(SalePayments.share(onlySale(), 55).single.method, 'Cash');
   });
 }

@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:shopkeeper/cart/weighed_items.dart';
 import 'package:shopkeeper/theme/app_theme.dart';
 import 'package:shopkeeper/utils/currencies.dart';
 import 'package:shopkeeper/utils/lists.dart';
@@ -8,7 +7,7 @@ import 'package:shopkeeper/utils/stock_alerts.dart';
 
 /// Quick keys: products the owner marks (Products → edit → "Quick key")
 /// appear as big buttons on the till, for items without a barcode or sold
-/// all the time (coffee, bread, fruit by weight).
+/// all the time (coffee, bread).
 class QuickKeys {
   QuickKeys._();
 
@@ -77,7 +76,6 @@ class QuickKeyGrid extends StatelessWidget {
               for (final Map product in keys)
                 Builder(
                   builder: (context) {
-                    final bool weighed = WeighedItems.isWeighed(product);
                     final int? stock = StockAlerts.stockOf(product);
                     final bool out = stock != null && stock <= 0;
                     return Material(
@@ -106,8 +104,7 @@ class QuickKeyGrid extends StatelessWidget {
                               Text(
                                 out
                                     ? 'Out of stock'
-                                    : '$cur${ProductPricingHelper.toDouble(product['price']).toStringAsFixed(2)}'
-                                          '${weighed ? '/kg' : ''}',
+                                    : '$cur${ProductPricingHelper.toDouble(product['price']).toStringAsFixed(2)}',
                                 style: TextStyle(
                                   fontSize: 11,
                                   color: out ? p.danger : p.textMuted,
@@ -128,49 +125,27 @@ class QuickKeyGrid extends StatelessWidget {
   }
 }
 
-/// "Sold by weight" and "Quick key" switches for the product forms.
+/// The "Quick key" switch for the product forms.
 class ProductTillOptions extends StatelessWidget {
   const ProductTillOptions({
     super.key,
-    required this.weighed,
     required this.quickKey,
-    required this.onWeighedChanged,
     required this.onQuickKeyChanged,
   });
 
-  final bool weighed;
   final bool quickKey;
-  final ValueChanged<bool> onWeighedChanged;
   final ValueChanged<bool> onQuickKeyChanged;
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        SwitchListTile(
-          key: const Key('sold-by-weight'),
-          contentPadding: EdgeInsets.zero,
-          dense: true,
-          title: const Text('Sold by weight (kg)'),
-          subtitle: const Text(
-            'Prices are per kg; the till asks for the weight. No unit stock.',
-          ),
-          value: weighed,
-          onChanged: onWeighedChanged,
-        ),
-        SwitchListTile(
-          key: const Key('quick-key'),
-          contentPadding: EdgeInsets.zero,
-          dense: true,
-          title: const Text('Quick key on the till'),
-          subtitle: Text(
-            'A one-tap button on the till (up to ${QuickKeys.max}).',
-          ),
-          value: quickKey,
-          onChanged: onQuickKeyChanged,
-        ),
-      ],
+    return SwitchListTile(
+      key: const Key('quick-key'),
+      contentPadding: EdgeInsets.zero,
+      dense: true,
+      title: const Text('Quick key on the till'),
+      subtitle: Text('A one-tap button on the till (up to ${QuickKeys.max}).'),
+      value: quickKey,
+      onChanged: onQuickKeyChanged,
     );
   }
 }

@@ -8,13 +8,8 @@ class StockAlerts {
   /// (the same limit the Products and Profile screens use).
   static const int lowStockLimit = 5;
 
-  /// false on products that don't count units (e.g. sold by weight).
-  static const String trackStockKey = 'trackStock';
-
   static int? _stockOf(dynamic p) {
     if (p is! Map || p['type'] == 'discount') return null;
-    // Weighed / untracked items have no unit count.
-    if (p[trackStockKey] == false) return null;
     final dynamic raw = p['stock'];
     if (raw is num) return raw.toInt();
     return int.tryParse(raw?.toString() ?? '');

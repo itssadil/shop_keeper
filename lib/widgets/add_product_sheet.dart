@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:shopkeeper/cart/quick_keys.dart';
-import 'package:shopkeeper/cart/weighed_items.dart';
 import 'package:shopkeeper/tills/till_stamp.dart';
 import 'package:shopkeeper/utils/currencies.dart';
 import 'package:shopkeeper/utils/custom_texts.dart';
@@ -54,7 +53,6 @@ class _AddProductSheetState extends State<AddProductSheet> {
   String _discountTitleName = 'Discount (%)';
   String? _selectedFreeProductName;
   bool _membersOnly = false;
-  bool _weighed = false;
   bool _quickKey = false;
   MemberTier _minTier = MemberTier.blue;
   bool _showScanner = false;
@@ -250,9 +248,7 @@ class _AddProductSheetState extends State<AddProductSheet> {
       return;
     }
 
-    final int? parsedStock = _weighed
-        ? 0
-        : int.tryParse(_stockController.text.trim());
+    final int? parsedStock = int.tryParse(_stockController.text.trim());
     if (parsedStock == null || parsedStock < 0) {
       setState(() => _errorMessage = 'Stock must be 0 or a positive number.');
       return;
@@ -296,7 +292,6 @@ class _AddProductSheetState extends State<AddProductSheet> {
       Membership.minTierKey: isFree ? _minTier.name : MemberTier.blue.name,
       'isSelected': false,
     };
-    WeighedItems.setWeighed(newProduct, _weighed);
     QuickKeys.set(newProduct, _quickKey);
     TillStamp.stampProduct(newProduct, created: true);
 
@@ -460,9 +455,7 @@ class _AddProductSheetState extends State<AddProductSheet> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     ProductTillOptions(
-                      weighed: _weighed,
                       quickKey: _quickKey,
-                      onWeighedChanged: (v) => setState(() => _weighed = v),
                       onQuickKeyChanged: (v) => setState(() => _quickKey = v),
                     ),
                     CustomTexts.subTitleText(

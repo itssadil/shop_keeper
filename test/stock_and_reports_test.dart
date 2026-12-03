@@ -13,7 +13,6 @@ import 'package:shopkeeper/utils/currencies.dart';
 import 'package:shopkeeper/utils/lists.dart';
 import 'package:shopkeeper/utils/product_pricing_helper.dart';
 import 'package:shopkeeper/utils/stock_alerts.dart';
-import 'package:shopkeeper/utils/stock_helper.dart';
 
 /// Stock receiving, adjustments with reasons, the reorder list, and the
 /// sales reports.
@@ -55,11 +54,7 @@ void main() {
         product('Tea', 'T1'),
         product('Jam', 'J1', stock: 3),
         product('Milk', 'M1', stock: 0),
-        {
-          ...product('Apples', 'A1', stock: null),
-          'unit': 'kg',
-          'trackStock': false,
-        },
+        product('Apples', 'A1', stock: null), // no stock count
       ]);
     History.historyNotifier.value = [];
   });
@@ -104,7 +99,7 @@ void main() {
       expect(
         () => StockControl.receive(productAt('A1'), qty: 1),
         throwsArgumentError,
-        reason: 'weighed items have no unit stock',
+        reason: 'products without a stock count'
       );
     });
 
@@ -214,19 +209,6 @@ void main() {
       final ReorderLine jam = StockControl.reorderList(now: now).last;
       expect(jam.soldLast30Days, 25);
       expect(jam.suggested, 22);
-    });
-
-    test('checkout never takes unit stock from weighed items', () {
-      StockHelper.apply([
-        StockMove({'name': 'Apples', 'barcode': 'A1'}, -1),
-      ]);
-      expect(productAt('A1').containsKey('stock'), isFalse);
-      expect(
-        StockHelper.shortages([
-          StockMove({'name': 'Apples', 'barcode': 'A1'}, -5),
-        ]),
-        isEmpty,
-      );
     });
   });
 

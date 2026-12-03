@@ -2,18 +2,14 @@ import 'package:shopkeeper/utils/product_pricing_helper.dart';
 
 /// One tender on a sale: how much was paid with which method.
 class TenderPart {
-  const TenderPart(this.method, this.amount, {this.voucherCode = ''});
+  const TenderPart(this.method, this.amount);
 
   final String method;
   final double amount;
 
-  /// The gift voucher / store credit used, when [method] is one.
-  final String voucherCode;
-
   Map<String, dynamic> toJson() => {
     'method': method,
     'amount': ProductPricingHelper.roundMoney(amount),
-    if (voucherCode.isNotEmpty) 'voucherCode': voucherCode,
   };
 
   static TenderPart? fromJson(dynamic json) {
@@ -21,11 +17,7 @@ class TenderPart {
     final String method = json['method']?.toString().trim() ?? '';
     final double amount = ProductPricingHelper.toDouble(json['amount']);
     if (method.isEmpty || amount <= 0) return null;
-    return TenderPart(
-      method,
-      amount,
-      voucherCode: json['voucherCode']?.toString() ?? '',
-    );
+    return TenderPart(method, amount);
   }
 
   @override
@@ -41,8 +33,9 @@ class SalePayments {
 
   static const String key = 'payments';
 
-  /// Set on a refund / partial refund history entry that was not paid back
-  /// the way the sale was paid (e.g. "Store credit").
+  /// Set on older refund history entries that were not paid back the way
+  /// the sale was paid (they went to store credit, which the app no longer
+  /// offers). Still read so past cash books and reports stay right.
   static const String refundMethodKey = 'refundMethod';
 
   static const double _cent = 0.005;
@@ -78,10 +71,6 @@ class SalePayments {
   /// True when [sale] was paid with more than one tender.
   static bool isSplit(Map sale) => of(sale).length > 1;
 
-  /// True when part of [sale] was paid with a gift voucher / store credit.
-  static bool usedVoucher(Map sale) =>
-      of(sale).any((p) => p.voucherCode.isNotEmpty);
-
   /// Shares [amount] (a refund, void or price difference) over the sale's
   /// tenders in proportion to what each paid. The last share takes the
   /// rounding so the shares add up to [amount] exactly.
@@ -89,13 +78,7 @@ class SalePayments {
     final List<TenderPart> parts = of(sale);
     final double paid = parts.fold(0.0, (s, p) => s + p.amount);
     if (parts.length == 1 || paid.abs() < _cent) {
-      return [
-        TenderPart(
-          parts.first.method,
-          amount,
-          voucherCode: parts.first.voucherCode,
-        ),
-      ];
+      return [TenderPart(parts.first.method, amount)];
     }
     final List<TenderPart> out = [];
     double given = 0;
@@ -104,7 +87,7 @@ class SalePayments {
           ? ProductPricingHelper.roundMoney(amount - given)
           : ProductPricingHelper.roundMoney(amount * parts[i].amount / paid);
       given += v;
-      out.add(TenderPart(parts[i].method, v, voucherCode: parts[i].voucherCode));
+      out.add(TenderPart(parts[i].method, v));
     }
     return out;
   }
@@ -126,10 +109,9 @@ class SalePayments {
   }
 
   /// Stores [parts] on [sale] (and the combined `paymentMethod` label).
+  /// One tender keeps no list.
   static void write(Map<String, dynamic> sale, List<TenderPart> parts) {
-    // One tender keeps no list, unless it is a voucher (its code is needed
-    // to give the money back on a refund or void).
-    if (parts.length <= 1 && parts.every((p) => p.voucherCode.isEmpty)) {
+    if (parts.length <= 1) {
       sale.remove(key);
       if (parts.isNotEmpty) sale['paymentMethod'] = parts.single.method;
       return;

@@ -285,13 +285,6 @@ extension _HistoryRefunds on _HistoryScreenState {
       note: reasonNote,
     );
     updatedSale['updatedAt'] = DateTime.now().toIso8601String();
-    RefundTenders.settle(
-      sale,
-      updatedSale,
-      _saleTotal(sale),
-      receipt: sale['receiptNumber']?.toString() ?? '',
-    );
-
     _commitSaleChange(sale, updatedSale, moves);
 
     ScaffoldMessenger.of(context).clearSnackBars();
@@ -308,7 +301,6 @@ extension _HistoryRefunds on _HistoryScreenState {
     List? selectedReturnEntries,
     String? reason,
     String reasonNote = '',
-    bool toStoreCredit = false,
   }) {
     if (_isRefundedOrVoided(sale)) return;
     if (_isStale(sale)) {
@@ -323,36 +315,17 @@ extension _HistoryRefunds on _HistoryScreenState {
       reason: reason,
       reasonNote: reasonNote,
     );
-    // How the money goes back: store credit, or onto the vouchers / methods
-    // the sale was paid with.
-    final List chain = (updatedSale['receiptChain'] as List?) ?? const [];
-    final Voucher? credit = chain.isNotEmpty && chain.last is Map
-        ? RefundTenders.settle(
-            sale,
-            chain.last as Map<String, dynamic>,
-            ProductPricingHelper.toDouble((chain.last as Map)['refundAmount']),
-            toStoreCredit: toStoreCredit,
-            receipt: sale['receiptNumber']?.toString() ?? '',
-          )
-        : null;
-    if (credit != null) {
-      final Map<String, dynamic> last = chain.last as Map<String, dynamic>;
-      last['proof'] = '${last['proof'] ?? ''} — to store credit ${credit.code}';
-    }
     _commitSaleChange(sale, updatedSale, moves);
 
     ScaffoldMessenger.of(context).clearSnackBars();
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          credit != null
-              ? 'Refunded ${_formatMoney(credit.balance)} as store credit '
-                    '${credit.code}. Stock restored.'
-              : updatedSale['isRefunded'] == true
+          updatedSale['isRefunded'] == true
               ? 'Sale refunded and item stock restored.'
               : 'Return processed and stock restored for selected items.',
         ),
-        duration: Duration(seconds: credit != null ? 6 : 2),
+        duration: const Duration(seconds: 2),
       ),
     );
   }

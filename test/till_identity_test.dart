@@ -177,7 +177,7 @@ void main() {
       );
     });
 
-    test('a refund to store credit takes no cash from the drawer', () {
+    test('an older refund to store credit takes no cash from the drawer', () {
       final Map<String, dynamic> s = {
         ...sale('C1', 'Front', 'A', 40),
         'receiptChain': [
