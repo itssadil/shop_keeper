@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:shopkeeper/cart/weighed_items.dart';
 import 'package:shopkeeper/utils/lists.dart';
 import 'package:shopkeeper/utils/product_pricing_helper.dart';
 
@@ -34,10 +35,42 @@ class BarcodeActions {
   }) {
     final ScanOutcome outcome = scanIntoCart(code);
     if (outcome.result == ScanResult.empty) return outcome;
+    if (outcome.result == ScanResult.needsWeight) {
+      addWeighed(context, outcome.product!, onCartUpdated: onCartUpdated);
+      return outcome;
+    }
     if (outcome.changedCart) onCartUpdated?.call();
     showScanMessage(context, outcome);
     return outcome;
   }
+
+  /// Asks the weight of a sold-by-weight [product] and adds it to the cart.
+  static Future<void> addWeighed(
+    BuildContext context,
+    Map product, {
+    VoidCallback? onCartUpdated,
+  }) async {
+    final double? kg = await WeighedItems.askWeight(context, product);
+    if (kg == null || !context.mounted) return;
+    final Map<String, dynamic> line = WeighedItems.addToCart(product, kg);
+    onCartUpdated?.call();
+    showScanMessage(
+      context,
+      ScanOutcome(
+        ScanResult.added,
+        '${product['name']} (${WeighedItems.describe(line)})',
+      ),
+    );
+  }
+
+  /// Longest code accepted from a scanner or the search box.
+  static const int maxCodeLength = 64;
+
+  /// True for text a barcode scanner could have sent: letters, digits and
+  /// - . / _ only, at most [maxCodeLength] long.
+  static bool isValidCode(String code) =>
+      code.length <= maxCodeLength &&
+      RegExp(r'^[0-9A-Za-z._/-]+$').hasMatch(code);
 
   /// The cart rules for a scan, without any UI (unit tested):
   /// - unknown barcode → [ScanResult.notFound];
@@ -49,6 +82,12 @@ class BarcodeActions {
   static ScanOutcome scanIntoCart(String code) {
     final String cleaned = code.trim();
     if (cleaned.isEmpty) return const ScanOutcome(ScanResult.empty, '');
+    if (!isValidCode(cleaned)) {
+      return ScanOutcome(
+        ScanResult.invalid,
+        cleaned.length > 24 ? '${cleaned.substring(0, 24)}…' : cleaned,
+      );
+    }
     final String target = cleaned.toLowerCase();
     bool sameBarcode(dynamic item) =>
         item is Map &&
@@ -61,6 +100,10 @@ class BarcodeActions {
         Products.products[productIndex] as Map,
       );
       final String name = product['name']?.toString() ?? cleaned;
+      // Sold by weight: the till asks for the weight first.
+      if (WeighedItems.isWeighed(product)) {
+        return ScanOutcome(ScanResult.needsWeight, name, product: product);
+      }
       final int stock = ProductPricingHelper.toInt(product['stock']);
       if (stock <= 0) {
         return ScanOutcome(ScanResult.outOfStock, name, stock: stock);
@@ -141,7 +184,7 @@ class BarcodeActions {
       SnackBar(
         key: ValueKey('scan-${outcome.result.name}'),
         backgroundColor: warning ? Colors.orange.shade800 : null,
-        duration: Duration(seconds: warning ? 3 : 1),
+        duration: Duration(seconds: warning ? 4 : 1),
         content: Row(
           children: [
             Icon(
@@ -169,6 +212,12 @@ enum ScanResult {
   notFound,
   discountApplied,
   discountExpired,
+
+  /// Not something a scanner sends (spaces, symbols, far too long).
+  invalid,
+
+  /// A sold-by-weight product: the weight is asked for next.
+  needsWeight,
 }
 
 @immutable
@@ -179,7 +228,11 @@ class ScanOutcome {
     this.quantity = 0,
     this.stock = 0,
     this.detail = '',
+    this.product,
   });
+
+  /// The product scanned (for [ScanResult.needsWeight]).
+  final Map? product;
 
   final ScanResult result;
 
@@ -200,6 +253,7 @@ class ScanOutcome {
       result == ScanResult.outOfStock ||
       result == ScanResult.stockLimit ||
       result == ScanResult.notFound ||
+      result == ScanResult.invalid ||
       result == ScanResult.discountExpired;
 
   String get message => switch (result) {
@@ -212,5 +266,8 @@ class ScanOutcome {
     ScanResult.notFound => 'Product not found for barcode $name.',
     ScanResult.discountApplied => 'Applied discount: $name',
     ScanResult.discountExpired => '$name unavailable: $detail',
+    ScanResult.invalid =>
+      '"$name" is not a valid barcode. Scan again or type the full code.',
+    ScanResult.needsWeight => 'Weigh $name',
   };
 }

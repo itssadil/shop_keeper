@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:shopkeeper/backup/drive_backup.dart';
 import 'package:shopkeeper/screens/cashbook_screen.dart';
 import 'package:shopkeeper/services/app_data.dart';
 import 'package:shopkeeper/services/app_flow.dart';
@@ -34,6 +35,9 @@ class _BottomNavBarState extends State<BottomNavBar> {
     // Another till changed products, sales or the cash book: refresh.
     AppData.instance.remoteChanges.addListener(_onRemoteChange);
     WidgetsBinding.instance.addPostFrameCallback((_) => _checkTill());
+    // Daily Drive backup while the app is open, and catch-up of a missed
+    // window now (on open) and whenever the app comes back to the front.
+    DriveBackupService.instance.start();
   }
 
   /// Every device works as one of the store's tills: make sure the store
@@ -47,6 +51,7 @@ class _BottomNavBarState extends State<BottomNavBar> {
   @override
   void dispose() {
     AppData.instance.remoteChanges.removeListener(_onRemoteChange);
+    DriveBackupService.instance.stop();
     super.dispose();
   }
 

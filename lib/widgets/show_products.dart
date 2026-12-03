@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:shopkeeper/cart/weighed_items.dart';
+import 'package:shopkeeper/utils/barcode_actions.dart';
 import 'package:shopkeeper/utils/currencies.dart';
 import 'package:shopkeeper/utils/custom_texts.dart';
 import 'package:shopkeeper/utils/lists.dart';
@@ -240,6 +242,19 @@ class _ShowProductsState extends State<ShowProducts> {
   void _addItemToCart(dynamic item, int quantity) {
     if (item is! Map) return;
     final bool isDiscount = _isDiscountRow(item);
+    // Sold by weight: ask the weight, then add (no unit stock to check).
+    if (!isDiscount && !widget.isForCart && WeighedItems.isWeighed(item)) {
+      BarcodeActions.addWeighed(
+        context,
+        item,
+        onCartUpdated: () {
+          _syncTotals();
+          if (mounted) setState(() {});
+          widget.onProductEdited?.call();
+        },
+      );
+      return;
+    }
     final int stock = ProductPricingHelper.toInt(item['stock'], 0);
     if (!isDiscount && !widget.isForCart && stock <= 0) {
       ScaffoldMessenger.of(context).showSnackBar(

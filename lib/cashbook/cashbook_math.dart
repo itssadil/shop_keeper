@@ -1,4 +1,5 @@
 import 'package:shopkeeper/cashbook/cash_entry.dart';
+import 'package:shopkeeper/payments/split_payment.dart';
 import 'package:shopkeeper/utils/product_pricing_helper.dart';
 
 enum SaleMoneyKind { sale, refund, voided, exchange }
@@ -32,30 +33,53 @@ DateTime? _date(dynamic raw) {
   return DateTime.tryParse(raw?.toString() ?? '');
 }
 
-/// Every money movement recorded on [sale], in time order.
+/// Every money movement recorded on [sale], in time order. A sale paid
+/// with several tenders gives one event per tender; refunds, voids and
+/// exchange differences are shared over them (or go to the refund's own
+/// method, e.g. store credit).
 List<SaleMoneyEvent> saleMoneyEvents(Map sale) {
-  final String method =
-      (sale['paymentMethod']?.toString().trim().isNotEmpty ?? false)
-      ? sale['paymentMethod'].toString().trim()
-      : 'Cash';
+  final List<TenderPart> tenders = SalePayments.of(sale);
   final String saleDevice = sale['deviceId']?.toString() ?? '';
   final String receipt =
       (sale['originalReceiptNumber'] ?? sale['receiptNumber'] ?? '').toString();
   final List<SaleMoneyEvent> events = [];
 
+  void add(
+    DateTime at,
+    List<TenderPart> parts,
+    SaleMoneyKind kind,
+    String device,
+  ) {
+    for (final TenderPart p in parts) {
+      events.add(
+        SaleMoneyEvent(
+          at: at,
+          amount: p.amount,
+          method: p.method,
+          kind: kind,
+          deviceId: device,
+          receipt: receipt,
+        ),
+      );
+    }
+  }
+
+  List<TenderPart> back(Map entry, double amount) {
+    final String to =
+        entry[SalePayments.refundMethodKey]?.toString().trim() ?? '';
+    return to.isNotEmpty
+        ? [TenderPart(to, amount)]
+        : SalePayments.share(sale, amount);
+  }
+
   final DateTime? soldAt = _date(sale['completedAt'] ?? sale['originalDate']);
   if (soldAt != null) {
-    events.add(
-      SaleMoneyEvent(
-        at: soldAt,
-        amount: ProductPricingHelper.toDouble(
-          sale['originalGrandTotal'] ?? sale['grandTotal'],
-        ),
-        method: method,
-        kind: SaleMoneyKind.sale,
-        deviceId: saleDevice,
-        receipt: receipt,
-      ),
+    final double paid = SalePayments.paidOf(sale);
+    add(
+      soldAt,
+      tenders.length == 1 ? [TenderPart(tenders.single.method, paid)] : tenders,
+      SaleMoneyKind.sale,
+      saleDevice,
     );
   }
 
@@ -66,30 +90,22 @@ List<SaleMoneyEvent> saleMoneyEvents(Map sale) {
     if (at == null) continue;
     final String device = raw['deviceId']?.toString() ?? saleDevice;
     if (stage == 'REFUNDED' || stage.startsWith('PARTIAL REFUND')) {
-      events.add(
-        SaleMoneyEvent(
-          at: at,
-          amount: -ProductPricingHelper.toDouble(raw['refundAmount']),
-          method: method,
-          kind: SaleMoneyKind.refund,
-          deviceId: device,
-          receipt: receipt,
-        ),
+      add(
+        at,
+        back(raw, -ProductPricingHelper.toDouble(raw['refundAmount'])),
+        SaleMoneyKind.refund,
+        device,
       );
     } else if (stage.startsWith('REPLACEMENT')) {
       final double delta =
           ProductPricingHelper.toDouble(raw['newAmount']) -
           ProductPricingHelper.toDouble(raw['oldAmount']);
       if (delta.abs() > 0.004) {
-        events.add(
-          SaleMoneyEvent(
-            at: at,
-            amount: delta,
-            method: method,
-            kind: SaleMoneyKind.exchange,
-            deviceId: device,
-            receipt: receipt,
-          ),
+        add(
+          at,
+          back(raw, ProductPricingHelper.roundMoney(delta)),
+          SaleMoneyKind.exchange,
+          device,
         );
       }
     }
@@ -98,15 +114,11 @@ List<SaleMoneyEvent> saleMoneyEvents(Map sale) {
   if (sale['isVoided'] == true) {
     final DateTime? at = _date(sale['voidedAt'] ?? sale['updatedAt']);
     if (at != null) {
-      events.add(
-        SaleMoneyEvent(
-          at: at,
-          amount: -ProductPricingHelper.toDouble(sale['grandTotal']),
-          method: method,
-          kind: SaleMoneyKind.voided,
-          deviceId: sale['voidedOnDevice']?.toString() ?? saleDevice,
-          receipt: receipt,
-        ),
+      add(
+        at,
+        back(sale, -ProductPricingHelper.toDouble(sale['grandTotal'])),
+        SaleMoneyKind.voided,
+        sale['voidedOnDevice']?.toString() ?? saleDevice,
       );
     }
   }
@@ -115,7 +127,7 @@ List<SaleMoneyEvent> saleMoneyEvents(Map sale) {
   return events;
 }
 
-/// A shift: its opening entry, and its closing entry once closed.
+// A shift: its opening entry, and its closing entry once closed.
 class Shift {
   const Shift({required this.open, this.close});
 

@@ -1,0 +1,176 @@
+import 'package:flutter/material.dart';
+import 'package:shopkeeper/cart/weighed_items.dart';
+import 'package:shopkeeper/theme/app_theme.dart';
+import 'package:shopkeeper/utils/currencies.dart';
+import 'package:shopkeeper/utils/lists.dart';
+import 'package:shopkeeper/utils/product_pricing_helper.dart';
+import 'package:shopkeeper/utils/stock_alerts.dart';
+
+/// Quick keys: products the owner marks (Products → edit → "Quick key")
+/// appear as big buttons on the till, for items without a barcode or sold
+/// all the time (coffee, bread, fruit by weight).
+class QuickKeys {
+  QuickKeys._();
+
+  static const String key = 'quickKey';
+
+  /// Buttons shown on the till.
+  static const int max = 12;
+
+  static bool isQuickKey(dynamic p) => p is Map && p[key] == true;
+
+  static void set(Map<String, dynamic> product, bool on) {
+    if (on) {
+      product[key] = true;
+    } else {
+      product.remove(key);
+    }
+  }
+
+  /// The quick-key products, by name (at most [max]).
+  static List<Map> products([List? list]) {
+    final List<Map> keys =
+        (list ?? Products.products)
+            .whereType<Map>()
+            .where((p) => isQuickKey(p) && !ProductPricingHelper.isDiscountRow(p))
+            .toList()
+          ..sort(
+            (a, b) => '${a['name']}'.toLowerCase().compareTo(
+              '${b['name']}'.toLowerCase(),
+            ),
+          );
+    return keys.take(max).toList();
+  }
+}
+
+/// The grid of quick keys on the till. Hidden when there are none.
+class QuickKeyGrid extends StatelessWidget {
+  const QuickKeyGrid({super.key, required this.onTap});
+
+  /// A key was tapped (the till adds the product with its usual rules).
+  final void Function(Map product) onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final List<Map> keys = QuickKeys.products();
+    if (keys.isEmpty) return const SizedBox.shrink();
+    final p = context.pal;
+    final String cur = Currencies.selectedSymbol;
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: LayoutBuilder(
+        builder: (context, c) {
+          final int columns = c.maxWidth >= 700
+              ? 6
+              : c.maxWidth >= 480
+              ? 4
+              : 3;
+          return GridView.count(
+            key: const Key('quick-keys'),
+            crossAxisCount: columns,
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            mainAxisSpacing: 8,
+            crossAxisSpacing: 8,
+            childAspectRatio: 1.7,
+            children: [
+              for (final Map product in keys)
+                Builder(
+                  builder: (context) {
+                    final bool weighed = WeighedItems.isWeighed(product);
+                    final int? stock = StockAlerts.stockOf(product);
+                    final bool out = stock != null && stock <= 0;
+                    return Material(
+                      color: out ? p.surfaceAlt : p.primarySoft,
+                      borderRadius: BorderRadius.circular(12),
+                      child: InkWell(
+                        key: Key('quick-key-${product['barcode']}'),
+                        borderRadius: BorderRadius.circular(12),
+                        onTap: () => onTap(product),
+                        child: Padding(
+                          padding: const EdgeInsets.all(6),
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Text(
+                                '${product['name']}',
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: out ? p.textMuted : p.textPrimary,
+                                ),
+                              ),
+                              Text(
+                                out
+                                    ? 'Out of stock'
+                                    : '$cur${ProductPricingHelper.toDouble(product['price']).toStringAsFixed(2)}'
+                                          '${weighed ? '/kg' : ''}',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: out ? p.danger : p.textMuted,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// "Sold by weight" and "Quick key" switches for the product forms.
+class ProductTillOptions extends StatelessWidget {
+  const ProductTillOptions({
+    super.key,
+    required this.weighed,
+    required this.quickKey,
+    required this.onWeighedChanged,
+    required this.onQuickKeyChanged,
+  });
+
+  final bool weighed;
+  final bool quickKey;
+  final ValueChanged<bool> onWeighedChanged;
+  final ValueChanged<bool> onQuickKeyChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        SwitchListTile(
+          key: const Key('sold-by-weight'),
+          contentPadding: EdgeInsets.zero,
+          dense: true,
+          title: const Text('Sold by weight (kg)'),
+          subtitle: const Text(
+            'Prices are per kg; the till asks for the weight. No unit stock.',
+          ),
+          value: weighed,
+          onChanged: onWeighedChanged,
+        ),
+        SwitchListTile(
+          key: const Key('quick-key'),
+          contentPadding: EdgeInsets.zero,
+          dense: true,
+          title: const Text('Quick key on the till'),
+          subtitle: Text(
+            'A one-tap button on the till (up to ${QuickKeys.max}).',
+          ),
+          value: quickKey,
+          onChanged: onQuickKeyChanged,
+        ),
+      ],
+    );
+  }
+}

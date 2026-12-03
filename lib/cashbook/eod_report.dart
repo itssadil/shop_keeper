@@ -1,5 +1,6 @@
 import 'package:shopkeeper/cashbook/cash_entry.dart';
 import 'package:shopkeeper/history/adjust_reason.dart';
+import 'package:shopkeeper/payments/split_payment.dart';
 import 'package:shopkeeper/printing/receipt_data.dart';
 import 'package:shopkeeper/services/store_profile.dart';
 import 'package:shopkeeper/tills/till_stamp.dart';
@@ -20,6 +21,7 @@ class EodEvent {
     this.originalTill = '',
     this.processedTill = '',
     this.reason = '',
+    this.till = '',
   });
 
   final EodKind kind;
@@ -35,6 +37,26 @@ class EodEvent {
   final String originalTill;
   final String processedTill;
   final String reason;
+
+  /// The till this money counts on: the sale's till for a sale, the
+  /// processing till for an adjustment.
+  final String till;
+}
+
+/// One till's share of a Z report.
+class TillBreakdown {
+  TillBreakdown(this.till);
+  final String till;
+  int saleCount = 0;
+  double sales = 0;
+  int refundCount = 0;
+  double refunds = 0;
+  int voidCount = 0;
+  double voids = 0;
+  int replacementCount = 0;
+  double replacements = 0;
+  double cash = 0;
+  double net = 0;
 }
 
 /// Whether the counted cash matches what should be in the drawer.
@@ -86,7 +108,10 @@ class EodSummary {
   double get netSalesExTax => grossSales - tax;
 
   Iterable<EodEvent> _of(EodKind k) => events.where((e) => e.kind == k);
-  int countOf(EodKind k) => _of(k).length;
+  /// How many sales / adjustments of [k] (a split tender counts once).
+  int countOf(EodKind k) => _of(
+    k,
+  ).map((e) => '${e.receipt}|${e.at.microsecondsSinceEpoch}').toSet().length;
 
   /// Total of [k] as a positive amount paid back (or, for replacements, the
   /// net price difference: positive when customers paid more).
@@ -111,6 +136,41 @@ class EodSummary {
       out[e.method] = (out[e.method] ?? 0) + e.amount;
     }
     return out;
+  }
+
+  /// Takings per till (by name), in till-name order.
+  List<TillBreakdown> get byTill {
+    final Map<String, TillBreakdown> out = {};
+    final Set<String> counted = {};
+    for (final EodEvent e in events) {
+      final String name = e.till.isEmpty ? TillStamp.unknown : e.till;
+      final TillBreakdown t = out.putIfAbsent(name, () => TillBreakdown(name));
+      t.net += e.amount;
+      if (isCash(e.method)) t.cash += e.amount;
+      switch (e.kind) {
+        case EodKind.sale:
+          // A split sale has one event per tender: count the sale once.
+          if (counted.add('${e.receipt}|${e.at.microsecondsSinceEpoch}')) {
+            t.saleCount++;
+          }
+          t.sales += e.amount;
+        case EodKind.refund:
+        case EodKind.partialRefund:
+          if (counted.add('r|${e.receipt}|${e.at.microsecondsSinceEpoch}')) {
+            t.refundCount++;
+          }
+          t.refunds -= e.amount;
+        case EodKind.voided:
+          if (counted.add('v|${e.receipt}')) t.voidCount++;
+          t.voids -= e.amount;
+        case EodKind.replacement:
+          if (counted.add('x|${e.receipt}|${e.at.microsecondsSinceEpoch}')) {
+            t.replacementCount++;
+          }
+          t.replacements += e.amount;
+      }
+    }
+    return out.values.toList()..sort((a, b) => a.till.compareTo(b.till));
   }
 
   static bool isCash(String method) => method.trim().toLowerCase() == 'cash';
@@ -185,14 +245,18 @@ EodSummary summarizeDay({
   for (final dynamic raw in sales) {
     if (raw is! Map) continue;
     final Map sale = raw;
-    final String method = _s(sale['paymentMethod']).isEmpty
-        ? 'Cash'
-        : _s(sale['paymentMethod']);
+    final List<TenderPart> tenders = SalePayments.of(sale);
     final String receipt = _s(
       sale['originalReceiptNumber'] ?? sale['receiptNumber'],
     );
     final String device = _s(sale['deviceId']);
     final String originalTill = TillStamp.originalName(sale);
+    List<TenderPart> refundParts(Map entry, double amount) {
+      final String to = _s(entry[SalePayments.refundMethodKey]);
+      return to.isNotEmpty
+          ? [TenderPart(to, amount)]
+          : SalePayments.share(sale, amount);
+    }
 
     // 1. The checkout.
     final DateTime? soldAt = _date(
@@ -205,15 +269,20 @@ EodSummary summarizeDay({
       final double paid = ProductPricingHelper.toDouble(
         sale['originalGrandTotal'] ?? sale['grandTotal'],
       );
-      s.events.add(
-        EodEvent(
-          kind: EodKind.sale,
-          at: soldAt!,
-          amount: paid,
-          method: method,
-          receipt: receipt,
-        ),
-      );
+      final double tendered = tenders.fold(0.0, (t, p) => t + p.amount);
+      for (final TenderPart p in tenders) {
+        s.events.add(
+          EodEvent(
+            kind: EodKind.sale,
+            at: soldAt!,
+            // A one-method sale counts exactly what was paid.
+            amount: tenders.length == 1 || tendered <= 0 ? paid : p.amount,
+            method: p.method,
+            receipt: receipt,
+            till: originalTill,
+          ),
+        );
+      }
       s.saleCount++;
       s.grossSales += paid;
       s.discounts += ProductPricingHelper.toDouble(
@@ -255,18 +324,24 @@ EodSummary summarizeDay({
           ? ProductPricingHelper.toDouble(e['newAmount']) -
                 ProductPricingHelper.toDouble(e['oldAmount'])
           : -ProductPricingHelper.toDouble(e['refundAmount']);
-      s.events.add(
-        EodEvent(
-          kind: kind,
-          at: at!,
-          amount: ProductPricingHelper.roundMoney(amount),
-          method: method,
-          receipt: receipt,
-          originalTill: originalTill,
-          processedTill: _s(e['tillName']),
-          reason: AdjustReason.reasonOf(e),
-        ),
-      );
+      for (final TenderPart p in refundParts(
+        e,
+        ProductPricingHelper.roundMoney(amount),
+      )) {
+        s.events.add(
+          EodEvent(
+            kind: kind,
+            at: at!,
+            amount: p.amount,
+            method: p.method,
+            receipt: receipt,
+            originalTill: originalTill,
+            processedTill: _s(e['tillName']),
+            reason: AdjustReason.reasonOf(e),
+            till: _s(e['tillName']),
+          ),
+        );
+      }
     }
 
     // 3. A void gives back what the customer still had paid for.
@@ -279,20 +354,27 @@ EodSummary summarizeDay({
           ? _s(sale['voidedOnDevice'])
           : device;
       if (inWindow(at) && onTill(till, voidDevice)) {
-        s.events.add(
-          EodEvent(
-            kind: EodKind.voided,
-            at: at!,
-            amount: -ProductPricingHelper.toDouble(sale['grandTotal']),
-            method: method,
-            receipt: receipt,
-            originalTill: originalTill,
-            processedTill: _s(sale['voidedTillName']).isNotEmpty
-                ? _s(sale['voidedTillName'])
-                : TillStamp.processedName(sale),
-            reason: _s(sale['voidReason']),
-          ),
-        );
+        final String processed = _s(sale['voidedTillName']).isNotEmpty
+            ? _s(sale['voidedTillName'])
+            : TillStamp.processedName(sale);
+        for (final TenderPart p in refundParts(
+          sale,
+          -ProductPricingHelper.toDouble(sale['grandTotal']),
+        )) {
+          s.events.add(
+            EodEvent(
+              kind: EodKind.voided,
+              at: at!,
+              amount: p.amount,
+              method: p.method,
+              receipt: receipt,
+              originalTill: originalTill,
+              processedTill: processed,
+              reason: _s(sale['voidReason']),
+              till: processed,
+            ),
+          );
+        }
       }
     }
   }
@@ -427,6 +509,19 @@ ReceiptData buildEodReport(
                 '${_entryLabel(e)}${e.note.isEmpty ? '' : ' - ${e.note}'}',
                 money(e.drawerEffect),
               ),
+        ]),
+      if (s.tillId == null && s.events.isNotEmpty)
+        ReceiptSection('BY TILL', [
+          for (final TillBreakdown t in s.byTill) ...[
+            ReceiptRow(t.till, money(t.net), bold: true),
+            row('  Sales (${t.saleCount})', t.sales),
+            if (t.refundCount > 0)
+              row('  Refunds (${t.refundCount})', -t.refunds),
+            if (t.voidCount > 0) row('  Voids (${t.voidCount})', -t.voids),
+            if (t.replacementCount > 0)
+              row('  Replacements (${t.replacementCount})', t.replacements),
+            row('  Cash (net)', t.cash),
+          ],
         ]),
       if (adjustments.isNotEmpty)
         ReceiptSection('ADJUSTMENTS', [

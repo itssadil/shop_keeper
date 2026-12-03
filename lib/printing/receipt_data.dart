@@ -1,3 +1,4 @@
+import 'package:shopkeeper/payments/split_payment.dart';
 import 'package:shopkeeper/history/adjust_reason.dart';
 import 'package:shopkeeper/members/membership.dart';
 import 'package:shopkeeper/tills/till_stamp.dart';
@@ -545,6 +546,12 @@ class ReceiptData {
           'Payment',
           sale['paymentMethod']?.toString() ?? fallbackPaymentMethod,
         ),
+        if (SalePayments.isSplit(sale))
+          for (final TenderPart t in SalePayments.of(sale))
+            ReceiptRow(
+              '  ${t.method}${t.voucherCode.isEmpty ? '' : ' ${t.voucherCode}'}',
+              money(t.amount),
+            ),
         ReceiptRow('Tendered', money(tendered)),
         ReceiptRow('Change due', money(change)),
       ],

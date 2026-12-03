@@ -5,6 +5,8 @@ import 'package:shopkeeper/utils/currencies.dart';
 import 'package:shopkeeper/utils/custom_texts.dart';
 import 'package:shopkeeper/members/membership.dart';
 import 'package:shopkeeper/payments/payment_methods.dart';
+import 'package:shopkeeper/payments/split_payment.dart';
+import 'package:shopkeeper/payments/split_payment_dialog.dart';
 import 'package:shopkeeper/utils/lists.dart';
 import 'package:shopkeeper/utils/product_pricing_helper.dart';
 import 'package:shopkeeper/theme/app_theme.dart';
@@ -18,6 +20,9 @@ class CartSummaryCard extends StatefulWidget {
   final void Function(double amountTendered, String paymentMethod)
   onCompleteSale;
 
+  /// Pays with several tenders (and gift vouchers / store credit).
+  final void Function(List<TenderPart> tenders)? onCompleteSplitSale;
+
   const CartSummaryCard({
     super.key,
     required this.subtotal,
@@ -26,6 +31,7 @@ class CartSummaryCard extends StatefulWidget {
     required this.grandTotal,
     this.onCartUpdated,
     required this.onCompleteSale,
+    this.onCompleteSplitSale,
   });
 
   @override
@@ -628,6 +634,25 @@ class _CartSummaryCardState extends State<CartSummaryCard> {
                   ],
                 ],
               ),
+            ),
+          ],
+          if (widget.onCompleteSplitSale != null) ...[
+            const SizedBox(height: 10),
+            OutlinedButton.icon(
+              key: const Key('split-payment'),
+              onPressed: widget.grandTotal <= 0
+                  ? null
+                  : () async {
+                      final List<TenderPart>? parts = await showSplitPayment(
+                        context,
+                        total: widget.grandTotal,
+                        memberId:
+                            Cart.member?[Membership.idKey]?.toString() ?? '',
+                      );
+                      if (parts != null) widget.onCompleteSplitSale!(parts);
+                    },
+              icon: const Icon(Icons.call_split_rounded, size: 18),
+              label: const Text('Split payment / gift voucher'),
             ),
           ],
           const SizedBox(height: 14),

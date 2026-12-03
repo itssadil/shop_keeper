@@ -131,6 +131,8 @@ class BackupService {
       'Discount type',
       'Discount value',
       'Members only',
+      'Added on till',
+      'Last changed on till',
     ],
     for (final dynamic x in products ?? Products.products)
       if (x is Map && x['type'] != 'discount')
@@ -143,6 +145,8 @@ class BackupService {
           x['discountType'],
           ProductPricingHelper.toDouble(x['discountValue']),
           x['membersOnly'] == true ? 'yes' : 'no',
+          x['addedOnTill'],
+          x['updatedOnTill'],
         ],
   ]);
 
@@ -251,7 +255,8 @@ class BackupService {
     return _finish(paths, at);
   }
 
-  static Future<String> _writeToDisk(String fileName, String content) async {
+  /// The folder exports go to (created when missing).
+  static Future<Directory> backupFolder() async {
     if (kIsWeb) {
       throw UnsupportedError('Exporting files is not available on the web.');
     }
@@ -268,6 +273,11 @@ class BackupService {
     base ??= await getApplicationDocumentsDirectory();
     final Directory dir = Directory(p.join(base.path, 'ShopKeeper Backups'));
     await dir.create(recursive: true);
+    return dir;
+  }
+
+  static Future<String> _writeToDisk(String fileName, String content) async {
+    final Directory dir = await backupFolder();
     final File file = File(p.join(dir.path, fileName));
     // Write then rename, so a crash never leaves a half-written file.
     final File tmp = File('${file.path}.tmp');

@@ -1,9 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:shopkeeper/payments/vouchers_screen.dart';
+import 'package:shopkeeper/reports/reports_screen.dart';
 import 'package:shopkeeper/services/app_data.dart';
+import 'package:shopkeeper/stock/stock_screen.dart';
 import 'package:shopkeeper/theme/app_theme.dart';
 import 'package:shopkeeper/theme/app_widgets.dart';
 import 'package:shopkeeper/utils/custom_texts.dart';
 import 'package:shopkeeper/utils/lists.dart';
+import 'package:shopkeeper/utils/stock_alerts.dart';
 import 'package:shopkeeper/widgets/add_discount_sheet.dart';
 import 'package:shopkeeper/widgets/add_product_sheet.dart';
 import 'package:shopkeeper/widgets/search_product_sheet.dart';
@@ -102,9 +106,10 @@ class _ProductsScreenState extends State<ProductsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final int lowStockCount = Products.products
-        .where((product) => ((product['stock'] as num?) ?? 0) <= 5)
-        .length;
+    final int lowStockCount = Products.products.where((product) {
+      final int? s = StockAlerts.stockOf(product);
+      return s != null && s <= StockAlerts.lowStockLimit;
+    }).length;
 
     final List sortedProducts = List.from(Products.products)
       ..sort(
@@ -137,26 +142,48 @@ class _ProductsScreenState extends State<ProductsScreen> {
   }
 
   Widget rowItems() {
-    final actions = <List<dynamic>>[
-      [Icons.add_rounded, 'Add Product', 0],
-      [Icons.local_offer_outlined, 'Discounts', 1],
-      [Icons.remove_shopping_cart_outlined, 'Out of Stock', 2],
-      [Icons.search_rounded, 'Search', 3],
+    final List<List<List<dynamic>>> rows = [
+      [
+        [Icons.add_rounded, 'Add Product', 0],
+        [Icons.local_offer_outlined, 'Discounts', 1],
+        [Icons.remove_shopping_cart_outlined, 'Out of Stock', 2],
+        [Icons.search_rounded, 'Search', 3],
+      ],
+      [
+        [Icons.inventory_rounded, 'Stock Control', 4],
+        [Icons.playlist_add_check_rounded, 'Reorder', 5],
+        [Icons.insights_rounded, 'Reports', 6],
+        [Icons.card_giftcard_rounded, 'Vouchers', 7],
+      ],
     ];
-    return Row(
+    return Column(
       children: [
-        for (int i = 0; i < actions.length; i++) ...[
-          if (i > 0) const SizedBox(width: 8),
-          Expanded(
-            child: rowSingleItemCard(
-              icon: actions[i][0] as IconData,
-              title: actions[i][1] as String,
-              index: actions[i][2] as int,
-            ),
+        for (int r = 0; r < rows.length; r++) ...[
+          if (r > 0) const SizedBox(height: 8),
+          Row(
+            children: [
+              for (int i = 0; i < rows[r].length; i++) ...[
+                if (i > 0) const SizedBox(width: 8),
+                Expanded(
+                  child: rowSingleItemCard(
+                    icon: rows[r][i][0] as IconData,
+                    title: rows[r][i][1] as String,
+                    index: rows[r][i][2] as int,
+                  ),
+                ),
+              ],
+            ],
           ),
         ],
       ],
     );
+  }
+
+  Future<void> _open(Widget screen) async {
+    await Navigator.of(
+      context,
+    ).push(MaterialPageRoute<void>(builder: (_) => screen));
+    _refreshScreen();
   }
 
   Widget rowSingleItemCard({
@@ -166,6 +193,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
   }) {
     final p = context.pal;
     return SurfaceCard(
+      key: Key('products-action-$index'),
       padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 4),
       radius: 14,
       onTap: () {
@@ -182,6 +210,14 @@ class _ProductsScreenState extends State<ProductsScreen> {
           case 3:
             searchProductModalBottomSheet();
             break;
+          case 4:
+            _open(const StockScreen(reorderFirst: false));
+          case 5:
+            _open(const StockScreen());
+          case 6:
+            _open(const ReportsScreen());
+          case 7:
+            _open(const VouchersScreen());
         }
       },
       child: Column(
@@ -372,7 +408,8 @@ class _ProductsScreenState extends State<ProductsScreen> {
           child: ShowProducts(
             title: 'Out of Stock',
             subTitle: ' ',
-            filteredCondition: (product) => product['stock'] == 0,
+            filteredCondition: (product) =>
+                (StockAlerts.stockOf(product) ?? 1) <= 0,
             products: Products.products,
             onProductEdited: _refreshScreen,
           ),
@@ -403,8 +440,10 @@ class _ProductsScreenState extends State<ProductsScreen> {
           child: ShowProducts(
             title: 'Low Stock Alert',
             subTitle: ' ',
-            filteredCondition: (product) =>
-            product['stock'] >= 0 && product['stock'] <= 5,
+            filteredCondition: (product) {
+              final int? s = StockAlerts.stockOf(product);
+              return s != null && s >= 0 && s <= StockAlerts.lowStockLimit;
+            },
             products: Products.products,
             onProductEdited: _refreshScreen,
           ),

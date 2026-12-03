@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:shopkeeper/cart/quick_keys.dart';
+import 'package:shopkeeper/cart/weighed_items.dart';
+import 'package:shopkeeper/tills/till_stamp.dart';
 import 'package:shopkeeper/services/app_data.dart';
 import 'package:shopkeeper/utils/currencies.dart';
 import 'package:shopkeeper/utils/custom_texts.dart';
@@ -51,6 +54,8 @@ class _EditProductDialogState extends State<EditProductDialog> {
 
   /// The product's discount only applies with a verified member card.
   late bool membersOnly;
+  late bool weighed;
+  late bool quickKey;
 
   /// The lowest card tier that gets the members-only discount (older
   /// products without one: Blue).
@@ -88,6 +93,8 @@ class _EditProductDialogState extends State<EditProductDialog> {
     selectedExpiryDate = ProductPricingHelper.expiryDateFor(product);
     isDiscountActive = product['isActive'] != false;
     membersOnly = product['membersOnly'] == true;
+    weighed = WeighedItems.isWeighed(product);
+    quickKey = QuickKeys.isQuickKey(product);
     minTier = Membership.minTierOf(product);
 
     final int freeQty = ((product['freeProductQty'] as num?)?.toInt() ?? 1)
@@ -255,6 +262,8 @@ class _EditProductDialogState extends State<EditProductDialog> {
           double.tryParse(priceController.text.trim()) ?? product['price'];
       product['stock'] = int.tryParse(stockController.text.trim()) ?? 0;
       product['membersOnly'] = membersOnly;
+      WeighedItems.setWeighed(product, weighed);
+      QuickKeys.set(product, quickKey);
       // Only a Free Product offer has a minimum card.
       product[Membership.minTierKey] = _isFreeItemType(discountType)
           ? minTier.name
@@ -292,6 +301,7 @@ class _EditProductDialogState extends State<EditProductDialog> {
     }
 
     final Map<String, dynamic> updatedCopy = Map<String, dynamic>.from(product);
+    if (!isDiscount) TillStamp.stampProduct(updatedCopy);
 
     if (widget.index >= 0 && widget.index < widget.products.length) {
       widget.products[widget.index] = updatedCopy;
@@ -580,6 +590,13 @@ class _EditProductDialogState extends State<EditProductDialog> {
                 onIncrement: () => _stepCounter(activeCtrl, 1),
                 onDecrement: () => _stepCounter(activeCtrl, -1),
               ),
+              if (!widget.isForCart)
+                ProductTillOptions(
+                  weighed: weighed,
+                  quickKey: quickKey,
+                  onWeighedChanged: (v) => setState(() => weighed = v),
+                  onQuickKeyChanged: (v) => setState(() => quickKey = v),
+                ),
               const SizedBox(height: 10),
               CustomTexts.subTitleText(title: 'Discounts'),
               const SizedBox(height: 8),

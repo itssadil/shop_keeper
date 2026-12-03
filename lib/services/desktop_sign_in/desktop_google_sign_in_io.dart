@@ -55,6 +55,7 @@ class DesktopGoogleSignIn {
   /// the owner declined, or [cancel] was called.
   Future<DesktopGoogleTokens> signIn({
     bool forceAccountPicker = false,
+    List<String> extraScopes = const [],
     Duration timeout = const Duration(minutes: 5),
   }) async {
     if (clientId.isEmpty) {
@@ -113,7 +114,7 @@ class DesktopGoogleSignIn {
           'client_id': clientId,
           'redirect_uri': redirectUri,
           'response_type': 'code',
-          'scope': 'openid email profile',
+          'scope': ['openid', 'email', 'profile', ...extraScopes].join(' '),
           'state': state,
           'code_challenge': challenge,
           'code_challenge_method': 'S256',

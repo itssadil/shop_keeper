@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shopkeeper/backup/backup_service.dart';
+import 'package:shopkeeper/backup/restore_flow.dart';
 import 'package:shopkeeper/printing/receipt_data.dart';
 import 'package:shopkeeper/services/app_data.dart';
 import 'package:shopkeeper/services/data_schema.dart';
@@ -144,6 +145,17 @@ class _BackupExportCardState extends State<BackupExportCard> {
                           ),
                     icon: const Icon(Icons.table_chart_rounded, size: 18),
                     label: const Text('Export CSV'),
+                  ),
+                  OutlinedButton.icon(
+                    key: const Key('restore-local'),
+                    onPressed:
+                        _busy ||
+                            AppData.instance.namespace ==
+                                AppData.demoNamespace
+                        ? null
+                        : () => RestoreFlow.fromDevice(context),
+                    icon: const Icon(Icons.restore_rounded, size: 18),
+                    label: const Text('Restore from file'),
                   ),
                 ],
               ),

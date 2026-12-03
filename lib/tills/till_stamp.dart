@@ -51,6 +51,28 @@ class TillStamp {
     'tillId': currentId,
   };
 
+  /// Product keys: the till that added a product and the till that last
+  /// changed it (edit, restock, stock adjustment).
+  static const String addedOnTillKey = 'addedOnTill';
+  static const String addedOnTillIdKey = 'addedOnTillId';
+  static const String updatedOnTillKey = 'updatedOnTill';
+  static const String updatedOnTillIdKey = 'updatedOnTillId';
+
+  /// Stamps [product] with the till acting now: [created] products also get
+  /// `addedOnTill` / `addedAt`; every change sets `updatedOnTill` /
+  /// `updatedAt`. Products from before keep no "added" till.
+  static void stampProduct(Map product, {bool created = false, DateTime? now}) {
+    final String at = (now ?? DateTime.now()).toIso8601String();
+    if (created) {
+      product[addedOnTillKey] = currentName;
+      product[addedOnTillIdKey] = currentId;
+      product['addedAt'] = at;
+    }
+    product[updatedOnTillKey] = currentName;
+    product[updatedOnTillIdKey] = currentId;
+    product['updatedAt'] = at;
+  }
+
   /// Records on [updated] (the adjusted copy of [original]) the till the
   /// sale was made on (kept from the first adjustment) and the till
   /// doing this adjustment.

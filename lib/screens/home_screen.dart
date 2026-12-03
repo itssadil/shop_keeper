@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:shopkeeper/printing/receipt_share.dart';
 import 'package:shopkeeper/members/barcode_numbers.dart';
 import 'package:shopkeeper/members/members_screen.dart';
 import 'package:shopkeeper/members/membership.dart';
@@ -22,6 +23,10 @@ import 'package:shopkeeper/widgets/cart_search_bar.dart';
 import 'package:shopkeeper/widgets/cart_summary_card.dart';
 import 'package:shopkeeper/widgets/empty_cart_placeholder.dart';
 import 'package:shopkeeper/tills/till_service.dart';
+import 'package:shopkeeper/tills/till_stamp.dart';
+import 'package:shopkeeper/cart/quick_keys.dart';
+import 'package:shopkeeper/payments/split_payment.dart';
+import 'package:shopkeeper/payments/vouchers.dart';
 import 'package:shopkeeper/widgets/inline_barcode_scanner_box.dart';
 import 'package:shopkeeper/widgets/parked_carts_bar.dart';
 import 'package:shopkeeper/widgets/pos_scanner_listener.dart';
@@ -254,8 +259,8 @@ class _HomeScreenState extends State<HomeScreen> {
       // The till that took the money (for its cash drawer and receipt ids).
       'deviceId': LocalStore.instance.deviceId,
       'deviceName': TillService.instance.activeTillName,
-      'tillId': TillService.instance.activeTill?.id ?? '',
-      'tillName': TillService.instance.activeTillName,
+      'tillId': TillStamp.currentId,
+      'tillName': TillStamp.currentName,
       'grandTotal': _grandTotal,
       'amountTendered': amountTendered,
       'paymentMethod': paymentMethod,
@@ -266,8 +271,9 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _completeSale(
     double amountTendered,
-    String paymentMethod,
-  ) async {
+    String paymentMethod, {
+    List<TenderPart>? tenders,
+  }) async {
     // A Bronze / Gold card being bought needs the member it is for.
     final MemberTier? cardTier = Membership.cardTierIn(Cart.cart);
     if (cardTier != null && Cart.member == null) {
@@ -293,8 +299,10 @@ class _HomeScreenState extends State<HomeScreen> {
         cardTier,
       );
       if (problem != null) {
-        _cardRefused('$problem Remove the ${cardTier.label} card to finish '
-            'the sale.');
+        _cardRefused(
+          '$problem Remove the ${cardTier.label} card to finish '
+          'the sale.',
+        );
         return;
       }
     }
@@ -310,12 +318,38 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
 
+    // Split tenders must add up to the total, and every voucher must still
+    // hold what it pays (checked again here: the cart may have changed).
+    if (tenders != null) {
+      final String? problem =
+          SalePayments.validate(tenders, _grandTotal) ??
+          _voucherProblem(tenders);
+      if (problem != null) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(problem)));
+        return;
+      }
+    }
+
     final DateTime now = DateTime.now();
     final Map<String, dynamic> saleRecord = _buildSaleRecord(
       now,
       amountTendered: amountTendered,
       paymentMethod: paymentMethod,
     );
+    if (tenders != null) {
+      SalePayments.write(saleRecord, tenders);
+      for (final TenderPart t in tenders) {
+        if (t.voucherCode.isNotEmpty) {
+          Vouchers.redeem(
+            t.voucherCode,
+            t.amount,
+            receipt: saleRecord['receiptNumber']?.toString() ?? '',
+            now: now,
+          );
+        }
+      }
+    }
     final List soldItems = (saleRecord['items'] as List?) ?? const [];
     final List appliedDiscounts =
         (saleRecord['discountsList'] as List?) ?? const [];
@@ -400,6 +434,12 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ),
         actions: [
+          TextButton.icon(
+            key: const Key('send-receipt-button'),
+            onPressed: () => showSendReceipt(dialogCtx, saleRecord),
+            icon: const Icon(Icons.send_rounded, size: 18),
+            label: const Text('Send'),
+          ),
           TextButton(
             onPressed: () => Navigator.of(dialogCtx).pop(),
             child: const Text('Done'),
@@ -407,6 +447,20 @@ class _HomeScreenState extends State<HomeScreen> {
         ],
       ),
     );
+  }
+
+  /// Why a voucher in [tenders] can't pay its part (null when all can).
+  String? _voucherProblem(List<TenderPart> tenders) {
+    for (final TenderPart t in tenders) {
+      if (t.voucherCode.isEmpty) continue;
+      final String? problem = Vouchers.problemWith(t.voucherCode);
+      if (problem != null) return problem;
+      if (Vouchers.usableFor(t.voucherCode, t.amount) + 0.004 < t.amount) {
+        return '${t.voucherCode} no longer holds '
+            '${Currencies.selectedSymbol}${t.amount.toStringAsFixed(2)}.';
+      }
+    }
+    return null;
   }
 
   bool _matchesCartItem(dynamic item) {
@@ -560,7 +614,20 @@ class _HomeScreenState extends State<HomeScreen> {
     final bool looksLikeBarcode =
         RegExp(r'^[0-9A-Za-z-]{6,}$').hasMatch(code) &&
         RegExp(r'[0-9]').hasMatch(code);
-    if (!known && !looksLikeBarcode) return;
+    if (!known && !looksLikeBarcode) {
+      // Enter on text that isn't a code: say so instead of doing nothing
+      // (the text stays, still filtering the cart).
+      BarcodeActions.showScanMessage(
+        context,
+        ScanOutcome(
+          BarcodeActions.isValidCode(code)
+              ? ScanResult.notFound
+              : ScanResult.invalid,
+          code,
+        ),
+      );
+      return;
+    }
     _searchController.clear();
     setState(() => _searchQuery = '');
     _scan(code);
@@ -596,6 +663,10 @@ class _HomeScreenState extends State<HomeScreen> {
                 onBarcodeDetected: _scan,
               ),
             ],
+            // One-tap products (same rules as a scan: stock, weight).
+            QuickKeyGrid(
+              onTap: (product) => _scan('${product['barcode'] ?? ''}'),
+            ),
             ParkedCartsBar(
               onCartChanged: () => setState(() {
                 _resetItems(Products.products);
@@ -634,6 +705,11 @@ class _HomeScreenState extends State<HomeScreen> {
                   _recomputeCartTotals();
                 }),
                 onCompleteSale: _completeSale,
+                onCompleteSplitSale: (parts) => _completeSale(
+                  _grandTotal,
+                  SalePayments.label(parts),
+                  tenders: parts,
+                ),
               )
             else
               const EmptyCartPlaceholder(),

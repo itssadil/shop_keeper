@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:shopkeeper/stock/stock_screen.dart';
 import 'package:shopkeeper/services/app_data.dart';
 import 'package:shopkeeper/theme/app_theme.dart';
 import 'package:shopkeeper/theme/app_widgets.dart';
@@ -169,6 +170,18 @@ Future<void> showStockAlerts(
               },
               icon: const Icon(Icons.inventory_2_outlined, size: 18),
               label: const Text('Open Products'),
+            ),
+          if (!allGood)
+            TextButton.icon(
+              key: const Key('stock-alerts-reorder'),
+              onPressed: () {
+                Navigator.of(ctx).pop();
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(builder: (_) => const StockScreen()),
+                );
+              },
+              icon: const Icon(Icons.playlist_add_check_rounded, size: 18),
+              label: const Text('Reorder list'),
             ),
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(),

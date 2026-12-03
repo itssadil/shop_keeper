@@ -1,6 +1,7 @@
 import 'package:shopkeeper/members/membership.dart';
 import 'package:shopkeeper/utils/lists.dart';
 import 'package:shopkeeper/utils/product_pricing_helper.dart';
+import 'package:shopkeeper/utils/stock_alerts.dart';
 
 /// One planned stock change. [delta] is positive when units go back on the
 /// shelf (refund, void, the old item in a replacement) and negative when they
@@ -78,6 +79,8 @@ class StockHelper {
       if (ProductPricingHelper.isDiscountRow(move.item)) continue;
       final int idx = findProductIndex(move.item, products: products);
       if (idx == -1) continue;
+      final dynamic p = (products ?? Products.products)[idx];
+      if (p is Map && p[StockAlerts.trackStockKey] == false) continue;
       net[idx] = (net[idx] ?? 0) + move.delta;
     }
     return net;

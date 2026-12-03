@@ -276,6 +276,7 @@ void main() {
       await pumpPage(tester, const ProfileScreen());
       final Finder toggle = find.byKey(const ValueKey('camera-scanner-toggle'));
       await tester.ensureVisible(toggle);
+      await tester.pump();
       await tester.tap(toggle);
       await tester.pump();
       expect(ScannerSettings.cameraEnabled, isFalse);

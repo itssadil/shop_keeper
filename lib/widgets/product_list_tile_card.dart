@@ -1,3 +1,5 @@
+import 'package:shopkeeper/cart/weighed_items.dart';
+import 'package:shopkeeper/utils/stock_alerts.dart';
 import 'package:shopkeeper/members/membership.dart';
 import 'package:flutter/material.dart';
 import 'package:shopkeeper/theme/app_widgets.dart';
@@ -75,11 +77,21 @@ class ProductListTileCard extends StatelessWidget {
     final bool isInactiveDiscount =
         isDiscount && ProductPricingHelper.isDiscountExpired(item);
 
-    final String name = item['name']?.toString() ?? 'Item';
+    final String baseName = item['name']?.toString() ?? 'Item';
+    // Sold by weight: the weight in the cart, "per kg" in the catalogue.
+    final String name = !WeighedItems.isWeighed(item)
+        ? baseName
+        : isForCart && item[WeighedItems.weightKey] != null
+        ? '$baseName (${WeighedItems.describe(item)})'
+        : '$baseName (per kg)';
     final String barcode = item['barcode']?.toString() ?? '';
     final int qty = ProductPricingHelper.safeQuantity(item);
     final int stock = ProductPricingHelper.toInt(item['stock'], 0);
-    final bool isOutOfStock = !isDiscount && !isForCart && stock <= 0;
+    final bool isOutOfStock =
+        !isDiscount &&
+        !isForCart &&
+        item[StockAlerts.trackStockKey] != false &&
+        stock <= 0;
 
     final double sellPrice = ProductPricingHelper.toDouble(item['price'], 0.0);
     final double ogPrice = ProductPricingHelper.toDouble(
