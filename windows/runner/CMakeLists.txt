@@ -36,5 +36,10 @@ target_link_libraries(${BINARY_NAME} PRIVATE flutter flutter_wrapper_app)
 target_link_libraries(${BINARY_NAME} PRIVATE "dwmapi.lib")
 target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")
 
+# The Firebase C++ SDK's prebuilt libraries come without .pdb debug symbols,
+# so every debug link printed ~1,300 harmless "LNK4099: PDB was not found"
+# warnings. Silence just that warning so real build errors stand out.
+target_link_options(${BINARY_NAME} PRIVATE "/ignore:4099")
+
 # Run the Flutter tool portions of the build. This must not be removed.
 add_dependencies(${BINARY_NAME} flutter_assemble)
