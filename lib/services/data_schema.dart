@@ -1,5 +1,5 @@
 /// Version of the shape of the data this app saves (store snapshots,
-/// database meta, the saved cart and backup files).
+/// database meta and the saved cart).
 ///
 /// Every saved shape carries `schemaVersion`. When it is loaded:
 /// - an older version is upgraded one step at a time ([migrate]), never
@@ -11,7 +11,7 @@
 /// 1. no version field (oldest saves);
 /// 2. one database row per record, `schemaVersion` in the store meta;
 /// 3. parked carts in the saved cart, refund / void reasons on sales,
-///    versioned backups.
+///    versioned backups (backups have since been removed).
 class DataSchema {
   DataSchema._();
 

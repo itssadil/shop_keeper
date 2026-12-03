@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:shopkeeper/backup/drive_backup_card.dart';
 import 'package:shopkeeper/members/members_screen.dart';
 import 'package:shopkeeper/members/membership.dart';
 import 'package:shopkeeper/payments/payment_methods_bar.dart';
@@ -921,13 +920,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               _sectionTitle(
-                'Account & backup',
-                subtitle: 'Sign in to keep your shop backed up in the cloud.',
+                'Account',
+                subtitle: 'Sign in to keep your shop in sync across tills.',
               ),
               const SizedBox(height: 10),
               const AccountSyncCard(),
-              const SizedBox(height: 10),
-              const DriveBackupCard(),
             ],
           ),
         ),

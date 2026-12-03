@@ -358,7 +358,7 @@ class AuthService {
 
   /// Shown when the web build has no OAuth Web client ID.
   static const String webClientIdMissingMessage =
-      'Google Drive access on the web needs the OAuth Web client ID '
+      'Google Sign-In on the web needs the OAuth Web client ID '
       '(GOOGLE_WEB_CLIENT_ID in firebase_config.json, see SETUP).';
 
   /// google_sign_in's client IDs for this platform, or null when the web
@@ -397,75 +397,6 @@ class AuthService {
           _googleInit = null; // allow a retry
           throw AuthFailure('Google Sign-In could not start: $e');
         });
-  }
-
-  // Desktop access tokens (no refresh token is kept): reused until expiry.
-  String? _desktopToken;
-  DateTime? _desktopTokenUntil;
-
-  /// An OAuth access token for [scopes] (Google Drive backup), or null when
-  /// access needs the owner to approve it and [interactive] is false.
-  ///
-  /// Android / iOS / web use google_sign_in's authorization client; with
-  /// [interactive] it must be called from a button press. Desktop opens the
-  /// browser (interactive only) and keeps the token for its lifetime.
-  Future<String?> accessTokenFor(
-    List<String> scopes, {
-    required bool interactive,
-  }) async {
-    if (_isDesktop) {
-      final DateTime? until = _desktopTokenUntil;
-      if (_desktopToken != null &&
-          until != null &&
-          DateTime.now().isBefore(until)) {
-        return _desktopToken;
-      }
-      if (!interactive || !desktopSignInConfigured) return null;
-      try {
-        final DesktopGoogleTokens t = await desktop.signIn(extraScopes: scopes);
-        final String? token = t.accessToken;
-        if (token == null || token.isEmpty) return null;
-        _desktopToken = token;
-        // Google desktop tokens last an hour; renew a little early.
-        _desktopTokenUntil = DateTime.now().add(const Duration(minutes: 55));
-        return token;
-      } on DesktopSignInException catch (e) {
-        throw AuthFailure(e.message, cancelled: e.cancelled);
-      }
-    }
-    if (!isGoogleSignInSupported) return null;
-    if (!googleSignInReady) {
-      // Web build without a Web client ID: google_sign_in is never started.
-      if (!interactive) return null;
-      throw const AuthFailure(webClientIdMissingMessage);
-    }
-    try {
-      await _ensureGoogleInitialized();
-      final GoogleSignInAuthorizationClient client =
-          GoogleSignIn.instance.authorizationClient;
-      final GoogleSignInClientAuthorization? authz =
-          await client.authorizationForScopes(scopes) ??
-          (interactive ? await client.authorizeScopes(scopes) : null);
-      return authz?.accessToken;
-    } on GoogleSignInException catch (e) {
-      if (!interactive) return null;
-      throw _fromGoogleException(e);
-    }
-  }
-
-  /// Forgets a token Google refused (expired or revoked).
-  Future<void> clearAccessToken(String token) async {
-    if (_desktopToken == token) {
-      _desktopToken = null;
-      _desktopTokenUntil = null;
-      return;
-    }
-    if (_isDesktop || !isGoogleSignInSupported || !googleSignInReady) return;
-    try {
-      await GoogleSignIn.instance.authorizationClient.clearAuthorizationToken(
-        accessToken: token,
-      );
-    } catch (_) {}
   }
 
   /// Signs out of both databases and Google, so the next sign-in can pick

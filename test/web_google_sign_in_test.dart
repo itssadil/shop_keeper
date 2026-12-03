@@ -42,34 +42,23 @@ void main() {
     });
   });
 
-  group('Drive access on the web', () {
-    test('without a client ID: no token in the background, a clear '
-        'message when asked', () async {
+  group('readiness', () {
+    test('web without a client ID: never started', () {
       auth.debugIsWeb = true;
       auth.webClientId = '';
       expect(auth.isGoogleSignInSupported, isTrue);
       expect(auth.googleSignInReady, isFalse);
-      expect(
-        await auth.accessTokenFor(const ['drive.appdata'], interactive: false),
-        isNull,
-      );
-      await expectLater(
-        auth.accessTokenFor(const ['drive.appdata'], interactive: true),
-        throwsA(
-          isA<AuthFailure>().having(
-            (e) => e.message,
-            'message',
-            AuthService.webClientIdMissingMessage,
-          ),
-        ),
-      );
-      // Forgetting a token never touches google_sign_in either.
-      await auth.clearAccessToken('tok');
     });
 
-    test('with a client ID it is ready', () {
+    test('web with a client ID: ready', () {
       auth.debugIsWeb = true;
       auth.webClientId = '123-web.apps.googleusercontent.com';
+      expect(auth.googleSignInReady, isTrue);
+    });
+
+    test('mobile is ready with or without one', () {
+      auth.debugIsWeb = false;
+      auth.webClientId = '';
       expect(auth.googleSignInReady, isTrue);
     });
   });

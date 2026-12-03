@@ -32,10 +32,6 @@ dependencies:
   firebase_crashlytics: ^6.1.0
   crypto: ^3.0.6
   url_launcher: ^6.3.3
-  # Google Drive REST calls (backup to the app's hidden Drive folder).
-  http: ^1.6.0
-  # Wi-Fi-only scheduled Drive backups.
-  connectivity_plus: ^7.0.0
 dev_dependencies:
   flutter_test:
     sdk: flutter

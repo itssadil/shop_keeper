@@ -1,8 +1,5 @@
-import 'dart:convert';
-
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:shopkeeper/backup/backup_format.dart';
 import 'package:shopkeeper/cashbook/cash_book.dart';
 import 'package:shopkeeper/services/app_data.dart';
 import 'package:shopkeeper/services/data_schema.dart';
@@ -12,7 +9,7 @@ import 'package:shopkeeper/tills/till.dart';
 import 'package:shopkeeper/utils/currencies.dart';
 import 'package:shopkeeper/utils/lists.dart';
 
-/// Schema versions on saved data, and Profile → Data backup & export.
+/// Schema versions on saved data: reading, upgrading and refusing newer.
 void main() {
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
@@ -133,47 +130,6 @@ void main() {
 
     test('snapshots are stamped with the current version', () {
       expect(AppData.instance.snapshot()[DataSchema.key], DataSchema.current);
-    });
-  });
-
-  group('backup format (Google Drive)', () {
-    test('JSON: versioned, everything in it, no till PINs', () {
-      final String content = BackupFormat.encodeJson(
-        BackupFormat.buildJson(now: DateTime(2026, 12, 2, 8, 5)),
-      );
-      final Map decoded = jsonDecode(content) as Map;
-      expect(decoded['kind'], BackupFormat.kind);
-      expect(
-        decoded['exportedAt'],
-        DateTime(2026, 12, 2, 8, 5).toIso8601String(),
-      );
-      expect(decoded[DataSchema.key], DataSchema.current);
-      expect((decoded['data'] as Map)['products'], hasLength(1));
-      expect((decoded['data'] as Map)['members'], hasLength(1));
-      final Map till = ((decoded['store'] as Map)['tills'] as List).single;
-      expect(till.keys, unorderedEquals(['id', 'name']));
-      expect(content, isNot(contains('pinHash')));
-
-      // Reads back, and an older backup is upgraded.
-      final Map<String, dynamic> back = BackupFormat.readJson(content);
-      expect((back['data'] as Map)[DataSchema.key], DataSchema.current);
-      final Map<String, dynamic> older = BackupFormat.readJson(
-        jsonEncode({
-          'kind': BackupFormat.kind,
-          DataSchema.key: 1,
-          'data': {
-            'products': [
-              {'name': 'A'},
-              7,
-            ],
-          },
-        }),
-      );
-      expect((older['data'] as Map)['products'], hasLength(1));
-      expect(
-        () => BackupFormat.readJson('{"hello": 1}'),
-        throwsFormatException,
-      );
     });
   });
 }
