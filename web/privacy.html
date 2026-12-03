@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Shopkeeper – Privacy Policy</title>
+  <style>
+    body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+           max-width: 760px; margin: 0 auto; padding: 24px 18px 48px;
+           line-height: 1.6; color: #1d2433; }
+    h1 { font-size: 1.7rem; margin-bottom: 0; }
+    h2 { font-size: 1.2rem; margin-top: 2rem; }
+    .updated { color: #5b6475; margin-top: 4px; }
+    table { border-collapse: collapse; width: 100%; font-size: .95rem; }
+    th, td { border: 1px solid #d9dee8; padding: 8px; text-align: left;
+             vertical-align: top; }
+    th { background: #f3f5f9; }
+    code { background: #f3f5f9; padding: 1px 4px; border-radius: 4px; }
+  </style>
+</head>
+<body>
+  <h1>Shopkeeper – Privacy Policy</h1>
+  <p class="updated">Last updated: 3 December 2026</p>
+
+  <p>Shopkeeper is a point-of-sale app for shops: selling at the till,
+  receipts, stock, a cash book, reports and membership cards. This policy
+  explains what information the app handles, why, where it is kept and the
+  choices you have. "We" means the developer of Shopkeeper. "Shop" means the
+  business that uses the app, and "member" means a customer of that shop
+  who has a membership card.</p>
+
+  <h2>1. Information the app handles</h2>
+  <table>
+    <tr><th>Information</th><th>Whose</th><th>Why</th></tr>
+    <tr><td>Name and email address from Google Sign-In</td>
+        <td>The shop owner or staff who sign in</td>
+        <td>To sign in, and to link every till of the shop to the same
+        store data.</td></tr>
+    <tr><td>Store details (shop name, address, phone, VAT number,
+        receipt settings, tills, payment methods)</td>
+        <td>The shop</td>
+        <td>To print receipts and run the till.</td></tr>
+    <tr><td>Products, prices, stock, discounts</td><td>The shop</td>
+        <td>To sell and track stock.</td></tr>
+    <tr><td>Sales, refunds, voids, receipts and cash book entries</td>
+        <td>The shop</td>
+        <td>Sales history, reports, end-of-day and cash drawer
+        records.</td></tr>
+    <tr><td>Member name, phone number and/or email address, membership card
+        number, tier and purchase history</td>
+        <td>The shop's members (customers)</td>
+        <td>To run the shop's membership scheme: member prices, card tiers,
+        expiry, and confirming a member's phone or email with a one-time
+        code.</td></tr>
+    <tr><td>Crash reports and diagnostics (error details, app version,
+        device model and OS, an installation identifier)</td>
+        <td>The device</td>
+        <td>To find and fix crashes (Android only, through Firebase
+        Crashlytics). They do not contain sales or member details.</td></tr>
+    <tr><td>Till / device identifier and name</td><td>The shop's devices</td>
+        <td>To show which till made each sale and to keep tills in
+        sync.</td></tr>
+  </table>
+  <p>The camera is used only to scan barcodes; images are not saved or sent
+  anywhere. Bluetooth (where used) only connects to a receipt printer. The
+  app has no advertising, no analytics trackers, and does not sell
+  information.</p>
+
+  <h2>2. Where information is kept</h2>
+  <p>Data is stored on the device and in Google Cloud Firestore (a Google
+  Firebase service), under the signed-in shop account, so every till of the
+  shop sees the same data. A shop can connect its own Firebase project in
+  the app's Firebase settings; its store data is then kept in that project,
+  which the shop controls. Data is sent over encrypted connections (HTTPS /
+  TLS). Access to a shop's data in Firestore is limited by security rules to
+  that shop's signed-in account.</p>
+
+  <h2>3. Who information is shared with</h2>
+  <p>We do not share or sell personal information. Google provides the
+  services the app runs on (Firebase Authentication, Cloud Firestore,
+  Firebase App Check and Firebase Crashlytics) and processes data on our or
+  the shop's behalf; see
+  <a href="https://firebase.google.com/support/privacy">Firebase privacy
+  and security</a>. When a confirmation code is sent to a member, the app
+  opens the device's own SMS, email or messaging app with the code filled
+  in; the message is sent by that app, from the shop's device.</p>
+
+  <h2>4. The shop's responsibilities for member data</h2>
+  <p>The shop decides which members to register and is responsible for
+  telling its members how their details are used and for answering their
+  requests. Members who want their details changed or removed can ask the
+  shop, which can edit, freeze or delete a member in the app
+  (Profile → See members).</p>
+
+  <h2>5. How long information is kept</h2>
+  <p>Store data is kept while the shop uses the app. Sales and cash book
+  records are kept as a permanent record (they can't be edited or deleted
+  from a till), as shops usually must keep sales records for tax purposes.
+  Crash reports are kept by Firebase Crashlytics for 90 days.</p>
+
+  <h2 id="delete">6. Deleting your account and data</h2>
+  <p>To delete a Shopkeeper account and its store data, email us at
+  <a href="mailto:[CONTACT EMAIL]">[CONTACT EMAIL]</a> from the Google
+  account you sign in with, with the subject "Delete my Shopkeeper
+  account". We delete the account and all store data in our database
+  (products, sales, members, cash book and settings) within 30 days and
+  confirm by email. Data in a shop's own Firebase project is controlled by
+  the shop and can be deleted by it in the Firebase console. Uninstalling
+  the app removes the data kept on that device.</p>
+
+  <h2>7. Children</h2>
+  <p>Shopkeeper is a business tool and is not directed at children under
+  13.</p>
+
+  <h2>8. Changes</h2>
+  <p>If this policy changes, the new version is posted on this page with a
+  new "Last updated" date.</p>
+
+  <h2>9. Contact</h2>
+  <p>Questions or requests: <a href="mailto:[CONTACT EMAIL]">[CONTACT
+  EMAIL]</a>.</p>
+</body>
+</html>
