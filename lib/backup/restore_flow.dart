@@ -4,7 +4,7 @@ import 'package:shopkeeper/backup/restore_service.dart';
 import 'package:shopkeeper/printing/receipt_data.dart';
 import 'package:shopkeeper/services/data_schema.dart';
 
-/// Restore screens: pick a backup (Google Drive or this device), see what
+/// Restore screens: pick a backup in Google Drive, see what
 /// is in it, confirm the overwrite. Cancel or a bad file changes nothing.
 class RestoreFlow {
   RestoreFlow._();
@@ -81,68 +81,6 @@ class RestoreFlow {
       source = await drive.download(picked.id);
     } catch (e) {
       if (context.mounted) _say(context, 'Could not download the backup: $e');
-      return false;
-    }
-    if (!context.mounted) return false;
-    return previewAndRestore(context, source);
-  }
-
-  /// Picks a JSON backup in this device's export folder, then previews and
-  /// restores it.
-  static Future<bool> fromDevice(BuildContext context) async {
-    List<LocalBackupFile> files;
-    try {
-      files = await RestoreService.localLister();
-    } catch (e) {
-      if (context.mounted) _say(context, 'Could not read the backup folder: $e');
-      return false;
-    }
-    if (!context.mounted) return false;
-    if (files.isEmpty) {
-      _say(
-        context,
-        'No JSON backups on this device. Put a ShopKeeper backup file in the '
-        '"ShopKeeper Backups" folder first.',
-      );
-      return false;
-    }
-    final LocalBackupFile? picked = await showDialog<LocalBackupFile>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Restore from a backup file'),
-        content: SizedBox(
-          width: 420,
-          child: ListView(
-            key: const Key('local-files'),
-            shrinkWrap: true,
-            children: [
-              for (final LocalBackupFile f in files)
-                ListTile(
-                  key: Key('local-file-${f.name}'),
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(f.name, overflow: TextOverflow.ellipsis),
-                  subtitle: Text(
-                    '${ReceiptData.formatDate(f.modified)} · ${_size(f.size)}',
-                  ),
-                  onTap: () => Navigator.pop(context, f),
-                ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
-          ),
-        ],
-      ),
-    );
-    if (picked == null || !context.mounted) return false;
-    final String source;
-    try {
-      source = await RestoreService.localReader(picked.path);
-    } catch (e) {
-      if (context.mounted) _say(context, 'Could not read ${picked.name}: $e');
       return false;
     }
     if (!context.mounted) return false;

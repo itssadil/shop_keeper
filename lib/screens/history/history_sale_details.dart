@@ -235,15 +235,6 @@ extension _HistorySaleDetails on _HistoryScreenState {
             icon: const Icon(Icons.receipt_long, size: 18),
             label: const Text('Reprint Receipt'),
           ),
-          TextButton.icon(
-            key: const Key('history-send-receipt'),
-            onPressed: () {
-              Navigator.of(dialogCtx).pop();
-              showSendReceipt(context, sale);
-            },
-            icon: const Icon(Icons.send_rounded, size: 18),
-            label: const Text('Send'),
-          ),
           if (!alreadyClosed) ...[
             TextButton(
               onPressed: () {

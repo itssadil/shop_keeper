@@ -29,6 +29,13 @@
   <!-- Favicon -->
   <link rel="icon" type="image/png" href="favicon.png"/>
 
+  <!--
+    Google Sign-In: no google-signin-client_id meta tag is needed. The app
+    passes the OAuth Web client ID (GOOGLE_WEB_CLIENT_ID from
+    firebase_config.json, via --dart-define-from-file) to
+    GoogleSignIn.initialize(clientId: ...). Without one, web builds skip
+    google_sign_in (Drive backup asks for the ID) instead of failing.
+  -->
   <title>shopkeeper</title>
   <link rel="manifest" href="manifest.json">
 </head>

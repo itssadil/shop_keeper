@@ -1,24 +1,19 @@
 import 'dart:convert';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:shopkeeper/backup/backup_export_card.dart';
-import 'package:shopkeeper/backup/backup_service.dart';
+import 'package:shopkeeper/backup/backup_format.dart';
 import 'package:shopkeeper/cashbook/cash_book.dart';
 import 'package:shopkeeper/services/app_data.dart';
 import 'package:shopkeeper/services/data_schema.dart';
 import 'package:shopkeeper/services/local_store.dart';
 import 'package:shopkeeper/services/store_profile.dart';
-import 'package:shopkeeper/theme/app_theme.dart';
 import 'package:shopkeeper/tills/till.dart';
 import 'package:shopkeeper/utils/currencies.dart';
 import 'package:shopkeeper/utils/lists.dart';
 
 /// Schema versions on saved data, and Profile → Data backup & export.
 void main() {
-  final Map<String, String> written = {};
-
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     LocalStore.instance.debugReset();
@@ -62,12 +57,6 @@ void main() {
       },
     ];
     CashBook.instance.load(const []);
-    written.clear();
-    BackupService.writer = (name, content) async {
-      written[name] = content;
-      return '/backups/$name';
-    };
-    BackupService.lastBackup.value = null;
     AppData.instance.newerSchema.value = null;
   });
 
@@ -147,29 +136,30 @@ void main() {
     });
   });
 
-  group('backup', () {
-    test('JSON: versioned, everything in it, no till PINs', () async {
-      final BackupResult r = await BackupService.exportJson(
-        now: DateTime(2026, 12, 2, 8, 5),
+  group('backup format (Google Drive)', () {
+    test('JSON: versioned, everything in it, no till PINs', () {
+      final String content = BackupFormat.encodeJson(
+        BackupFormat.buildJson(now: DateTime(2026, 12, 2, 8, 5)),
       );
-      expect(r.paths, ['/backups/shopkeeper-backup-20261202-0805.json']);
-      final Map decoded = jsonDecode(written.values.single) as Map;
-      expect(decoded['kind'], BackupService.kind);
+      final Map decoded = jsonDecode(content) as Map;
+      expect(decoded['kind'], BackupFormat.kind);
+      expect(
+        decoded['exportedAt'],
+        DateTime(2026, 12, 2, 8, 5).toIso8601String(),
+      );
       expect(decoded[DataSchema.key], DataSchema.current);
       expect((decoded['data'] as Map)['products'], hasLength(1));
       expect((decoded['data'] as Map)['members'], hasLength(1));
       final Map till = ((decoded['store'] as Map)['tills'] as List).single;
       expect(till.keys, unorderedEquals(['id', 'name']));
-      expect(written.values.single, isNot(contains('pinHash')));
+      expect(content, isNot(contains('pinHash')));
 
       // Reads back, and an older backup is upgraded.
-      final Map<String, dynamic> back = BackupService.readJson(
-        written.values.single,
-      );
+      final Map<String, dynamic> back = BackupFormat.readJson(content);
       expect((back['data'] as Map)[DataSchema.key], DataSchema.current);
-      final Map<String, dynamic> older = BackupService.readJson(
+      final Map<String, dynamic> older = BackupFormat.readJson(
         jsonEncode({
-          'kind': BackupService.kind,
+          'kind': BackupFormat.kind,
           DataSchema.key: 1,
           'data': {
             'products': [
@@ -181,73 +171,9 @@ void main() {
       );
       expect((older['data'] as Map)['products'], hasLength(1));
       expect(
-        () => BackupService.readJson('{"hello": 1}'),
+        () => BackupFormat.readJson('{"hello": 1}'),
         throwsFormatException,
       );
     });
-
-    test('CSV: four files, quoted, formulas kept as text', () async {
-      final BackupResult r = await BackupService.exportCsv(
-        now: DateTime(2026, 12, 2, 8, 5),
-      );
-      expect(r.paths, hasLength(4));
-      expect(r.folder, '/backups');
-      final String products = written['products-20261202-0805.csv']!;
-      expect(products.split('\r\n').first, startsWith('Name,Barcode'));
-      expect(products, contains('"\'=HYPERLINK(""x"")",SH1,50.00,25.00,7'));
-      final String members = written['members-20261202-0805.csv']!;
-      expect(members, contains('"Ann, ""Annie""",m-000000000001'));
-      final String sales = written['sales-20261202-0805.csv']!;
-      expect(sales, contains('TS1,'));
-      expect(sales, contains('Damaged'));
-      expect(written['cashbook-20261202-0805.csv'], startsWith('Date,Type'));
-    });
-
-    test('last backup time is saved; reminder after a week', () async {
-      expect(BackupService.lastBackupAt, isNull);
-      expect(BackupService.needsReminder(null), isTrue);
-      final DateTime at = DateTime(2026, 12, 2, 8);
-      await BackupService.exportJson(now: at);
-      expect(BackupService.lastBackupAt, at);
-      expect(BackupService.lastBackup.value, at);
-      expect(
-        BackupService.needsReminder(at, now: at.add(const Duration(days: 3))),
-        isFalse,
-      );
-      expect(
-        BackupService.needsReminder(at, now: at.add(const Duration(days: 8))),
-        isTrue,
-      );
-    });
-  });
-
-  testWidgets('Profile card: reminder, then one-tap export', (tester) async {
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: AppTheme.light(),
-        home: const Scaffold(
-          body: SingleChildScrollView(child: BackupExportCard()),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('backup-reminder')), findsOneWidget);
-    expect(find.textContaining('No backup exported'), findsOneWidget);
-
-    await tester.tap(find.byKey(const Key('export-json')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('backup-last')), findsOneWidget);
-    expect(find.textContaining('Last backup'), findsOneWidget);
-    expect(find.textContaining('saved to /backups'), findsOneWidget);
-    expect(written.keys.single, endsWith('.json'));
-
-    await tester.tap(find.byKey(const Key('export-csv')));
-    await tester.pumpAndSettle();
-    expect(written, hasLength(5));
-
-    AppData.instance.newerSchema.value = 9;
-    await tester.pump();
-    expect(find.byKey(const Key('schema-newer-warning')), findsOneWidget);
-    AppData.instance.newerSchema.value = null;
   });
 }

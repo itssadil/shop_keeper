@@ -1,9 +1,6 @@
 import 'dart:convert';
-import 'dart:io';
 
-import 'package:flutter/foundation.dart';
-import 'package:path/path.dart' as p;
-import 'package:shopkeeper/backup/backup_service.dart';
+import 'package:shopkeeper/backup/backup_format.dart';
 import 'package:shopkeeper/services/app_data.dart';
 import 'package:shopkeeper/services/data_schema.dart';
 
@@ -47,7 +44,7 @@ class BackupPreview {
     final int written;
     final Map<String, dynamic> backup;
     try {
-      backup = BackupService.readJson(source);
+      backup = BackupFormat.readJson(source);
       final dynamic raw = jsonDecode(source);
       written = DataSchema.versionOf(raw is Map ? raw[DataSchema.key] : null);
     } on SchemaTooNewException {
@@ -92,19 +89,6 @@ class BackupPreview {
   }
 }
 
-/// A backup file on this device.
-class LocalBackupFile {
-  const LocalBackupFile({
-    required this.path,
-    required this.modified,
-    required this.size,
-  });
-  final String path;
-  final DateTime modified;
-  final int size;
-  String get name => p.basename(path);
-}
-
 /// Restores a backup over this store's data.
 ///
 /// The store's settings, tills and PINs on this device are kept; products,
@@ -112,27 +96,6 @@ class LocalBackupFile {
 /// goes wrong the data from before is put back.
 class RestoreService {
   RestoreService._();
-
-  /// Lists JSON backups in the export folder (replaced in tests).
-  static Future<List<LocalBackupFile>> Function() localLister = _listDisk;
-
-  /// Reads a local file (replaced in tests).
-  static Future<String> Function(String path) localReader = _readDisk;
-
-  static Future<List<LocalBackupFile>> _listDisk() async {
-    if (kIsWeb) return const [];
-    final Directory dir = await BackupService.backupFolder();
-    final List<LocalBackupFile> out = [];
-    await for (final FileSystemEntity e in dir.list()) {
-      if (e is! File || !e.path.toLowerCase().endsWith('.json')) continue;
-      final FileStat s = await e.stat();
-      out.add(LocalBackupFile(path: e.path, modified: s.modified, size: s.size));
-    }
-    out.sort((a, b) => b.modified.compareTo(a.modified));
-    return out;
-  }
-
-  static Future<String> _readDisk(String path) => File(path).readAsString();
 
   /// Replaces the store's data with [preview]'s. Refused in the demo.
   static Future<void> restore(BackupPreview preview) async {

@@ -5,7 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:shopkeeper/backup/backup_service.dart';
+import 'package:shopkeeper/backup/backup_format.dart';
 import 'package:shopkeeper/backup/drive_backup.dart';
 import 'package:shopkeeper/backup/drive_backup_card.dart';
 import 'package:shopkeeper/backup/restore_flow.dart';
@@ -293,7 +293,7 @@ void main() {
       expect(f.name, 'shopkeeper-backup-20261202-2200.json');
       expect(f.namespace, ns);
       expect(f.storeName, 'Corner Shop');
-      final Map<String, dynamic> back = BackupService.readJson(content);
+      final Map<String, dynamic> back = BackupFormat.readJson(content);
       expect((back['data'] as Map)['products'], hasLength(1));
       expect(drive.status.value.lastSuccessfulDriveBackupAt, now);
       expect(drive.status.value.lastError, isNull);
@@ -379,8 +379,8 @@ void main() {
 
   group('restore', () {
     String backupOf(List<Map<String, dynamic>> products) =>
-        BackupService.encodeJson({
-          'kind': BackupService.kind,
+        BackupFormat.encodeJson({
+          'kind': BackupFormat.kind,
           DataSchema.key: DataSchema.current,
           'exportedAt': DateTime(2026, 11, 30, 18).toIso8601String(),
           'store': {'name': 'Old Shop'},
@@ -415,14 +415,14 @@ void main() {
       expect(() => BackupPreview.parse('{"a":1}'), throwsFormatException);
       expect(
         () => BackupPreview.parse(
-          jsonEncode({'kind': BackupService.kind, 'data': 'x'}),
+          jsonEncode({'kind': BackupFormat.kind, 'data': 'x'}),
         ),
         throwsFormatException,
       );
       expect(
         () => BackupPreview.parse(
           jsonEncode({
-            'kind': BackupService.kind,
+            'kind': BackupFormat.kind,
             'data': {'products': 'oops'},
           }),
         ),
@@ -431,7 +431,7 @@ void main() {
       expect(
         () => BackupPreview.parse(
           jsonEncode({
-            'kind': BackupService.kind,
+            'kind': BackupFormat.kind,
             DataSchema.key: DataSchema.current + 1,
             'data': {'products': []},
           }),

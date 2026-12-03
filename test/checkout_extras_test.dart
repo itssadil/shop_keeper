@@ -8,8 +8,6 @@ import 'package:shopkeeper/cart/weighed_items.dart';
 import 'package:shopkeeper/payments/refund_tenders.dart';
 import 'package:shopkeeper/payments/split_payment.dart';
 import 'package:shopkeeper/payments/vouchers.dart';
-import 'package:shopkeeper/printing/receipt_data.dart';
-import 'package:shopkeeper/printing/receipt_share.dart';
 import 'package:shopkeeper/screens/history_screen.dart';
 import 'package:shopkeeper/screens/home_screen.dart';
 import 'package:shopkeeper/services/local_store.dart';
@@ -253,98 +251,31 @@ void main() {
     });
   });
 
-  group('digital receipts', () {
-    test('links: WhatsApp, SMS and email, refused without an address', () {
-      final Uri wa = ReceiptShare.link(
-        ReceiptChannel.whatsapp,
-        'Total £5',
-        phone: '+44 7700 900123',
-      )!;
-      expect(wa.host, 'api.whatsapp.com');
-      expect(wa.queryParameters['phone'], '447700900123');
-      expect(wa.queryParameters['text'], 'Total £5');
-      expect(
-        ReceiptShare.link(ReceiptChannel.whatsapp, 'x')!.queryParameters,
-        isNot(contains('phone')),
-      );
-      final Uri sms = ReceiptShare.link(
-        ReceiptChannel.sms,
-        'hi there',
-        phone: '07700 900123',
-      )!;
-      expect(sms.scheme, 'sms');
-      expect(sms.query, contains('body=hi%20there'));
-      expect(ReceiptShare.link(ReceiptChannel.sms, 'x', phone: '12'), isNull);
-      final Uri mail = ReceiptShare.link(
-        ReceiptChannel.email,
-        'body',
-        email: ' sam@example.com ',
-        subject: 'Receipt TS1',
-      )!;
-      expect(mail.scheme, 'mailto');
-      expect(mail.path, 'sam@example.com');
-      expect(mail.query, contains('subject=Receipt%20TS1'));
-      expect(
-        ReceiptShare.link(ReceiptChannel.email, 'x', email: 'not-an-email'),
-        isNull,
-      );
+  testWidgets('receipts are printed or viewed only: no send buttons', (
+    tester,
+  ) async {
+    Cart.cart.add({
+      ...product('Shoes', 'SH1', 50),
+      'quantity': 1,
+      'isSelected': true,
     });
+    await pumpScreen(tester, const HomeScreen());
+    final Finder pay = find.text('Print Receipt & Complete Sale');
+    await tester.ensureVisible(pay);
+    await tester.tap(pay);
+    await settle(tester);
+    expect(find.text('Done'), findsOneWidget);
+    expect(find.byKey(const Key('send-receipt-button')), findsNothing);
+    expect(find.text('Send'), findsNothing);
+    await tester.tap(find.text('Done'));
+    await settle(tester);
 
-    testWidgets('the sheet fills in the member and opens the link', (
-      tester,
-    ) async {
-      Members.members.add({
-        'memberId': 'm1',
-        'name': 'Sam',
-        'phone': '07700900123',
-        'email': 'sam@example.com',
-      });
-      final Map<String, dynamic> sale = {
-        'receiptNumber': 'TS1',
-        'completedAt': DateTime(2026, 12, 1, 10).toIso8601String(),
-        'paymentMethod': 'Cash',
-        'grandTotal': 55.0,
-        'tax': 5.0,
-        'memberId': 'm1',
-        'items': [
-          {...product('Shoes', 'SH1', 50), 'quantity': 1, 'isSelected': true},
-        ],
-      };
-      final List<Uri> opened = [];
-      final Future<bool> Function(Uri) old = ReceiptShare.launch;
-      ReceiptShare.launch = (uri) async {
-        opened.add(uri);
-        return true;
-      };
-      addTearDown(() => ReceiptShare.launch = old);
-      expect(ReceiptShare.text(ReceiptData.fromSale(sale)), contains('Shoes'));
-
-      await pumpScreen(
-        tester,
-        Builder(
-          builder: (context) => TextButton(
-            onPressed: () => showSendReceipt(context, sale),
-            child: const Text('open'),
-          ),
-        ),
-      );
-      await tester.tap(find.text('open'));
-      await settle(tester);
-      expect(find.widgetWithText(TextField, '07700900123'), findsOneWidget);
-      expect(find.widgetWithText(TextField, 'sam@example.com'), findsOneWidget);
-
-      await tester.enterText(find.byKey(const Key('send-email')), 'bad');
-      await tester.tap(find.byKey(const Key('send-email-button')));
-      await settle(tester);
-      expect(find.byKey(const Key('send-error')), findsOneWidget);
-      expect(opened, isEmpty);
-
-      await tester.tap(find.byKey(const Key('send-whatsapp')));
-      await settle(tester);
-      expect(opened.single.host, 'api.whatsapp.com');
-      expect(opened.single.queryParameters['text'], contains('Shoes'));
-      expect(find.byKey(const Key('send-receipt')), findsNothing);
-    });
+    await pumpScreen(tester, const HistoryScreen());
+    await tester.tap(find.text(onlySale()['receiptNumber'] as String).first);
+    await settle(tester);
+    expect(find.text('Reprint Receipt'), findsOneWidget);
+    expect(find.byKey(const Key('history-send-receipt')), findsNothing);
+    expect(find.text('Send'), findsNothing);
   });
 
   group('weighed items', () {

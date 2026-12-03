@@ -58,8 +58,8 @@ class AuthService {
   @visibleForTesting
   bool? debugDesktopConfigured;
 
-  static bool get _isDesktop =>
-      !kIsWeb &&
+  bool get _isDesktop =>
+      !_onWeb &&
       (defaultTargetPlatform == TargetPlatform.windows ||
           defaultTargetPlatform == TargetPlatform.macOS ||
           defaultTargetPlatform == TargetPlatform.linux);
@@ -71,7 +71,7 @@ class AuthService {
   User? get storeUser => FirebaseService.instance.auth?.currentUser;
 
   bool get isGoogleSignInSupported {
-    if (kIsWeb) return true;
+    if (_onWeb) return true;
     if (_isDesktop) return desktopSignInConfigured;
     return defaultTargetPlatform == TargetPlatform.android ||
         defaultTargetPlatform == TargetPlatform.iOS;
@@ -312,8 +312,10 @@ class AuthService {
       return await google.authenticate(scopeHint: const ['email']);
     } on GoogleSignInException catch (e) {
       if (!isNoCredentialError(e)) rethrow;
-      debugPrint('AuthService: button flow found no credentials; '
-          'trying the account chooser.');
+      debugPrint(
+        'AuthService: button flow found no credentials; '
+        'trying the account chooser.',
+      );
       GoogleSignInAccount? account;
       try {
         account = await google.attemptLightweightAuthentication(
@@ -343,13 +345,54 @@ class AuthService {
     return text.contains('no credential');
   }
 
+  /// The Shopkeeper project's OAuth Web client ID (from
+  /// firebase_config.json); replaced in tests.
+  @visibleForTesting
+  String webClientId = ShopkeeperFirebaseConfig.googleWebClientId;
+
+  /// Test hook: pretend to run on the web (or not).
+  @visibleForTesting
+  bool? debugIsWeb;
+
+  bool get _onWeb => debugIsWeb ?? kIsWeb;
+
+  /// Shown when the web build has no OAuth Web client ID.
+  static const String webClientIdMissingMessage =
+      'Google Drive access on the web needs the OAuth Web client ID '
+      '(GOOGLE_WEB_CLIENT_ID in firebase_config.json, see SETUP).';
+
+  /// google_sign_in's client IDs for this platform, or null when the web
+  /// build has none (initialising without one fails with "ClientID not
+  /// set").
+  ///
+  /// * web: the Web client ID is the app's own `clientId` (the web plugin
+  ///   needs one and does not support `serverClientId`);
+  /// * Android / iOS: it is the `serverClientId`, so the ID token is issued
+  ///   for the Shopkeeper database (store projects safelist this client).
+  static ({String? clientId, String? serverClientId})? googleClientIds({
+    required bool isWeb,
+    required String webClientId,
+  }) {
+    final String id = webClientId.trim();
+    if (isWeb) {
+      return id.isEmpty ? null : (clientId: id, serverClientId: null);
+    }
+    return (clientId: null, serverClientId: id.isEmpty ? null : id);
+  }
+
+  /// True when google_sign_in can start here: always off the web, and on
+  /// the web only with a Web client ID.
+  bool get googleSignInReady =>
+      googleClientIds(isWeb: _onWeb, webClientId: webClientId) != null;
+
   /// google_sign_in must be initialised exactly once per client ID.
   Future<void> _ensureGoogleInitialized() {
-    // The Shopkeeper project's Web client ID: the ID token is for the
-    // Shopkeeper database, and store projects safelist this client.
-    const String clientId = ShopkeeperFirebaseConfig.googleWebClientId;
+    final ids = googleClientIds(isWeb: _onWeb, webClientId: webClientId);
+    if (ids == null) {
+      return Future.error(const AuthFailure(webClientIdMissingMessage));
+    }
     return _googleInit ??= GoogleSignIn.instance
-        .initialize(serverClientId: clientId.isEmpty ? null : clientId)
+        .initialize(clientId: ids.clientId, serverClientId: ids.serverClientId)
         .catchError((Object e) {
           _googleInit = null; // allow a retry
           throw AuthFailure('Google Sign-In could not start: $e');
@@ -379,9 +422,7 @@ class AuthService {
       }
       if (!interactive || !desktopSignInConfigured) return null;
       try {
-        final DesktopGoogleTokens t = await desktop.signIn(
-          extraScopes: scopes,
-        );
+        final DesktopGoogleTokens t = await desktop.signIn(extraScopes: scopes);
         final String? token = t.accessToken;
         if (token == null || token.isEmpty) return null;
         _desktopToken = token;
@@ -393,6 +434,11 @@ class AuthService {
       }
     }
     if (!isGoogleSignInSupported) return null;
+    if (!googleSignInReady) {
+      // Web build without a Web client ID: google_sign_in is never started.
+      if (!interactive) return null;
+      throw const AuthFailure(webClientIdMissingMessage);
+    }
     try {
       await _ensureGoogleInitialized();
       final GoogleSignInAuthorizationClient client =
@@ -414,7 +460,7 @@ class AuthService {
       _desktopTokenUntil = null;
       return;
     }
-    if (_isDesktop || !isGoogleSignInSupported) return;
+    if (_isDesktop || !isGoogleSignInSupported || !googleSignInReady) return;
     try {
       await GoogleSignIn.instance.authorizationClient.clearAuthorizationToken(
         accessToken: token,

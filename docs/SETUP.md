@@ -96,7 +96,8 @@ protected by the Firestore rules (and App Check once enforced).
 
 - **Store database** – `firestore.rules`: each shop's data lives under
   `users/{uid}`, only that signed-in user can read or write it; `sales`,
-  `saleRevisions` and `cashEntries` are append-only; everything else denied.
+  `saleRevisions`, `cashEntries` and `voucherMoves` are append-only;
+  everything else denied.
 - **Shopkeeper database** – `firestore.shopkeeper.rules`: only the account
   document `users/{uid}`, owner only. The development project currently
   doubles as a store database, so it keeps `firestore.rules` (which also
@@ -118,6 +119,8 @@ users/{uid}/members/{id}       one per membership card (m-… barcode)
 users/{uid}/sales/{saleId}     the sale as first synced (never updated)
 users/{uid}/saleRevisions/{id} each later version (refund, exchange, void)
 users/{uid}/cashEntries/{id}   cash book entries (never updated)
+users/{uid}/voucherMoves/{id}  gift voucher / store credit issue, redeem and
+                               refund moves (never updated; balance = sum)
 users/{uid}/settings/paymentMethods  payment methods (whole list; newest change wins)
 users/{uid}/settings/membershipPolicy  minimum spend / period (newest change wins)
 users/{uid}/data/catalog       old single-document catalogue (migrated once)

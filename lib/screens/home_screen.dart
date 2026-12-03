@@ -1,6 +1,5 @@
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
-import 'package:shopkeeper/printing/receipt_share.dart';
 import 'package:shopkeeper/members/barcode_numbers.dart';
 import 'package:shopkeeper/members/members_screen.dart';
 import 'package:shopkeeper/members/membership.dart';
@@ -434,12 +433,6 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ),
         actions: [
-          TextButton.icon(
-            key: const Key('send-receipt-button'),
-            onPressed: () => showSendReceipt(dialogCtx, saleRecord),
-            icon: const Icon(Icons.send_rounded, size: 18),
-            label: const Text('Send'),
-          ),
           TextButton(
             onPressed: () => Navigator.of(dialogCtx).pop(),
             child: const Text('Done'),

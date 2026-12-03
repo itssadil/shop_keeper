@@ -8,15 +8,21 @@ import 'package:shopkeeper/utils/product_pricing_helper.dart';
 /// cash refund). Both are money the shop owes until spent.
 enum VoucherKind { gift, credit }
 
-/// One change to a voucher's balance.
+/// One change to a voucher's balance. Moves are append-only and carry an
+/// [id], so tills can sync them through Firestore and merge them without
+/// ever losing or double-counting a redemption.
 class VoucherMove {
   const VoucherMove({
+    this.id = '',
     required this.at,
     required this.type,
     required this.amount,
     this.receipt = '',
     this.till = '',
   });
+
+  /// Unique across tills.
+  final String id;
 
   /// issue, redeem, refund (a redemption given back) or cancel.
   final String type;
@@ -28,6 +34,7 @@ class VoucherMove {
   final String till;
 
   Map<String, dynamic> toJson() => {
+    'id': id,
     'at': at.toIso8601String(),
     'type': type,
     'amount': amount,
@@ -39,10 +46,17 @@ class VoucherMove {
     if (j is! Map) return null;
     final DateTime? at = DateTime.tryParse('${j['at'] ?? ''}');
     if (at == null) return null;
+    final String type = '${j['type'] ?? ''}';
+    final double amount = ProductPricingHelper.toDouble(j['amount']);
+    final String id = '${j['id'] ?? ''}'.trim();
     return VoucherMove(
+      // Moves saved before ids existed get a stable one from their content.
+      id: id.isNotEmpty
+          ? id
+          : 'legacy-${at.microsecondsSinceEpoch}-$type-${amount.toStringAsFixed(2)}',
       at: at,
-      type: '${j['type'] ?? ''}',
-      amount: ProductPricingHelper.toDouble(j['amount']),
+      type: type,
+      amount: amount,
       receipt: '${j['receipt'] ?? ''}',
       till: '${j['till'] ?? ''}',
     );
@@ -94,6 +108,34 @@ class Voucher {
     expiresAt: expiresAt,
     moves: [...moves, move],
   );
+
+  /// A copy holding [all] moves (merged, by time) with the balance they add
+  /// up to.
+  Voucher withMoves(List<VoucherMove> all) {
+    final List<VoucherMove> sorted = List.of(all)
+      ..sort((a, b) {
+        final int t = a.at.compareTo(b.at);
+        return t != 0 ? t : a.id.compareTo(b.id);
+      });
+    return Voucher(
+      code: code,
+      kind: kind,
+      balance: ProductPricingHelper.roundMoney(
+        sorted.fold(0.0, (s, m) => s + m.amount),
+      ),
+      initial: initial,
+      issuedAt: issuedAt,
+      memberId: memberId,
+      memberName: memberName,
+      expiresAt: expiresAt,
+      moves: sorted,
+    );
+  }
+
+  /// The voucher without its balance and moves (what never changes).
+  Map<String, dynamic> headerJson() => toJson()
+    ..remove('balance')
+    ..remove('moves');
 
   Map<String, dynamic> toJson() => {
     'code': code,
@@ -164,9 +206,7 @@ class Vouchers {
 
   /// Money owed on unspent, unexpired vouchers and credit (a liability).
   static double outstanding([DateTime? now]) => ProductPricingHelper.roundMoney(
-    all.value
-        .where((v) => v.isUsable(now))
-        .fold(0.0, (s, v) => s + v.balance),
+    all.value.where((v) => v.isUsable(now)).fold(0.0, (s, v) => s + v.balance),
   );
 
   static String _norm(String code) =>
@@ -193,6 +233,63 @@ class Vouchers {
 
   @visibleForTesting
   static set debugRandom(Random r) => _rng = r;
+
+  /// A move id no other till will pick.
+  static String newMoveId(DateTime at) =>
+      '${at.microsecondsSinceEpoch.toRadixString(36)}-'
+      '${List.generate(8, (_) => _alphabet[_rng.nextInt(_alphabet.length)]).join()}';
+
+  /// Merges moves downloaded from the store database (another till's
+  /// issues, redemptions and refunds). Each entry is the voucher's
+  /// [Voucher.headerJson] and one [VoucherMove] as JSON; moves already here
+  /// are skipped, so applying the same download twice changes nothing.
+  /// Returns true when anything changed. Doesn't call [onChanged] (the
+  /// caller saves).
+  static bool applyRemote(Iterable<(Map header, Map move)> incoming) {
+    final Map<String, Voucher> byCode = {
+      for (final Voucher v in all.value) _norm(v.code): v,
+    };
+    final Map<String, List<VoucherMove>> added = {};
+    for (final (Map header, Map moveJson) in incoming) {
+      final VoucherMove? move = VoucherMove.fromJson(moveJson);
+      if (move == null) continue;
+      final String key = _norm('${header['code'] ?? ''}');
+      if (key.isEmpty) continue;
+      Voucher? v = byCode[key];
+      if (v == null) {
+        v = Voucher.fromJson({...header, 'balance': 0, 'moves': const []});
+        if (v == null) continue;
+        byCode[key] = v;
+      }
+      final List<VoucherMove> extra = added.putIfAbsent(key, () => []);
+      if (v.moves.any((m) => m.id == move.id) ||
+          extra.any((m) => m.id == move.id)) {
+        continue;
+      }
+      extra.add(move);
+    }
+    bool changed = false;
+    for (final MapEntry<String, List<VoucherMove>> e in added.entries) {
+      if (e.value.isEmpty) continue;
+      final Voucher v = byCode[e.key]!;
+      byCode[e.key] = v.withMoves([...v.moves, ...e.value]);
+      changed = true;
+    }
+    if (!changed) return false;
+    // Keep this till's order; new vouchers go at the end.
+    final List<Voucher> next = [];
+    final Set<String> placed = {};
+    for (final Voucher v in all.value) {
+      final String k = _norm(v.code);
+      next.add(byCode[k]!);
+      placed.add(k);
+    }
+    for (final MapEntry<String, Voucher> e in byCode.entries) {
+      if (!placed.contains(e.key)) next.add(e.value);
+    }
+    all.value = next;
+    return true;
+  }
 
   static String newCode(VoucherKind kind) {
     String code;
@@ -242,6 +339,7 @@ class Vouchers {
       expiresAt: kind == VoucherKind.gift ? at.add(giftValidity) : null,
       moves: [
         VoucherMove(
+          id: newMoveId(at),
           at: at,
           type: 'issue',
           amount: value,
@@ -289,6 +387,7 @@ class Vouchers {
     final Voucher next = v._with(
       v.balance - value,
       VoucherMove(
+        id: newMoveId(now ?? DateTime.now()),
         at: now ?? DateTime.now(),
         type: 'redeem',
         amount: -value,
@@ -313,6 +412,7 @@ class Vouchers {
     final Voucher next = v._with(
       v.balance + value,
       VoucherMove(
+        id: newMoveId(now ?? DateTime.now()),
         at: now ?? DateTime.now(),
         type: 'refund',
         amount: value,

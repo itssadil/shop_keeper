@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:shopkeeper/backup/backup_export_card.dart';
 import 'package:shopkeeper/backup/drive_backup_card.dart';
 import 'package:shopkeeper/members/members_screen.dart';
 import 'package:shopkeeper/members/membership.dart';
@@ -928,8 +927,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
               const SizedBox(height: 10),
               const AccountSyncCard(),
               const SizedBox(height: 10),
-              const BackupExportCard(),
-              const SizedBox(height: 12),
               const DriveBackupCard(),
             ],
           ),

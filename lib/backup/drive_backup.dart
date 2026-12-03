@@ -4,7 +4,7 @@ import 'dart:convert';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/widgets.dart';
 import 'package:http/http.dart' as http;
-import 'package:shopkeeper/backup/backup_service.dart';
+import 'package:shopkeeper/backup/backup_format.dart';
 import 'package:shopkeeper/services/app_data.dart';
 import 'package:shopkeeper/services/auth_service.dart';
 import 'package:shopkeeper/services/local_store.dart';
@@ -570,7 +570,7 @@ class DriveBackupService with WidgetsBindingObserver {
       try {
         await drive.upload(
           name,
-          BackupService.encodeJson(BackupService.buildJson(now: at)),
+          BackupFormat.encodeJson(BackupFormat.buildJson(now: at)),
           properties: {
             'ns': _ns,
             'storeName': StoreProfileState.current.name,
