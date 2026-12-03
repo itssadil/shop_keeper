@@ -7,8 +7,21 @@ web build is hosted (e.g. Firebase Hosting) it is at
 `https://<your-domain>/privacy.html`. Use that URL in Play Console →
 App content → Privacy policy, and in the store listing.
 
-Before publishing, replace both `[CONTACT EMAIL]` placeholders with the
-address that should receive privacy and account deletion requests.
+Privacy and account deletion requests go to **adilbhaia13@gmail.com** (set in the policy's
+section 6 and contact section). Change it there if that address changes.
+
+The web app, with the policy, is on Firebase Hosting for `myshop-fc424`:
+
+- App: https://myshop-fc424.web.app/
+- Policy: https://myshop-fc424.web.app/privacy.html
+- Deletion URL for Play: https://myshop-fc424.web.app/privacy.html#delete
+
+Deploy a new build with:
+
+```
+flutter build web --release --dart-define-from-file=firebase_config.json
+firebase deploy --only hosting --project myshop-fc424 --account <owner-account>
+```
 
 ## Data safety form (Play Console → App content → Data safety)
 
@@ -20,7 +33,7 @@ Answers that match what the app does today.
 |---|---|
 | Does your app collect or share any of the required user data types? | **Yes** |
 | Is all of the user data collected by your app encrypted in transit? | **Yes** (Firebase uses HTTPS / TLS) |
-| Do you provide a way for users to request that their data is deleted? | **Yes**: in the app (Profile → Account → Delete account) and by email. Play also asks for a deletion URL: use `https://<your-domain>/privacy.html#delete`. |
+| Do you provide a way for users to request that their data is deleted? | **Yes**: in the app (Profile → Account → Delete account) and by email to adilbhaia13@gmail.com. Play also asks for a deletion URL: use `https://myshop-fc424.web.app/privacy.html#delete`. |
 
 ### Data types
 
@@ -38,6 +51,10 @@ provider processing data for you, which Play does not count as sharing),
 | App info and performance → **Diagnostics** | Required (Android) | Analytics (app stability) |
 | Device or other IDs → **Device or other IDs** | Required (Crashlytics installation ID, till ID) | App functionality, Analytics |
 
+Backup files (Profile → Backup & restore, Android and Windows) are saved
+on the device or wherever the user picks and are never sent to us, so they
+are not "collected" for Play.
+
 Not collected: location, contacts, photos/videos (the camera only scans
 barcodes, nothing is saved), audio, files, calendar, messages, web
 browsing, health, other financial info (no card numbers are entered: card
@@ -48,10 +65,29 @@ payments are just a label on the sale).
 - **Ads:** No ads.
 - **Target audience:** 18+ (a business tool).
 - **Account deletion:** in the app (Profile → Account → Delete account)
-  and on the web (`privacy.html#delete`, by email). Play Console → App
+  and on the web (`privacy.html#delete`, by email to adilbhaia13@gmail.com). Play Console → App
   content → Data deletion: answer that users can request deletion of their
   account and data, and give the `#delete` URL.
 - **Permissions:** Camera (barcode scanning), Internet.
+
+## Backups
+
+- **Cloud:** every till syncs the store to Cloud Firestore
+  (`myshop-fc424`, Spark plan). A reinstalled or new device gets the whole
+  store back by signing in. The database has **delete protection** on.
+  Firestore scheduled backups and point-in-time recovery need the Blaze
+  plan, so they are **not** set up; the project stays on Spark.
+- **Local (Android and Windows):** Profile → **Backup & restore** →
+  *Save backup* writes the whole store (products, discounts, members,
+  sales, cash book, currency; no till PINs) to a `.json` file the user
+  places with the system Save dialog (Downloads, Documents, a USB stick…).
+  *Restore from file* checks the file, shows what's in it and asks for
+  confirmation; it replaces this device's data and keeps store details,
+  tills and PINs. If the store syncs, the restore is then merged with the
+  cloud (the restored data is uploaded; sales and cash book entries already
+  in the cloud are kept). Not available in the demo or on the web.
+- Suggest to shops that they save a backup regularly and keep a copy off
+  the device.
 
 ## Handling a deletion request
 

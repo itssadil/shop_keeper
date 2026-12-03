@@ -252,6 +252,24 @@ class CloudSync {
     _listen(db, user.uid);
   }
 
+  /// Whether an account is syncing right now.
+  bool get active => _uid != null;
+
+  /// After a backup was restored on this device: forgets what was synced
+  /// and merges this device's data with the cloud again from scratch, so
+  /// the restored data is uploaded and nothing the cloud holds is lost.
+  /// Does nothing when no account is syncing.
+  Future<void> resyncAfterRestore() async {
+    final String? uid = _uid;
+    final String? namespace = _namespace;
+    final User? user = _user;
+    if (uid == null || namespace == null || user == null || user.uid != uid) {
+      return;
+    }
+    await LocalStore.instance.writeJson(_stateKey(uid), null);
+    await syncAfterSignIn(user, namespace: namespace);
+  }
+
   /// Stops live listeners (sign-out / account switch).
   Future<void> stop() async {
     _generation++;

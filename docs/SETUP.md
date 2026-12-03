@@ -469,6 +469,13 @@ unlocked for that sale.
 | Windows | SQLite `shopkeeper.db` in the app support folder under `%APPDATA%` |
 | Web | Browser storage, one entry per record (about 5 MB limit per site) |
 
+**Backup files (Android and Windows):** Profile → Backup & restore saves
+the whole store as a `.json` file wherever the user chooses (Android's
+system file picker, the Windows Save dialog) and restores it after a preview.
+Till PINs are never in the file. The demo store can't be backed up or
+restored. There are no Firestore scheduled backups (the project is on the
+Spark plan; delete protection is on). See `docs/PLAY_RELEASE.md` → Backups.
+
 Each product, discount, sale and cash book entry is one row; a save writes
 only the rows that changed. Settings, the open cart, the printer choice and
 the sync bookkeeping stay in SharedPreferences. Data from versions that used a

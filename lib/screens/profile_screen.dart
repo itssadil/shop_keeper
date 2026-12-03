@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:shopkeeper/backup/backup_card.dart';
+import 'package:shopkeeper/backup/local_backup.dart';
 import 'package:shopkeeper/members/members_screen.dart';
 import 'package:shopkeeper/members/membership.dart';
 import 'package:shopkeeper/payments/payment_methods_bar.dart';
@@ -224,6 +226,24 @@ class _ProfileScreenState extends State<ProfileScreen> {
             ],
           ),
         ),
+        if (LocalBackup.supported) ...[
+          const SizedBox(height: 22),
+          _FadeSlideIn(
+            index: 1,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _sectionTitle(
+                  'Backup & restore',
+                  subtitle: 'Keep your own copy of the store on this device '
+                      'or a USB stick.',
+                ),
+                const SizedBox(height: 10),
+                const BackupCard(),
+              ],
+            ),
+          ),
+        ],
         const SizedBox(height: 22),
         _FadeSlideIn(
           index: 1,
