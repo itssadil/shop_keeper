@@ -15,10 +15,19 @@ import 'package:shopkeeper/theme/app_theme.dart';
 /// ignored if the screen has gone, and every navigation and setState checks
 /// [mounted] first.
 class SplashScreen extends StatefulWidget {
-  const SplashScreen({super.key, this.minimumDisplay = const Duration(milliseconds: 1100)});
+  const SplashScreen({
+    super.key,
+    this.minimumDisplay = const Duration(milliseconds: 1100),
+    this.continueTo,
+  });
 
   /// Keeps the splash on screen long enough to avoid a flash on fast devices.
   final Duration minimumDisplay;
+
+  /// Where to go instead of home once the store is loaded (a deep link such
+  /// as `/customer-view?tillId=…` opened in a new tab). Sign-in and setup
+  /// still come first when they are needed.
+  final String? continueTo;
 
   @override
   State<SplashScreen> createState() => _SplashScreenState();
@@ -58,15 +67,13 @@ class _SplashScreenState extends State<SplashScreen>
       parent: _controller,
       curve: const Interval(0.35, 1.0, curve: Curves.easeOut),
     );
-    _textSlide = Tween<Offset>(
-      begin: const Offset(0, 0.25),
-      end: Offset.zero,
-    ).animate(
-      CurvedAnimation(
-        parent: _controller,
-        curve: const Interval(0.35, 1.0, curve: Curves.easeOutCubic),
-      ),
-    );
+    _textSlide = Tween<Offset>(begin: const Offset(0, 0.25), end: Offset.zero)
+        .animate(
+          CurvedAnimation(
+            parent: _controller,
+            curve: const Interval(0.35, 1.0, curve: Curves.easeOutCubic),
+          ),
+        );
     _controller.forward();
     _boot();
   }
@@ -82,7 +89,8 @@ class _SplashScreenState extends State<SplashScreen>
     } on TimeoutException {
       if (!mounted) return;
       setState(() {
-        _error = 'Starting up is taking longer than usual. '
+        _error =
+            'Starting up is taking longer than usual. '
             'Check your connection and try again.';
       });
     } catch (e) {
@@ -94,7 +102,11 @@ class _SplashScreenState extends State<SplashScreen>
   void _goTo(String route) {
     if (!mounted || _navigating) return;
     _navigating = true;
-    Navigator.of(context).pushNamedAndRemoveUntil(route, (_) => false);
+    final String? next = widget.continueTo;
+    Navigator.of(context).pushNamedAndRemoveUntil(
+      route == AppRoutes.home && next != null ? next : route,
+      (_) => false,
+    );
   }
 
   @override
@@ -209,8 +221,7 @@ class _SplashScreenState extends State<SplashScreen>
                                 key: const ValueKey('error'),
                                 message: _error!,
                                 onRetry: _boot,
-                                onSignIn: () =>
-                                    _goTo(AppRoutes.login),
+                                onSignIn: () => _goTo(AppRoutes.login),
                               ),
                       ),
                     ],

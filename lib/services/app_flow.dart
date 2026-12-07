@@ -37,6 +37,9 @@ class AppRoutes {
   static const String setupSignIn = '/setup/sign-in';
 
   static const String home = '/home';
+
+  /// The read-only customer display of a till: `/customer-view?tillId=…`.
+  static const String customerView = '/customer-view';
   static const String firebaseSettings = '/firebase-settings';
   static const String printerSettings = '/printer-settings';
 }

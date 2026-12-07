@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:shopkeeper/customer_display/customer_display_service.dart';
 import 'package:shopkeeper/members/barcode_numbers.dart';
 import 'package:shopkeeper/members/members_screen.dart';
 import 'package:shopkeeper/members/membership.dart';
@@ -133,6 +134,8 @@ class _HomeScreenState extends State<HomeScreen> {
     _tax = totals['tax'] ?? 0.0;
     _grandTotal = totals['grandTotal'] ?? 0.0;
     _activeCart = _countActiveCartItems();
+    // Paired customer displays show the same cart and totals.
+    CustomerDisplay.instance.publishCart();
   }
 
   /// setState for the part files' extensions.

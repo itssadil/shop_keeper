@@ -204,6 +204,9 @@ extension _HomeCheckout on _HomeScreenState {
       paymentMethod: paymentMethod,
     );
     if (tenders != null) SalePayments.write(saleRecord, tenders);
+    // Customer displays switch to "thank you" (before the cart is cleared,
+    // while members-only discounts are still recognised).
+    CustomerDisplay.instance.publishSale(saleRecord);
     final List soldItems = (saleRecord['items'] as List?) ?? const [];
     final List appliedDiscounts =
         (saleRecord['discountsList'] as List?) ?? const [];

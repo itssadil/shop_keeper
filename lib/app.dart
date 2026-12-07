@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:shopkeeper/customer_display/customer_view_screen.dart';
 import 'package:shopkeeper/screens/firebase_settings_screen.dart';
 import 'package:shopkeeper/screens/login_screen.dart';
 import 'package:shopkeeper/screens/printer_settings_screen.dart';
@@ -12,6 +13,9 @@ import 'package:shopkeeper/widgets/bottom_nav_bar.dart';
 
 class App extends StatelessWidget {
   const App({super.key});
+
+  static bool _isCustomerView(String route) =>
+      Uri.tryParse(route)?.path == AppRoutes.customerView;
 
   @override
   Widget build(BuildContext context) {
@@ -29,12 +33,28 @@ class App extends StatelessWidget {
           // Always start at the splash, even when the browser opens a deep
           // link such as /#/home after a page reload. Otherwise a reload
           // would skip loading the saved data, Firebase and the login check.
-          onGenerateInitialRoutes: (_) => [
+          // A Customer View link (/customer-view?tillId=…) still boots
+          // through the splash, then opens the customer view.
+          onGenerateInitialRoutes: (initial) => [
             MaterialPageRoute<void>(
               settings: const RouteSettings(name: AppRoutes.splash),
-              builder: (_) => const SplashScreen(),
+              builder: (_) => SplashScreen(
+                continueTo: _isCustomerView(initial) ? initial : null,
+              ),
             ),
           ],
+          onGenerateRoute: (settings) {
+            final String name = settings.name ?? '';
+            if (!_isCustomerView(name)) return null;
+            final String? tillId = Uri.tryParse(name)
+                ?.queryParameters['tillId'];
+            return MaterialPageRoute<void>(
+              settings: settings,
+              builder: (_) => AppFlow.instance.canOpenHome
+                  ? CustomerViewScreen(tillId: tillId)
+                  : SplashScreen(continueTo: name),
+            );
+          },
           routes: {
             AppRoutes.splash: (context) => const SplashScreen(),
             // Guard: home opens only for the demo or a signed-in, set-up

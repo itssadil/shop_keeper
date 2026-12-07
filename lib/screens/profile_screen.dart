@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:shopkeeper/customer_display/customer_display_card.dart';
 import 'package:shopkeeper/backup/backup_card.dart';
 import 'package:shopkeeper/backup/local_backup.dart';
 import 'package:shopkeeper/data_manager/storage_usage_card.dart';
@@ -275,6 +276,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
               _buildScannerTile(),
               const SizedBox(height: 10),
               const TillsCard(),
+              const SizedBox(height: 10),
+              const CustomerDisplayCard(),
               const SizedBox(height: 10),
               _buildMembershipCard(),
               const SizedBox(height: 10),
