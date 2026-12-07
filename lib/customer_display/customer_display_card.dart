@@ -2,6 +2,8 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shopkeeper/customer_display/customer_display_service.dart';
+import 'package:shopkeeper/customer_display/display_pairing.dart';
+import 'package:shopkeeper/customer_display/pairing_widgets.dart';
 import 'package:shopkeeper/services/app_flow.dart';
 import 'package:shopkeeper/services/store_profile.dart';
 import 'package:shopkeeper/theme/app_theme.dart';
@@ -110,6 +112,40 @@ class _CustomerDisplayCardState extends State<CustomerDisplayCard> {
     if (mounted) _snack('Welcome message saved.');
   }
 
+  static String _date(DateTime d) =>
+      '${d.day.toString().padLeft(2, '0')}/'
+      '${d.month.toString().padLeft(2, '0')}/${d.year} '
+      '${d.hour.toString().padLeft(2, '0')}:'
+      '${d.minute.toString().padLeft(2, '0')}';
+
+  /// Removes a lost or offline display from this till without its code.
+  Future<void> _forceUnpair(PairedDisplay d) async {
+    final bool? ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Force unpair this display?'),
+        content: Text(
+          '"${d.name.isEmpty ? 'Customer display' : d.name}" stops showing '
+          'this till\'s sales. Use this for a display that is lost, broken or '
+          'offline; it will need a new pairing code to show the till again.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Force unpair'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    await DisplayPairing.instance.forceUnpair(d);
+    if (mounted) _snack('Display unpaired.');
+  }
+
   /// A live status for this device's own pairing (when it is a display).
   CustomerDisplayFeed? _feedFor(String tillId) {
     if (tillId == _pairFeedTill) return _pairFeed;
@@ -128,6 +164,7 @@ class _CustomerDisplayCardState extends State<CustomerDisplayCard> {
           _hub.settingsChanged,
           TillService.instance.activeTillChanged,
           StoreProfileState.notifier,
+          DisplayPairing.instance.displaysChanged,
         ]),
         builder: (context, _) {
           final CustomerDisplaySettings settings = _hub.settings;
@@ -136,7 +173,14 @@ class _CustomerDisplayCardState extends State<CustomerDisplayCard> {
           if (CustomerDisplay.tillById(_targetTillId) == null) {
             _targetTillId = active?.id ?? (tills.isEmpty ? '' : tills.first.id);
           }
-          final Till? paired = CustomerDisplay.tillById(settings.pairedTillId);
+          final List<PairedDisplay> myDisplays = [
+            for (final PairedDisplay d
+                in DisplayPairing.instance.pairedDisplays)
+              if (d.tillId == active?.id) d,
+          ];
+          final Till? paired = settings.isPaired
+              ? CustomerDisplay.tillById(settings.pairedTillId)
+              : null;
           final bool pairedMissing =
               settings.pairedTillId.isNotEmpty && paired == null;
           final CustomerDisplayFeed? feed = _feedFor(
@@ -216,6 +260,32 @@ class _CustomerDisplayCardState extends State<CustomerDisplayCard> {
                   style: small,
                 ),
               ),
+              // Displays paired with this till (each by a one-time code).
+              if (active != null) ...[
+                const SizedBox(height: 4),
+                Text(
+                  myDisplays.isEmpty
+                      ? 'No customer displays paired with this till.'
+                      : 'Paired displays',
+                  style: myDisplays.isEmpty ? small : heading,
+                ),
+                for (final PairedDisplay d in myDisplays)
+                  ListTile(
+                    key: ValueKey('paired-display-${d.displayId}'),
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    leading: Icon(Icons.tv_rounded, color: p.primary),
+                    title: Text(d.name.isEmpty ? 'Customer display' : d.name),
+                    subtitle: Text(
+                      'Paired ${_date(d.pairedAt)} · ${d.displayId}',
+                      style: small,
+                    ),
+                    trailing: TextButton(
+                      onPressed: () => _forceUnpair(d),
+                      child: const Text('Force unpair'),
+                    ),
+                  ),
+              ],
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 dense: true,
@@ -293,7 +363,8 @@ class _CustomerDisplayCardState extends State<CustomerDisplayCard> {
                 Text(
                   'On the display device: sign in to this store, open '
                   'Profile → Customer display → Show on this device, and '
-                  'pick the till or enter its pairing code.',
+                  'pick the till or enter its pairing code. The till then '
+                  'shows a one-time code to type on the display.',
                   style: small,
                 ),
               ],
@@ -305,10 +376,10 @@ class _CustomerDisplayCardState extends State<CustomerDisplayCard> {
               if (paired == null)
                 Text(
                   pairedMissing
-                      ? 'Paired with a till that no longer exists. Pair it '
-                            'again.'
-                      : 'Not paired. Opening a customer display pairs this '
-                            'device with that till.',
+                      ? 'Paired with a till that no longer exists, or '
+                            'without a code. Pair it again.'
+                      : 'Not paired. Opening a customer display asks that '
+                            'till for a pairing code.',
                   style: small.copyWith(
                     color: pairedMissing ? p.warning : p.textMuted,
                   ),
@@ -354,8 +425,14 @@ class _CustomerDisplayCardState extends State<CustomerDisplayCard> {
                       ),
                     TextButton(
                       onPressed: () async {
-                        await _hub.unpair();
-                        if (mounted) _snack('This device is no longer paired.');
+                        // A code-paired display needs the till's unpair
+                        // code; a broken pairing is just forgotten.
+                        final bool done = paired != null
+                            ? await showUnpairDialog(context, paired.id)
+                            : (await _hub.unpair().then((_) => true));
+                        if (done && mounted) {
+                          _snack('This device is no longer paired.');
+                        }
                       },
                       child: const Text('Unpair'),
                     ),

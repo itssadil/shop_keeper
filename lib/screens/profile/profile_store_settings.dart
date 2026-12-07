@@ -63,6 +63,45 @@ extension _ProfileStoreSettings on _ProfileScreenState {
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
       child: Column(
         children: [
+          // The store logo: the owner's Google photo unless they set one.
+          InkWell(
+            key: const ValueKey('store-logo-tile'),
+            borderRadius: BorderRadius.circular(12),
+            onTap: () => editStoreLogo(context),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Row(
+                children: [
+                  StoreLogo.current(size: 34),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Store logo',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: context.pal.textMuted,
+                          ),
+                        ),
+                        Text(
+                          storeLogoSource(StoreProfileState.current),
+                          style: TextStyle(color: context.pal.textPrimary),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Icon(
+                    Icons.edit_outlined,
+                    size: 18,
+                    color: context.pal.textMuted,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          _detailDivider(),
           _detailRow(
             icon: Icons.location_on_outlined,
             label: 'Address',

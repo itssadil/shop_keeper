@@ -3,17 +3,24 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:shopkeeper/customer_display/customer_display_service.dart';
 import 'package:shopkeeper/customer_display/customer_display_snapshot.dart';
+import 'package:shopkeeper/customer_display/display_pairing.dart';
+import 'package:shopkeeper/customer_display/pairing_widgets.dart';
 import 'package:shopkeeper/services/app_flow.dart';
 import 'package:shopkeeper/services/store_profile.dart';
 import 'package:shopkeeper/theme/app_theme.dart';
 import 'package:shopkeeper/tills/till.dart';
 import 'package:shopkeeper/tills/till_service.dart';
+import 'package:shopkeeper/widgets/store_logo.dart';
 
 /// The customer-facing screen: a read-only, live copy of one till's sale.
 ///
 /// Opened at `/customer-view?tillId=…` (a browser tab or window, e.g. on a
 /// second monitor) or from Profile → Customer display. It only ever shows
 /// what the customer is paying for: no editing, refunds, costs or stock.
+///
+/// A display shows a till only once that till accepted a one-time code
+/// (see [DisplayPairing]); closing a paired display needs a code too. The
+/// till's own device ("Show on this device") needs no code.
 class CustomerViewScreen extends StatefulWidget {
   const CustomerViewScreen({super.key, this.tillId});
 
@@ -32,6 +39,15 @@ class _CustomerViewScreenState extends State<CustomerViewScreen> {
   final ScrollController _scroll = ScrollController();
   final TextEditingController _code = TextEditingController();
   String? _codeError;
+  String? _notice;
+
+  /// Pairing with [_tillId] (waiting for the till's code).
+  DisplayPairingSession? _session;
+
+  /// This device is [_tillId]'s till: show its own sale, no code needed.
+  bool _mirror = false;
+  PairingSubscription? _removalSub;
+  bool _closing = false;
 
   /// "Thank you" is on screen: set when a paid sale arrives and cleared by
   /// this screen's own timer, so devices with different clocks agree.
@@ -43,27 +59,38 @@ class _CustomerViewScreenState extends State<CustomerViewScreen> {
   @override
   void initState() {
     super.initState();
+    final CustomerDisplaySettings saved = _hub.settings;
     final String requested = widget.tillId?.trim() ?? '';
-    if (requested.isNotEmpty) {
-      _tillId = requested;
-      // Opening a link pairs this device with that till (a known one).
-      if (_tillKnown && _hub.settings.pairedTillId != requested) {
-        _hub.pairWith(requested);
-      }
-    } else {
-      _tillId = _hub.settings.pairedTillId;
+    _tillId = requested.isNotEmpty ? requested : saved.pairedTillId;
+    if (_tillId.isEmpty) return; // choose a till
+    if (_isOwnTill(_tillId)) {
+      _mirror = true;
+      _startFeed();
+    } else if (saved.isPaired && saved.pairedTillId == _tillId) {
+      _startFeed();
+    } else if (_tillKnown) {
+      // Opening a link (or a pairing saved before codes existed) asks that
+      // till for a code.
+      _beginPairing(_tillId);
     }
-    _startFeed();
   }
+
+  /// This app, on this device, is ringing up sales on [tillId] right now.
+  bool _isOwnTill(String tillId) =>
+      _hub.actingAsTill && TillService.instance.activeTill?.id == tillId;
 
   bool get _tillKnown =>
       _tillId.isNotEmpty &&
       (TillService.instance.tills.isEmpty ||
           CustomerDisplay.tillById(_tillId) != null);
 
+  String get _tillName => CustomerDisplay.tillById(_tillId)?.name ?? 'the till';
+
   void _startFeed() {
     _feed?.dispose();
     _feed = null;
+    _removalSub?.cancel();
+    _removalSub = null;
     _thanking = false;
     _thankYouTimer?.cancel();
     _thankYouKey = '';
@@ -72,11 +99,16 @@ class _CustomerViewScreenState extends State<CustomerViewScreen> {
     final CustomerDisplayFeed feed = CustomerDisplayFeed(_tillId)..start();
     feed.snapshot.addListener(_onSnapshot);
     _feed = feed;
+    if (!_mirror) _removalSub = listenForRemoval(_tillId, _onRemovedByTill);
   }
 
   void _onSnapshot() {
     final CustomerDisplaySnapshot? s = _feed?.snapshot.value;
     if (s == null) return;
+    if (!_mirror && _removedIn(s)) {
+      _onRemovedByTill();
+      return;
+    }
     if (s.phase == CustomerDisplayPhase.completed) {
       final String key = '${s.publisherId}:${s.seq}';
       if (key != _thankYouKey) {
@@ -103,23 +135,90 @@ class _CustomerViewScreenState extends State<CustomerViewScreen> {
     _lastLineCount = s.lines.length;
   }
 
-  Future<void> _pair(String id) async {
+  /// The till sent an update after this display was paired, and no longer
+  /// lists it: it was removed there (force unpair) while this display was
+  /// off or out of reach.
+  bool _removedIn(CustomerDisplaySnapshot s) {
+    final List<String>? displays = s.displays;
+    final DateTime? pairedAt = _hub.settings.pairedAt;
+    if (displays == null || pairedAt == null) return false;
+    return s.at.isAfter(pairedAt) && !displays.contains(_hub.displayId);
+  }
+
+  Future<void> _onRemovedByTill() async {
+    if (_mirror || _closing) return;
+    _closing = true;
+    await _hub.unpair();
+    if (!mounted) return;
+    setState(() {
+      _feed?.dispose();
+      _feed = null;
+      _removalSub?.cancel();
+      _removalSub = null;
+      _notice = '$_tillName removed this display. Pair it again to continue.';
+      _tillId = '';
+      _closing = false;
+    });
+  }
+
+  void _beginPairing(String tillId) {
+    _session?.dispose();
+    _session = DisplayPairingSession(
+      tillId: tillId,
+      kind: PairingKind.pair,
+      displayName: displayDeviceName(),
+    )..start();
+  }
+
+  void _pair(String id) {
     final String clean = id.trim();
+    if (clean.isEmpty) return;
     if (CustomerDisplay.tillById(clean) == null &&
         TillService.instance.tills.isNotEmpty) {
       setState(() => _codeError = 'No till has the code "$clean".');
       return;
     }
-    await _hub.pairWith(clean);
-    if (!mounted) return;
     setState(() {
       _codeError = null;
+      _notice = null;
       _tillId = clean;
+      if (_isOwnTill(clean)) {
+        _mirror = true;
+        _startFeed();
+      } else {
+        _beginPairing(clean);
+      }
+    });
+  }
+
+  void _paired() {
+    setState(() {
+      _session?.dispose();
+      _session = null;
       _startFeed();
     });
   }
 
-  void _close() {
+  void _cancelPairing() {
+    _session?.cancel();
+    setState(() {
+      _session?.dispose();
+      _session = null;
+      _tillId = '';
+    });
+  }
+
+  /// Leaving a paired display unpairs it, with the till's code.
+  Future<void> _close() async {
+    final CustomerDisplaySettings s = _hub.settings;
+    if (!_mirror && s.isPaired && s.pairedTillId == _tillId && _feed != null) {
+      final bool unpaired = await showUnpairDialog(context, _tillId);
+      if (!unpaired || !mounted) return;
+    }
+    _leave();
+  }
+
+  void _leave() {
     final NavigatorState nav = Navigator.of(context);
     if (nav.canPop()) {
       nav.pop();
@@ -131,6 +230,9 @@ class _CustomerViewScreenState extends State<CustomerViewScreen> {
   @override
   void dispose() {
     _feed?.dispose();
+    _session?.cancel();
+    _session?.dispose();
+    _removalSub?.cancel();
     _thankYouTimer?.cancel();
     _scroll.dispose();
     _code.dispose();
@@ -141,26 +243,47 @@ class _CustomerViewScreenState extends State<CustomerViewScreen> {
   Widget build(BuildContext context) {
     final AppPalette p = context.pal;
     final CustomerDisplayFeed? feed = _feed;
+    final DisplayPairingSession? session = _session;
+    final Widget body;
+    if (session != null) {
+      body = Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(24),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 440),
+            child: PairingCodePanel(
+              key: ObjectKey(session),
+              session: session,
+              tillName: _tillName,
+              onDone: _paired,
+              onCancel: _cancelPairing,
+            ),
+          ),
+        ),
+      );
+    } else if (feed == null) {
+      body = _PairPrompt(
+        requestedId: _tillId,
+        code: _code,
+        error: _codeError,
+        notice: _notice,
+        onPair: _pair,
+        onClose: _leave,
+      );
+    } else {
+      body = AnimatedBuilder(
+        animation: Listenable.merge([
+          feed.snapshot,
+          feed.status,
+          _hub.settingsChanged,
+          StoreProfileState.notifier,
+        ]),
+        builder: (context, _) => _buildLive(context, feed),
+      );
+    }
     return Scaffold(
       backgroundColor: p.background,
-      body: SafeArea(
-        child: feed == null
-            ? _PairPrompt(
-                requestedId: _tillId,
-                code: _code,
-                error: _codeError,
-                onPair: _pair,
-                onClose: _close,
-              )
-            : AnimatedBuilder(
-                animation: Listenable.merge([
-                  feed.snapshot,
-                  feed.status,
-                  _hub.settingsChanged,
-                ]),
-                builder: (context, _) => _buildLive(context, feed),
-              ),
-      ),
+      body: SafeArea(child: body),
     );
   }
 
@@ -173,6 +296,8 @@ class _CustomerViewScreenState extends State<CustomerViewScreen> {
     final String storeName = s?.storeName.isNotEmpty == true
         ? s!.storeName
         : StoreProfileState.current.name;
+    // The till's logo; before its first update, this store's own.
+    final String logoUrl = s != null ? s.logoUrl : StoreLogo.current().url;
 
     final bool thanking =
         s != null && s.phase == CustomerDisplayPhase.completed && _thanking;
@@ -183,6 +308,7 @@ class _CustomerViewScreenState extends State<CustomerViewScreen> {
         (s.phase == CustomerDisplayPhase.completed && !thanking)) {
       body = _Welcome(
         storeName: storeName,
+        logoUrl: logoUrl,
         message: s?.welcomeMessage.isNotEmpty == true
             ? s!.welcomeMessage
             : _hub.settings.welcomeMessage,
@@ -199,6 +325,7 @@ class _CustomerViewScreenState extends State<CustomerViewScreen> {
       children: [
         _TopBar(
           storeName: storeName,
+          logoUrl: logoUrl,
           tillName: tillName,
           status: feed.status.value,
           onClose: _close,
@@ -221,12 +348,14 @@ class _CustomerViewScreenState extends State<CustomerViewScreen> {
 class _TopBar extends StatelessWidget {
   const _TopBar({
     required this.storeName,
+    required this.logoUrl,
     required this.tillName,
     required this.status,
     required this.onClose,
   });
 
   final String storeName;
+  final String logoUrl;
   final String tillName;
   final DisplayLinkStatus status;
   final VoidCallback onClose;
@@ -255,6 +384,8 @@ class _TopBar extends StatelessWidget {
       ),
       child: Row(
         children: [
+          StoreLogo(url: logoUrl, storeName: storeName, size: 36),
+          const SizedBox(width: 12),
           Expanded(
             child: Text(
               storeName,
@@ -297,6 +428,8 @@ class _TopBar extends StatelessWidget {
           GestureDetector(
             onLongPress: onClose,
             child: Tooltip(
+              // Hover only: a long press belongs to the close gesture.
+              triggerMode: TooltipTriggerMode.manual,
               message: 'Press and hold to close the customer view',
               child: Padding(
                 padding: const EdgeInsets.all(10),
@@ -313,12 +446,14 @@ class _TopBar extends StatelessWidget {
 class _Welcome extends StatelessWidget {
   const _Welcome({
     required this.storeName,
+    required this.logoUrl,
     required this.message,
     required this.tillName,
     required this.waiting,
   });
 
   final String storeName;
+  final String logoUrl;
   final String message;
   final String tillName;
   final bool waiting;
@@ -332,7 +467,7 @@ class _Welcome extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.storefront_rounded, size: 72, color: p.primary),
+            StoreLogo(url: logoUrl, storeName: storeName, size: 96),
             const SizedBox(height: 18),
             Text(
               'Welcome to',
@@ -655,6 +790,7 @@ class _PairPrompt extends StatelessWidget {
     required this.requestedId,
     required this.code,
     required this.error,
+    this.notice,
     required this.onPair,
     required this.onClose,
   });
@@ -662,6 +798,9 @@ class _PairPrompt extends StatelessWidget {
   final String requestedId;
   final TextEditingController code;
   final String? error;
+
+  /// Why the display is back here (e.g. the till removed it).
+  final String? notice;
   final ValueChanged<String> onPair;
   final VoidCallback onClose;
 
@@ -693,12 +832,24 @@ class _PairPrompt extends StatelessWidget {
               const SizedBox(height: 8),
               Text(
                 requestedId.isEmpty
-                    ? 'Choose the till whose sales this screen should show.'
+                    ? 'Choose the till whose sales this screen should show. That till then shows a one-time code to enter here.'
                     : 'No till of this store has the code "$requestedId". '
                           'It may have been removed. Choose a till below.',
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 16, color: p.textMuted),
               ),
+              if (notice != null) ...[
+                const SizedBox(height: 12),
+                Text(
+                  notice!,
+                  key: const ValueKey('pair-notice'),
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: p.warning,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
               const SizedBox(height: 20),
               for (final Till t in tills)
                 Padding(

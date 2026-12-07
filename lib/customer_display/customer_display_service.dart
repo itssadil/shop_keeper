@@ -6,6 +6,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shopkeeper/customer_display/customer_display_snapshot.dart';
 import 'package:shopkeeper/customer_display/display_channel.dart';
+import 'package:shopkeeper/customer_display/display_pairing.dart';
 import 'package:shopkeeper/services/app_data.dart';
 import 'package:shopkeeper/services/firebase_service.dart';
 import 'package:shopkeeper/services/local_store.dart';
@@ -23,6 +24,8 @@ class CustomerDisplaySettings {
     this.pairedTillId = '',
     this.welcomeMessage = '',
     this.shareToOtherDevices = false,
+    this.displayId = '',
+    this.pairedAt,
   });
 
   /// The till this device shows when it is used as a customer display.
@@ -36,20 +39,37 @@ class CustomerDisplaySettings {
   /// same computer and this device itself never need it.
   final bool shareToOtherDevices;
 
+  /// This device as a customer display (made once, kept).
+  final String displayId;
+
+  /// When the till accepted the pairing code (the till's clock). Null: not
+  /// paired with a code (pairings made before codes existed need a new one).
+  final DateTime? pairedAt;
+
+  /// Paired with [pairedTillId] by a code the till showed.
+  bool get isPaired => pairedTillId.isNotEmpty && pairedAt != null;
+
   CustomerDisplaySettings copyWith({
     String? pairedTillId,
     String? welcomeMessage,
     bool? shareToOtherDevices,
+    String? displayId,
+    DateTime? pairedAt,
+    bool clearPairedAt = false,
   }) => CustomerDisplaySettings(
     pairedTillId: pairedTillId ?? this.pairedTillId,
     welcomeMessage: welcomeMessage ?? this.welcomeMessage,
     shareToOtherDevices: shareToOtherDevices ?? this.shareToOtherDevices,
+    displayId: displayId ?? this.displayId,
+    pairedAt: clearPairedAt ? null : (pairedAt ?? this.pairedAt),
   );
 
   Map<String, dynamic> toJson() => {
     'pairedTillId': pairedTillId,
     'welcomeMessage': welcomeMessage,
     'shareToOtherDevices': shareToOtherDevices,
+    'displayId': displayId,
+    'pairedAt': pairedAt?.millisecondsSinceEpoch,
   };
 
   static CustomerDisplaySettings fromJson(dynamic json) {
@@ -58,6 +78,12 @@ class CustomerDisplaySettings {
       pairedTillId: json['pairedTillId']?.toString() ?? '',
       welcomeMessage: json['welcomeMessage']?.toString() ?? '',
       shareToOtherDevices: json['shareToOtherDevices'] == true,
+      displayId: json['displayId']?.toString() ?? '',
+      pairedAt: json['pairedAt'] is num
+          ? DateTime.fromMillisecondsSinceEpoch(
+              (json['pairedAt'] as num).toInt(),
+            )
+          : null,
     );
   }
 }
@@ -141,10 +167,28 @@ class CustomerDisplay {
     if (_actingAsTill) _publish(force: true);
   }
 
-  Future<void> pairWith(String tillId) =>
-      saveSettings(settings.copyWith(pairedTillId: tillId.trim()));
+  /// Saves this device as a display of [tillId], paired at [pairedAt] (the
+  /// till's clock). Only called once the till accepted the code.
+  Future<void> savePairing(String tillId, DateTime pairedAt) => saveSettings(
+    settings.copyWith(pairedTillId: tillId.trim(), pairedAt: pairedAt),
+  );
 
-  Future<void> unpair() => saveSettings(settings.copyWith(pairedTillId: ''));
+  /// Forgets this device's pairing (after the unpair code, or when the
+  /// till removed this display).
+  Future<void> unpair() =>
+      saveSettings(settings.copyWith(pairedTillId: '', clearPairedAt: true));
+
+  /// This device's id as a customer display, made on first use.
+  String get displayId {
+    final String saved = settings.displayId;
+    if (saved.isNotEmpty) return _displayId = saved;
+    // Made once; kept in memory until the saved copy is there.
+    final String id = _displayId ??= _token(10);
+    unawaited(saveSettings(settings.copyWith(displayId: id)));
+    return id;
+  }
+
+  String? _displayId;
 
   /// The store's till with [id], or null.
   static Till? tillById(String id) {
@@ -213,17 +257,19 @@ class CustomerDisplay {
         DateTime.now().difference(last.at) < thankYouTime) {
       return;
     }
-    final CustomerDisplaySnapshot next = CustomerDisplaySnapshot.fromCart(
-      Cart.cart,
-      tillId: till.id,
-      tillName: till.name,
-      storeName: StoreProfileState.current.name,
-      currencySymbol: Currencies.selectedSymbol,
-      taxRate: Amounts.defaultTax,
-      taxIncluded: Amounts.taxIncluded,
-      publisherId: publisherId,
-      seq: ++_seq,
-      welcomeMessage: settings.welcomeMessage,
+    final CustomerDisplaySnapshot next = _decorate(
+      CustomerDisplaySnapshot.fromCart(
+        Cart.cart,
+        tillId: till.id,
+        tillName: till.name,
+        storeName: StoreProfileState.current.name,
+        currencySymbol: Currencies.selectedSymbol,
+        taxRate: Amounts.defaultTax,
+        taxIncluded: Amounts.taxIncluded,
+        publisherId: publisherId,
+        seq: ++_seq,
+        welcomeMessage: settings.welcomeMessage,
+      ),
     );
     if (!force && last != null && _sameContent(last, next)) return;
     _emit(next);
@@ -236,17 +282,34 @@ class CustomerDisplay {
     final Till? till = TillService.instance.activeTill;
     if (till == null) return;
     _emit(
-      CustomerDisplaySnapshot.fromSale(
-        sale,
-        tillId: till.id,
-        tillName: till.name,
-        storeName: StoreProfileState.current.name,
-        currencySymbol: Currencies.selectedSymbol,
-        publisherId: publisherId,
-        seq: ++_seq,
-        welcomeMessage: settings.welcomeMessage,
+      _decorate(
+        CustomerDisplaySnapshot.fromSale(
+          sale,
+          tillId: till.id,
+          tillName: till.name,
+          storeName: StoreProfileState.current.name,
+          currencySymbol: Currencies.selectedSymbol,
+          publisherId: publisherId,
+          seq: ++_seq,
+          welcomeMessage: settings.welcomeMessage,
+        ),
       ),
     );
+  }
+
+  /// Adds the till's paired displays and the store logo (none in the demo).
+  CustomerDisplaySnapshot _decorate(CustomerDisplaySnapshot s) => s.withExtras(
+    displays: DisplayPairing.instance.displaysOf(s.tillId),
+    logoUrl: _inDemo ? '' : StoreProfileState.current.logoUrl,
+  );
+
+  /// This device rang up a sale this run (its Sell screen publishes).
+  bool get actingAsTill => _actingAsTill;
+
+  /// Sends this till's current state again (e.g. after a display was paired
+  /// or removed), when this device is a till.
+  void republish() {
+    if (_actingAsTill) _publish(force: true);
   }
 
   static bool _sameContent(
@@ -336,7 +399,13 @@ class CustomerDisplay {
     latest.value = null;
     _actingAsTill = false;
     _demoSettings = const CustomerDisplaySettings();
+    DisplayPairing.instance.debugReset();
+    _displayId = null;
   }
+
+  static String token(int length) => _token(length);
+
+  static dynamic decode(String raw) => _decode(raw);
 
   static String _token(int length) {
     final Random rng = Random.secure();

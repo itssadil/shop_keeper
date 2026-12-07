@@ -20,6 +20,8 @@ class StoreProfile {
     this.setupComplete = false,
     this.updatedAt,
     this.tills = const [],
+    this.googlePhotoUrl = '',
+    this.customLogoUrl = '',
   });
 
   final String name;
@@ -46,6 +48,28 @@ class StoreProfile {
   /// The store's tills (at least one once the store is set up). Kept in
   /// the profile so every device of the shop sees the same tills.
   final List<Till> tills;
+
+  /// The owner's Google profile photo, saved at sign-in.
+  final String googlePhotoUrl;
+
+  /// A logo the owner chose instead (an image address). Empty: use
+  /// [googlePhotoUrl].
+  final String customLogoUrl;
+
+  /// The store logo: the owner's own choice, else their Google photo.
+  /// Empty when there is neither.
+  String get logoUrl {
+    final String custom = customLogoUrl.trim();
+    return custom.isNotEmpty ? custom : googlePhotoUrl.trim();
+  }
+
+  /// This profile with the signed-in owner's Google photo, or null when
+  /// nothing changes (no photo, or already saved). A custom logo is kept.
+  StoreProfile? withGooglePhoto(String? photoUrl) {
+    final String url = (photoUrl ?? '').trim();
+    if (url.isEmpty || url == googlePhotoUrl) return null;
+    return copyWith(googlePhotoUrl: url);
+  }
 
   /// Tax as a fraction, e.g. 0.075.
   double get taxRate => taxPercent / 100.0;
@@ -95,6 +119,8 @@ class StoreProfile {
     bool? setupComplete,
     DateTime? updatedAt,
     List<Till>? tills,
+    String? googlePhotoUrl,
+    String? customLogoUrl,
   }) {
     return StoreProfile(
       name: name ?? this.name,
@@ -111,6 +137,8 @@ class StoreProfile {
       setupComplete: setupComplete ?? this.setupComplete,
       updatedAt: updatedAt ?? this.updatedAt,
       tills: tills ?? this.tills,
+      googlePhotoUrl: googlePhotoUrl ?? this.googlePhotoUrl,
+      customLogoUrl: customLogoUrl ?? this.customLogoUrl,
     );
   }
 
@@ -128,6 +156,8 @@ class StoreProfile {
     'setupComplete': setupComplete,
     'updatedAt': updatedAt?.toIso8601String(),
     'tills': [for (final Till t in tills) t.toJson()],
+    'googlePhotoUrl': googlePhotoUrl,
+    'customLogoUrl': customLogoUrl,
   };
 
   factory StoreProfile.fromJson(Map<String, dynamic> json) {
@@ -177,6 +207,8 @@ class StoreProfile {
         for (final dynamic t in (json['tills'] as List?) ?? const [])
           ?Till.fromJson(t),
       ],
+      googlePhotoUrl: str('googlePhotoUrl', d.googlePhotoUrl),
+      customLogoUrl: str('customLogoUrl', d.customLogoUrl),
     );
   }
 }

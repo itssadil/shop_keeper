@@ -89,12 +89,16 @@ extension _ProfileHeader on _ProfileScreenState {
                           width: 1.5,
                         ),
                       ),
-                      child: Text(
-                        CustomTexts.storeNamePrefix,
-                        style: const TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.white,
+                      // The store logo (the owner's own or their Google
+                      // photo); the shop prefix when there is none.
+                      child: ValueListenableBuilder<StoreProfile>(
+                        valueListenable: StoreProfileState.notifier,
+                        builder: (context, _, _) => StoreLogo.current(
+                          key: const ValueKey('profile-store-logo'),
+                          size: 55,
+                          fallbackText: CustomTexts.storeNamePrefix,
+                          background: Colors.transparent,
+                          foreground: Colors.white,
                         ),
                       ),
                     ),

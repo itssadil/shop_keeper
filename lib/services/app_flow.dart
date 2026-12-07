@@ -447,13 +447,33 @@ class AppFlow {
   }
 
   void _startStoreSync(User store, String namespace) {
+    final String? photo = currentUser?.photoURL ?? store.photoURL;
+    unawaited(syncGooglePhoto(photo));
     unawaited(
       CloudSync.instance
           .syncAfterSignIn(store, namespace: namespace)
           .catchError((Object e, st) {
             ErrorReporter.instance.report(e, st, context: 'Cloud sync');
-          }),
+          })
+          // The store's profile may just have come from the cloud: make
+          // sure it has this sign-in's photo too.
+          .whenComplete(() => syncGooglePhoto(photo)),
     );
+  }
+
+  /// Keeps the owner's Google profile picture with the store profile, where
+  /// it is the store logo unless they set their own. Nothing in the demo.
+  Future<void> syncGooglePhoto(String? photoUrl) async {
+    if (isDemo || !AppData.instance.isAccountLoaded) return;
+    final StoreProfile? updated = StoreProfileState.current.withGooglePhoto(
+      photoUrl,
+    );
+    if (updated == null) return;
+    try {
+      await AppData.instance.saveStoreProfile(updated);
+    } catch (e, st) {
+      ErrorReporter.instance.report(e, st, context: 'Store logo');
+    }
   }
 
   // ---------------------------------------------------------------------------

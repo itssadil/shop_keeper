@@ -71,6 +71,8 @@ class CustomerDisplaySnapshot {
     this.change = 0,
     this.paymentMethod = '',
     this.receiptNumber = '',
+    this.logoUrl = '',
+    this.displays,
   });
 
   final String tillId;
@@ -109,6 +111,44 @@ class CustomerDisplaySnapshot {
   final double change;
   final String paymentMethod;
   final String receiptNumber;
+
+  /// The store logo (custom, or the owner's Google photo). Empty: none.
+  final String logoUrl;
+
+  /// The displays paired with this till when it was made. A display that
+  /// is not listed in a snapshot newer than its pairing was unpaired at the
+  /// till. Null: not known (an older till).
+  final List<String>? displays;
+
+  /// This snapshot with the till's pairing list and the store logo.
+  CustomerDisplaySnapshot withExtras({
+    List<String>? displays,
+    String? logoUrl,
+  }) => CustomerDisplaySnapshot(
+    tillId: tillId,
+    tillName: tillName,
+    storeName: storeName,
+    currencySymbol: currencySymbol,
+    phase: phase,
+    publisherId: publisherId,
+    seq: seq,
+    at: at,
+    welcomeMessage: welcomeMessage,
+    lines: lines,
+    cartDiscountNames: cartDiscountNames,
+    subtotal: subtotal,
+    discounts: discounts,
+    tax: tax,
+    taxLabel: taxLabel,
+    taxIncluded: taxIncluded,
+    grandTotal: grandTotal,
+    amountTendered: amountTendered,
+    change: change,
+    paymentMethod: paymentMethod,
+    receiptNumber: receiptNumber,
+    logoUrl: logoUrl ?? this.logoUrl,
+    displays: displays ?? this.displays,
+  );
 
   int get itemCount => lines.fold(0, (sum, l) => sum + l.quantity);
 
@@ -150,6 +190,8 @@ class CustomerDisplaySnapshot {
     'change': change,
     'payment': paymentMethod,
     'receipt': receiptNumber,
+    'logo': logoUrl,
+    'displays': ?displays,
   };
 
   /// Null when [json] isn't a snapshot (e.g. a message from another app).
@@ -195,6 +237,10 @@ class CustomerDisplaySnapshot {
       change: d('change'),
       paymentMethod: json['payment']?.toString() ?? '',
       receiptNumber: json['receipt']?.toString() ?? '',
+      logoUrl: json['logo']?.toString() ?? '',
+      displays: json['displays'] is List
+          ? [for (final dynamic id in json['displays'] as List) id.toString()]
+          : null,
     );
   }
 

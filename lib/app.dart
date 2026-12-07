@@ -7,6 +7,7 @@ import 'package:shopkeeper/screens/setup_firebase_screen.dart';
 import 'package:shopkeeper/screens/setup_sign_in_screen.dart';
 import 'package:shopkeeper/screens/splash_screen.dart';
 import 'package:shopkeeper/screens/store_profile_setup_screen.dart';
+import 'package:shopkeeper/customer_display/pairing_widgets.dart';
 import 'package:shopkeeper/services/app_flow.dart';
 import 'package:shopkeeper/theme/app_theme.dart';
 import 'package:shopkeeper/widgets/bottom_nav_bar.dart';
@@ -61,7 +62,8 @@ class App extends StatelessWidget {
             // store. Anything else goes back through the splash, which
             // sends the user to the right setup step.
             AppRoutes.home: (context) => AppFlow.instance.canOpenHome
-                ? const BottomNavBar()
+                // The till answers customer displays asking to pair.
+                ? const TillPairingHost(child: BottomNavBar())
                 : const SplashScreen(),
             AppRoutes.login: (context) => const LoginScreen(),
             AppRoutes.setup: (context) => const StoreProfileSetupScreen(),

@@ -11,6 +11,7 @@ import 'package:shopkeeper/theme/app_theme.dart';
 import 'package:shopkeeper/tills/till_dialogs.dart';
 import 'package:shopkeeper/tills/till_service.dart';
 import 'package:shopkeeper/widgets/stock_alerts_button.dart';
+import 'package:shopkeeper/widgets/store_logo.dart';
 
 class BottomNavBar extends StatefulWidget {
   const BottomNavBar({super.key});
@@ -81,14 +82,12 @@ class _BottomNavBarState extends State<BottomNavBar> {
         titleSpacing: 16,
         title: Row(
           children: [
-            Container(
-              width: 30,
-              height: 30,
-              decoration: BoxDecoration(
-                color: p.primarySoft,
-                borderRadius: BorderRadius.circular(9),
-              ),
-              child: Icon(Icons.storefront_rounded, size: 17, color: p.primary),
+            // The store logo (the owner's own, or their Google photo), else
+            // a shop icon; follows profile edits.
+            ValueListenableBuilder<StoreProfile>(
+              valueListenable: StoreProfileState.notifier,
+              builder: (context, _, _) =>
+                  StoreLogo.current(size: 30, square: true),
             ),
             const SizedBox(width: 10),
             Flexible(

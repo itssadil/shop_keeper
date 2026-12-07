@@ -5,7 +5,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shopkeeper/customer_display/customer_display_service.dart';
 import 'package:shopkeeper/customer_display/customer_display_snapshot.dart';
 import 'package:shopkeeper/customer_display/customer_view_screen.dart';
+import 'package:shopkeeper/customer_display/display_pairing.dart';
+import 'package:shopkeeper/customer_display/pairing_widgets.dart';
 import 'package:shopkeeper/services/app_data.dart';
+import 'package:shopkeeper/services/app_flow.dart';
 import 'package:shopkeeper/services/local_store.dart';
 import 'package:shopkeeper/services/store_profile.dart';
 import 'package:shopkeeper/storage/shop_store.dart';
@@ -15,6 +18,7 @@ import 'package:shopkeeper/tills/till.dart';
 import 'package:shopkeeper/tills/till_service.dart';
 import 'package:shopkeeper/utils/lists.dart';
 import 'package:shopkeeper/utils/product_pricing_helper.dart';
+import 'package:shopkeeper/widgets/store_logo.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 Map<String, dynamic> product(
@@ -290,7 +294,8 @@ void main() {
 
     test('pairing is saved per device and can be removed', () async {
       expect(hub.settings.pairedTillId, '');
-      await hub.pairWith(back.id);
+      await hub.savePairing(back.id, DateTime(2026, 12, 1));
+      expect(hub.settings.isPaired, isTrue);
       // A device that is only a display never sends a cart of its own.
       expect(hub.latest.value, isNull);
       expect(hub.settings.pairedTillId, back.id);
@@ -298,6 +303,8 @@ void main() {
       await hub.saveSettings(hub.settings.copyWith(welcomeMessage: 'Hi!'));
       await hub.unpair();
       expect(hub.settings.pairedTillId, '');
+      expect(hub.settings.isPaired, isFalse);
+      expect(hub.settings.pairedAt, isNull);
       expect(hub.settings.welcomeMessage, 'Hi!');
       expect(CustomerDisplay.tillById('nope'), isNull);
     });
@@ -350,11 +357,13 @@ void main() {
       await hub.saveSettings(
         hub.settings.copyWith(welcomeMessage: 'Fresh bread daily'),
       );
+      // This device is the Front till ("Show on this device"): no code.
+      hub.publishCart();
       await tester.pumpWidget(app(CustomerViewScreen(tillId: front.id)));
       await tester.pump();
       expect(find.text('Corner Shop'), findsWidgets);
       expect(find.text('Fresh bread daily'), findsOneWidget);
-      expect(hub.settings.pairedTillId, front.id);
+      expect(find.text('Pair with Front'), findsNothing);
 
       Cart.cart.add(
         product(
@@ -424,8 +433,16 @@ void main() {
       await tester.tap(find.textContaining('Back  ·'));
       await tester.pump();
       await tester.pump();
-      expect(hub.settings.pairedTillId, back.id);
-      expect(find.textContaining('Waiting for Back'), findsOneWidget);
+      // Choosing a till asks it for a code; nothing is paired yet.
+      expect(find.text('Pair with Back'), findsOneWidget);
+      expect(find.text('Asking Back for a code…'), findsOneWidget);
+      expect(hub.settings.isPaired, isFalse);
+      // No till answers (the Back till isn't open anywhere).
+      await tester.pump(DisplayPairing.answerTimeout);
+      await tester.pump();
+      expect(find.textContaining("The till didn't answer"), findsOneWidget);
+      expect(find.text('Request a new code'), findsOneWidget);
+      expect(hub.settings.pairedTillId, '');
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(seconds: 3));
     });
@@ -444,10 +461,484 @@ void main() {
       await tester.tap(find.text('Pair'));
       await tester.pump();
       await tester.pump();
-      // This device hasn't sold anything, so it waits for the Front till.
-      expect(find.textContaining('Waiting for Front'), findsOneWidget);
+      // A known till: it is asked for a pairing code.
+      expect(find.text('Pair with Front'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pump();
+      expect(find.text('Pair this customer display'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(seconds: 3));
+    });
+
+    // -------------------------------------------------------------------------
+    // Code-verified pairing
+    // -------------------------------------------------------------------------
+
+    final DisplayPairing pairing = DisplayPairing.instance;
+
+    /// Lets messages between the till and the display arrive.
+    Future<void> settle() =>
+        Future<void>.delayed(const Duration(milliseconds: 30));
+
+    String wrongCodeFor(String code) => code == '000000' ? '111111' : '000000';
+
+    /// Pairs this device (as a display) with the Front till, by its code.
+    Future<void> pairWithFront() async {
+      pairing.listenAsTill();
+      final DisplayPairingSession s = DisplayPairingSession(
+        tillId: front.id,
+        kind: PairingKind.pair,
+        displayName: 'Browser on Windows',
+      )..start();
+      await settle();
+      s.submit(pairing.pending.value!.code);
+      await settle();
+      expect(s.phase, DisplayPairingPhase.done);
+      s.dispose();
+    }
+
+    /// [pairWithFront] inside a widget test (fake time).
+    Future<void> pairWithFrontIn(WidgetTester tester) async {
+      pairing.listenAsTill();
+      final DisplayPairingSession s = DisplayPairingSession(
+        tillId: front.id,
+        kind: PairingKind.pair,
+      )..start();
+      await tester.pump();
+      await tester.pump();
+      s.submit(pairing.pending.value!.code);
+      await tester.pump();
+      await tester.pump();
+      await tester.pump();
+      expect(s.phase, DisplayPairingPhase.done);
+      s.dispose();
+    }
+
+    group('Pair request → till code → code entry', () {
+      tearDown(() => DisplayPairing.codeLifetime = const Duration(minutes: 2));
+
+      test('the till makes a one-time code; wrong codes are refused', () async {
+        pairing.listenAsTill();
+        final DisplayPairingSession s = DisplayPairingSession(
+          tillId: front.id,
+          kind: PairingKind.pair,
+          displayName: 'Browser on Windows',
+        )..start();
+        expect(s.phase, DisplayPairingPhase.requesting);
+        await settle();
+
+        final TillPairingRequest req = pairing.pending.value!;
+        expect(req.kind, PairingKind.pair);
+        expect(req.tillId, front.id);
+        expect(req.displayName, 'Browser on Windows');
+        expect(req.code, matches(RegExp(r'^\d{6}$')));
+        expect(
+          req.expiresAt.difference(DateTime.now()).inSeconds,
+          inInclusiveRange(110, 120),
+        );
+        expect(s.phase, DisplayPairingPhase.enterCode);
+
+        s.submit('12'); // not 6 digits: never sent
+        expect(s.error, contains('6-digit'));
+        expect(s.phase, DisplayPairingPhase.enterCode);
+
+        s.submit(wrongCodeFor(req.code));
+        await settle();
+        expect(s.phase, DisplayPairingPhase.enterCode);
+        expect(s.failure, PairingFailure.wrongCode);
+        expect(s.error, 'Wrong code. 4 tries left.');
+        expect(hub.settings.isPaired, isFalse);
+        expect(pairing.pending.value, same(req));
+
+        s.submit(req.code);
+        await settle();
+        expect(s.phase, DisplayPairingPhase.done);
+        expect(hub.settings.isPaired, isTrue);
+        expect(hub.settings.pairedTillId, front.id);
+        expect(pairing.displaysOf(front.id), [hub.displayId]);
+        expect(pairing.pending.value, isNull);
+        s.dispose();
+      });
+
+      test('five wrong codes end the request', () async {
+        pairing.listenAsTill();
+        final DisplayPairingSession s = DisplayPairingSession(
+          tillId: front.id,
+          kind: PairingKind.pair,
+        )..start();
+        await settle();
+        final String wrong = wrongCodeFor(pairing.pending.value!.code);
+        for (int i = 0; i < DisplayPairing.maxAttempts; i++) {
+          s.submit(wrong);
+          await settle();
+        }
+        expect(s.phase, DisplayPairingPhase.failed);
+        expect(s.failure, PairingFailure.tooManyTries);
+        expect(pairing.pending.value, isNull);
+        expect(hub.settings.isPaired, isFalse);
+        s.dispose();
+      });
+
+      test('an expired code is refused; a new code can be requested', () async {
+        DisplayPairing.codeLifetime = const Duration(milliseconds: 60);
+        pairing.listenAsTill();
+        final DisplayPairingSession s = DisplayPairingSession(
+          tillId: front.id,
+          kind: PairingKind.pair,
+        )..start();
+        await settle();
+        final String oldCode = pairing.pending.value!.code;
+        await Future<void>.delayed(const Duration(milliseconds: 80));
+        expect(pairing.pending.value, isNull); // the till's dialog closed
+        s.submit(oldCode);
+        await settle();
+        expect(s.phase, DisplayPairingPhase.failed);
+        expect(s.failure, PairingFailure.expired);
+        expect(s.error, contains('expired'));
+        expect(hub.settings.isPaired, isFalse);
+
+        DisplayPairing.codeLifetime = const Duration(minutes: 2);
+        s.start(); // "Request a new code"
+        await settle();
+        expect(s.phase, DisplayPairingPhase.enterCode);
+        s.submit(pairing.pending.value!.code);
+        await settle();
+        expect(s.phase, DisplayPairingPhase.done);
+        s.dispose();
+      });
+
+      testWidgets('the till shows the code; Reject turns the display down', (
+        tester,
+      ) async {
+        await tester.pumpWidget(
+          app(const TillPairingHost(child: Scaffold(body: Text('Sell')))),
+        );
+        final DisplayPairingSession s = DisplayPairingSession(
+          tillId: front.id,
+          kind: PairingKind.pair,
+          displayName: 'Browser on Windows',
+        )..start();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(
+          find.text('Secondary screen requesting to pair'),
+          findsOneWidget,
+        );
+        expect(find.text(pairing.pending.value!.code), findsOneWidget);
+        expect(find.textContaining('Expires in 1:5'), findsOneWidget);
+        expect(find.textContaining('Browser on Windows'), findsOneWidget);
+        await tester.tap(find.text('Reject'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.byKey(const ValueKey('till-pairing-dialog')), findsNothing);
+        expect(s.phase, DisplayPairingPhase.failed);
+        expect(s.failure, PairingFailure.rejected);
+        s.dispose();
+
+        // The right code closes the dialog by itself.
+        final DisplayPairingSession s2 = DisplayPairingSession(
+          tillId: front.id,
+          kind: PairingKind.pair,
+        )..start();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.byKey(const ValueKey('till-pairing-dialog')), findsOne);
+        s2.submit(pairing.pending.value!.code);
+        await tester.pump();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.byKey(const ValueKey('till-pairing-dialog')), findsNothing);
+        expect(find.text('Customer display paired'), findsOneWidget);
+        expect(s2.phase, DisplayPairingPhase.done);
+        s2.dispose();
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(seconds: 5));
+      });
+
+      testWidgets('the display takes the code: wrong, then right, then live', (
+        tester,
+      ) async {
+        pairing.listenAsTill();
+        await tester.pumpWidget(app(CustomerViewScreen(tillId: front.id)));
+        await tester.pump();
+        await tester.pump();
+        expect(find.text('Pair with Front'), findsOneWidget);
+        final TillPairingRequest req = pairing.pending.value!;
+        // The code is only on the till, never on the display.
+        expect(find.text(req.code), findsNothing);
+
+        final Finder field = find.byKey(const ValueKey('pairing-code-field'));
+        final Finder pair = find.widgetWithText(FilledButton, 'Pair');
+        await tester.enterText(field, wrongCodeFor(req.code));
+        await tester.tap(pair);
+        await tester.pump();
+        await tester.pump();
+        expect(find.text('Wrong code. 4 tries left.'), findsOneWidget);
+        expect(hub.settings.isPaired, isFalse);
+
+        await tester.enterText(field, req.code);
+        await tester.tap(pair);
+        await tester.pump();
+        await tester.pump();
+        await tester.pump();
+        expect(hub.settings.isPaired, isTrue);
+        expect(find.textContaining('Waiting for Front'), findsOneWidget);
+
+        // The cart streams straight away.
+        Cart.cart.add(product('Tea', price: 2));
+        hub.publishCart();
+        await tester.pump();
+        await tester.pump();
+        expect(find.text('Tea'), findsOneWidget);
+        expect(find.textContaining('Live'), findsOneWidget);
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(seconds: 3));
+      });
+    });
+
+    // -------------------------------------------------------------------------
+    // Code-verified unpairing
+    // -------------------------------------------------------------------------
+
+    group('Unpair request → till code → unpaired', () {
+      test('needs the cashier to approve, then the code', () async {
+        await pairWithFront();
+        final DisplayPairingSession u = DisplayPairingSession(
+          tillId: front.id,
+          kind: PairingKind.unpair,
+        )..start();
+        await settle();
+        final TillPairingRequest req = pairing.pending.value!;
+        expect(req.kind, PairingKind.unpair);
+        expect(req.approved, isFalse);
+
+        u.submit(req.code); // not approved on the till yet
+        await settle();
+        expect(u.failure, PairingFailure.notApproved);
+        expect(hub.settings.isPaired, isTrue);
+
+        pairing.approveUnpair();
+        u.submit(wrongCodeFor(req.code));
+        await settle();
+        expect(u.failure, PairingFailure.wrongCode);
+        expect(hub.settings.isPaired, isTrue);
+
+        u.submit(req.code);
+        await settle();
+        expect(u.phase, DisplayPairingPhase.done);
+        expect(hub.settings.isPaired, isFalse);
+        expect(hub.settings.pairedTillId, '');
+        expect(pairing.displaysOf(front.id), isEmpty);
+        expect(pairing.pending.value, isNull);
+        u.dispose();
+      });
+
+      testWidgets('closing a paired display asks for the unpair code', (
+        tester,
+      ) async {
+        await pairWithFrontIn(tester);
+        await tester.pumpWidget(app(const Scaffold(body: Text('root'))));
+        tester
+            .state<NavigatorState>(find.byType(Navigator))
+            .push(
+              MaterialPageRoute<void>(
+                builder: (_) => CustomerViewScreen(tillId: front.id),
+              ),
+            );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.textContaining('Waiting for Front'), findsOneWidget);
+
+        await tester.longPress(find.byIcon(Icons.close));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.text('Unpair from Front'), findsOneWidget);
+        final TillPairingRequest req = pairing.pending.value!;
+        expect(req.kind, PairingKind.unpair);
+        await tester.pump();
+
+        final Finder field = find.byKey(const ValueKey('pairing-code-field'));
+        final Finder unpair = find.widgetWithText(FilledButton, 'Unpair');
+        await tester.enterText(field, req.code);
+        await tester.tap(unpair);
+        await tester.pump();
+        await tester.pump();
+        expect(find.textContaining('Approve unpair'), findsOneWidget);
+        expect(hub.settings.isPaired, isTrue);
+
+        pairing.approveUnpair();
+        await tester.enterText(field, req.code);
+        await tester.tap(unpair);
+        await tester.pump();
+        await tester.pump();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(hub.settings.isPaired, isFalse);
+        expect(find.text('root'), findsOneWidget);
+        expect(find.byType(CustomerViewScreen), findsNothing);
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(seconds: 3));
+      });
+
+      testWidgets('force unpair from the till clears a reachable display', (
+        tester,
+      ) async {
+        await pairWithFrontIn(tester);
+        await tester.pumpWidget(app(CustomerViewScreen(tillId: front.id)));
+        await tester.pump();
+        expect(find.textContaining('Waiting for Front'), findsOneWidget);
+        await pairing.forceUnpair(pairing.pairedDisplays.single);
+        await tester.pump();
+        await tester.pump();
+        await tester.pump();
+        expect(
+          find.text('Front removed this display. Pair it again to continue.'),
+          findsOneWidget,
+        );
+        expect(hub.settings.isPaired, isFalse);
+        expect(pairing.pairedDisplays, isEmpty);
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(seconds: 3));
+      });
+
+      testWidgets(
+        'a display removed while offline unpairs on the next update',
+        (tester) async {
+          // Paired earlier; the till has since removed it (not in its list).
+          await hub.savePairing(
+            front.id,
+            DateTime.now().subtract(const Duration(minutes: 5)),
+          );
+          await tester.pumpWidget(app(CustomerViewScreen(tillId: front.id)));
+          await tester.pump();
+          expect(find.textContaining('Waiting for Front'), findsOneWidget);
+          hub.publishCart();
+          await tester.pump();
+          await tester.pump();
+          await tester.pump();
+          expect(find.textContaining('removed this display'), findsOneWidget);
+          expect(hub.settings.isPaired, isFalse);
+          await tester.pumpWidget(const SizedBox());
+          await tester.pump(const Duration(seconds: 3));
+        },
+      );
+    });
+
+    // -------------------------------------------------------------------------
+    // Store logo
+    // -------------------------------------------------------------------------
+
+    group('Store logo from the Google photo', () {
+      const String photo = 'https://lh3.googleusercontent.com/a/owner-photo';
+      setUp(StoreLogo.debugClearFailures);
+
+      test('sign-in saves the Google photo; a custom logo wins', () async {
+        expect(StoreProfileState.current.logoUrl, '');
+        await AppFlow.instance.syncGooglePhoto(photo);
+        expect(StoreProfileState.current.googlePhotoUrl, photo);
+        expect(StoreProfileState.current.logoUrl, photo);
+
+        await AppData.instance.saveStoreProfile(
+          StoreProfileState.current.copyWith(
+            customLogoUrl: 'https://shop.example/logo.png',
+          ),
+        );
+        await AppFlow.instance.syncGooglePhoto('$photo-new');
+        expect(StoreProfileState.current.googlePhotoUrl, '$photo-new');
+        expect(
+          StoreProfileState.current.logoUrl,
+          'https://shop.example/logo.png',
+        );
+        // Kept with the profile.
+        final StoreProfile again = StoreProfile.fromJson(
+          StoreProfileState.current.toJson(),
+        );
+        expect(again.googlePhotoUrl, '$photo-new');
+        expect(again.customLogoUrl, 'https://shop.example/logo.png');
+        expect(StoreProfileState.current.withGooglePhoto(null), isNull);
+        expect(StoreProfileState.current.withGooglePhoto('$photo-new'), isNull);
+      });
+
+      test('the till sends the logo to its displays', () async {
+        await AppData.instance.applyRemoteProfile(
+          StoreProfileState.current.copyWith(googlePhotoUrl: photo),
+        );
+        Cart.cart.add(product('Tea', price: 2));
+        hub.publishCart();
+        expect(hub.latest.value!.logoUrl, photo);
+        expect(
+          CustomerDisplaySnapshot.fromJson(hub.latest.value!.toJson())!.logoUrl,
+          photo,
+        );
+      });
+
+      testWidgets('no logo, demo or offline: initials instead of an image', (
+        tester,
+      ) async {
+        Widget logo(String url) => app(
+          Scaffold(
+            body: StoreLogo(url: url, storeName: 'Corner Shop', size: 48),
+          ),
+        );
+        // No logo saved (signed out, or none yet).
+        await tester.pumpWidget(logo(''));
+        expect(find.byKey(const ValueKey('store-logo-fallback')), findsOne);
+        expect(find.text('CS'), findsOneWidget);
+        expect(find.byType(Image), findsNothing);
+
+        // Not a web address: never loaded.
+        await tester.pumpWidget(logo('file:///etc/passwd'));
+        expect(find.byType(Image), findsNothing);
+
+        // A photo that can't load (offline; tests have no network): the
+        // initials show while loading and stay after the failure.
+        await tester.pumpWidget(logo(photo));
+        expect(find.byKey(const ValueKey('store-logo-image')), findsOne);
+        expect(find.text('CS'), findsOneWidget);
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 300)),
+        );
+        await tester.pump();
+        expect(find.text('CS'), findsOneWidget);
+        expect(StoreLogo.debugHasFailed(photo), isTrue);
+        // Not asked for again this session.
+        await tester.pumpWidget(logo(photo));
+        expect(find.byType(Image), findsNothing);
+
+        // The demo has no logo even when a photo is saved.
+        await AppData.instance.useAccount(AppData.demoNamespace);
+        StoreLogo.debugClearFailures();
+        await AppData.instance.applyRemoteProfile(
+          StoreProfileState.current.copyWith(googlePhotoUrl: photo),
+        );
+        await tester.pumpWidget(
+          app(Scaffold(body: StoreLogo.current(size: 48))),
+        );
+        expect(find.byType(Image), findsNothing);
+        expect(
+          find.byKey(const ValueKey('store-logo-fallback')),
+          findsOneWidget,
+        );
+        await AppFlow.instance.syncGooglePhoto('$photo-2');
+        expect(StoreProfileState.current.googlePhotoUrl, photo); // unchanged
+      });
+
+      testWidgets('the Customer View shows the store logo', (tester) async {
+        await AppData.instance.applyRemoteProfile(
+          StoreProfileState.current.copyWith(googlePhotoUrl: photo),
+        );
+        hub.publishCart();
+        await tester.pumpWidget(app(CustomerViewScreen(tillId: front.id)));
+        await tester.pump();
+        final Iterable<StoreLogo> logos = tester.widgetList<StoreLogo>(
+          find.byType(StoreLogo),
+        );
+        // Welcome screen and the top bar.
+        expect(logos.length, 2);
+        expect(logos.every((l) => l.url == photo), isTrue);
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(seconds: 3));
+      });
     });
   });
 }
