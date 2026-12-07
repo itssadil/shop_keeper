@@ -8,6 +8,7 @@ import 'package:shopkeeper/customer_display/customer_display_service.dart';
 import 'package:shopkeeper/customer_display/display_channel.dart';
 import 'package:shopkeeper/services/app_data.dart';
 import 'package:shopkeeper/services/local_store.dart';
+import 'package:shopkeeper/services/store_profile.dart';
 import 'package:shopkeeper/tills/till_service.dart';
 
 /// Pairing a customer display with a till, or removing it again.
@@ -133,10 +134,12 @@ class DisplayPairing {
   static const int codeLength = 6;
 
   /// How long a display waits for the till before saying it didn't answer.
-  static Duration answerTimeout = const Duration(seconds: 8);
+  /// Long enough for the store database to wake up on another device.
+  static Duration answerTimeout = const Duration(seconds: 20);
 
-  /// Messages older than this are ignored (a device that was off).
-  static const Duration messageLifetime = Duration(minutes: 5);
+  /// Messages left in the store database longer than this (a device that
+  /// was off) are ignored when a listener starts.
+  static const Duration messageLifetime = Duration(minutes: 2);
 
   CustomerDisplay get _hub => CustomerDisplay.instance;
 
@@ -181,6 +184,12 @@ class DisplayPairing {
   }
 
   /// Messages for [address] from every route, each once.
+  ///
+  /// Messages in this app and between tabs are always live. The store
+  /// database also hands back messages left from before (its first answer):
+  /// those older than [messageLifetime] are dropped (and tidied away), later
+  /// ones are always handled, so devices whose clocks differ never miss a
+  /// live request. A failed database listener retries by itself.
   PairingSubscription listen(
     String address,
     void Function(Map<String, dynamic> msg) onMessage,
@@ -188,14 +197,15 @@ class DisplayPairing {
     // Per listener: a message that came by two routes counts once, and
     // every listener of the address still gets it.
     final Set<String> handled = {};
-    void accept(dynamic raw) {
+    void accept(dynamic raw, {bool backlog = false}) {
       if (raw is! Map) return;
       final Map<String, dynamic> m = Map<String, dynamic>.from(raw);
       if (m['to'] != address) return;
       final String id = m['msgId']?.toString() ?? '';
       if (id.isEmpty || !handled.add(id)) return;
       final dynamic at = m['at'];
-      if (at is num &&
+      if (backlog &&
+          at is num &&
           DateTime.now().difference(
                 DateTime.fromMillisecondsSinceEpoch(at.toInt()),
               ) >
@@ -205,12 +215,11 @@ class DisplayPairing {
       onMessage(m);
     }
 
-    final List<StreamSubscription<dynamic>> subs = [
-      _local.stream.listen(accept),
-    ];
+    final PairingSubscription sub = PairingSubscription._();
+    sub._subs.add(_local.stream.listen(accept));
     final DisplayChannel? ch = _hub.openChannel();
     if (ch != null) {
-      subs.add(
+      sub._subs.add(
         ch.messages.listen((raw) {
           final dynamic decoded = CustomerDisplay.decode(raw);
           if (decoded is Map && decoded['type'] == 'pairing') {
@@ -219,25 +228,43 @@ class DisplayPairing {
         }),
       );
     }
-    final CollectionReference<Map<String, dynamic>>? box = _cloudBox();
-    if (box != null) {
-      subs.add(
-        box.where('to', isEqualTo: address).snapshots().listen(
-          (q) {
-            for (final DocumentChange<Map<String, dynamic>> c in q.docChanges) {
-              if (c.type != DocumentChangeType.added) continue;
-              final Map<String, dynamic>? data = c.doc.data();
-              // Read once: the recipient tidies up.
-              unawaited(c.doc.reference.delete().catchError((_) {}));
-              if (data != null) accept(data);
-            }
-          },
-          onError: (Object e) =>
-              debugPrint('DisplayPairing: listen failed: $e'),
-        ),
-      );
+
+    void listenToCloud() {
+      if (sub._cancelled) return;
+      final CollectionReference<Map<String, dynamic>>? box = _cloudBox();
+      sub.cloudConnected = box != null;
+      if (box == null) return;
+      bool first = true;
+      late final StreamSubscription<QuerySnapshot<Map<String, dynamic>>> s;
+      s = box
+          .where('to', isEqualTo: address)
+          .snapshots()
+          .listen(
+            (q) {
+              for (final DocumentChange<Map<String, dynamic>> c
+                  in q.docChanges) {
+                if (c.type != DocumentChangeType.added) continue;
+                final Map<String, dynamic>? data = c.doc.data();
+                // Read once: the recipient tidies up.
+                unawaited(c.doc.reference.delete().catchError((_) {}));
+                if (data != null) accept(data, backlog: first);
+              }
+              first = false;
+            },
+            onError: (Object e) {
+              debugPrint('DisplayPairing: listen failed, retrying: $e');
+              sub._subs.remove(s);
+              unawaited(s.cancel());
+              sub.cloudConnected = false;
+              sub._retry?.cancel();
+              sub._retry = Timer(const Duration(seconds: 3), listenToCloud);
+            },
+          );
+      sub._subs.add(s);
     }
-    return PairingSubscription._(subs);
+
+    listenToCloud();
+    return sub;
   }
 
   // ---------------------------------------------------------------------------
@@ -255,28 +282,85 @@ class DisplayPairing {
   String _tillListening = '';
   Timer? _expiryTimer;
 
-  /// Starts answering pairing requests for this device's active till. Called
-  /// by the main screen; follows till changes.
+  String _tillKey = '';
+  Timer? _tillRecheck;
+  int _suspended = 0;
+  bool _tillStarted = false;
+
+  /// Tests: the till and the display are the same app run (it answers its
+  /// own requests, even while showing a customer display).
+  @visibleForTesting
+  static bool debugAnswerOwnRequests = false;
+
+  /// The till and the display are this same app run (only in tests).
+  static bool get tillAndDisplayShareRun => debugAnswerOwnRequests;
+
+  /// Starts answering pairing requests for this device's active till, on
+  /// every screen. Called once by the app root.
+  ///
+  /// Keeps the subscription right when the till is chosen, when the store
+  /// profile (with its tills) arrives after start-up, and when the store
+  /// database becomes reachable; a check every few seconds catches
+  /// anything else (e.g. signing in to another store).
   void listenAsTill() {
-    TillService.instance.activeTillChanged.removeListener(_followTill);
+    if (_tillStarted) return _followTill();
+    _tillStarted = true;
     TillService.instance.activeTillChanged.addListener(_followTill);
+    StoreProfileState.notifier.addListener(_followTill);
+    _tillRecheck = Timer.periodic(const Duration(seconds: 5), (_) {
+      _followTill();
+    });
     _followTill();
   }
 
   void stopTill() {
+    _tillStarted = false;
     TillService.instance.activeTillChanged.removeListener(_followTill);
+    StoreProfileState.notifier.removeListener(_followTill);
+    _tillRecheck?.cancel();
+    _tillRecheck = null;
+    _unsubscribeTill();
+  }
+
+  /// This app run is showing a till's sale as a customer display: it
+  /// doesn't answer as a till meanwhile.
+  void suspendTill() {
+    _suspended++;
+    _followTill();
+  }
+
+  void resumeTill() {
+    if (_suspended > 0) _suspended--;
+    _followTill();
+  }
+
+  /// This app run is showing a till's sale as a customer display, so it
+  /// neither answers nor publishes as a till.
+  bool get showingAsDisplay => _suspended > 0 && !debugAnswerOwnRequests;
+
+  /// Listening for pairing requests to this till now.
+  bool get answeringAsTill => _tillSub != null;
+
+  void _unsubscribeTill() {
     _tillSub?.cancel();
     _tillSub = null;
     _tillListening = '';
+    _tillKey = '';
   }
 
   void _followTill() {
-    final String id = TillService.instance.activeTill?.id ?? '';
-    if (id == _tillListening && _tillSub != null) return;
-    _tillSub?.cancel();
-    _tillSub = null;
-    _tillListening = id;
+    final String id =
+        _tillStarted &&
+            (_suspended == 0 || debugAnswerOwnRequests) &&
+            AppData.instance.isAccountLoaded
+        ? (TillService.instance.activeTill?.id ?? '')
+        : '';
+    final String key = id.isEmpty ? '' : '$id|${_hub.cloudAvailable}';
+    if (key == _tillKey && (_tillSub != null) == id.isNotEmpty) return;
+    _unsubscribeTill();
     if (id.isEmpty) return;
+    _tillKey = key;
+    _tillListening = id;
     _tillSub = listen(tillAddress(id), _onTillMessage);
   }
 
@@ -285,9 +369,16 @@ class DisplayPairing {
     final String from = m['from']?.toString() ?? '';
     final String requestId = m['requestId']?.toString() ?? '';
     if (from.isEmpty || requestId.isEmpty) return;
+    // This app run asking itself (a tab choosing its own till): another
+    // tab or device that is that till answers instead.
+    if (m['fromRun'] == _hub.publisherId && !debugAnswerOwnRequests) return;
     final String? targetTill = m['tillDevice']?.toString();
-    // Another till device (same till open twice) is handling it.
-    if (targetTill != null && targetTill != _hub.publisherId) return;
+    // Another till device (same till open twice) is handling it: close this
+    // copy's alert so the cashier can't read out a code that won't work.
+    if (targetTill != null && targetTill != _hub.publisherId) {
+      if (pending.value?.requestId == requestId) _setPending(null);
+      return;
+    }
 
     switch (m['type']) {
       case 'pairRequest':
@@ -375,6 +466,9 @@ class DisplayPairing {
         _hub.republish();
       case 'cancel':
         if (pending.value?.requestId == requestId) _setPending(null);
+      case 'claimed':
+        // This device is the one the display chose: keep the alert.
+        break;
     }
   }
 
@@ -449,10 +543,12 @@ class DisplayPairing {
   final ValueNotifier<int> displaysChanged = ValueNotifier(0);
 
   List<PairedDisplay> _demoDisplays = const [];
+  DateTime? _demoDisplaysAt;
 
   bool get _inDemo => AppData.instance.namespace == AppData.demoNamespace;
   String get _displaysKey =>
       'customerDisplay.${AppData.instance.namespace}.displays.v1';
+  String get _displaysAtKey => '$_displaysKey.at';
 
   // The list as last saved here, so a change counts at once (before the
   // write finishes): the till's next update must list a new display.
@@ -472,6 +568,13 @@ class DisplayPairing {
     return list;
   }
 
+  /// When this device last changed its paired displays (null: never).
+  DateTime? get displaysAt {
+    if (_inDemo || !LocalStore.instance.isReady) return _demoDisplaysAt;
+    final dynamic ms = LocalStore.instance.readJson(_displaysAtKey);
+    return ms is num ? DateTime.fromMillisecondsSinceEpoch(ms.toInt()) : null;
+  }
+
   /// Ids of the displays paired with [tillId].
   List<String> displaysOf(String tillId) => [
     for (final PairedDisplay d in pairedDisplays)
@@ -481,10 +584,17 @@ class DisplayPairing {
   Future<void> _saveDisplays(List<PairedDisplay> list) async {
     if (_inDemo || !LocalStore.instance.isReady) {
       _demoDisplays = List.unmodifiable(list);
+      _demoDisplaysAt = DateTime.now();
       displaysChanged.value++;
     } else {
       _cache = List.unmodifiable(list);
       _cacheKey = _displaysKey;
+      unawaited(
+        LocalStore.instance.writeJson(
+          _displaysAtKey,
+          DateTime.now().millisecondsSinceEpoch,
+        ),
+      );
       displaysChanged.value++;
       await LocalStore.instance.writeJson(_displaysKey, [
         for (final PairedDisplay d in list) d.toJson(),
@@ -529,10 +639,12 @@ class DisplayPairing {
   /// Tests: forgets requests and the demo store's displays.
   void debugReset() {
     stopTill();
+    _suspended = 0;
     _expiryTimer?.cancel();
     pending.value = null;
     lastOutcome.value = null;
     _demoDisplays = const [];
+    _demoDisplaysAt = null;
     _cache = null;
   }
 }
@@ -589,7 +701,12 @@ class DisplayPairingSession extends ChangeNotifier {
 
   /// Sends the request (again, for a new code).
   void start() {
-    _sub ??= _pairing.listen(_me, _onMessage);
+    // (Again if the store database became reachable since.)
+    final PairingSubscription? old = _sub;
+    if (old == null || old.cloudConnected != _hub.cloudAvailable) {
+      unawaited(old?.cancel());
+      _sub = _pairing.listen(_me, _onMessage);
+    }
     _requestId = CustomerDisplay.token(12);
     _tillDevice = null;
     phase = DisplayPairingPhase.requesting;
@@ -604,6 +721,7 @@ class DisplayPairingSession extends ChangeNotifier {
       'requestId': _requestId,
       'displayId': _hub.displayId,
       'displayName': displayName,
+      'fromRun': _hub.publisherId,
     });
     _waitForAnswer();
   }
@@ -631,6 +749,18 @@ class DisplayPairingSession extends ChangeNotifier {
       'code': clean,
     });
     _waitForAnswer();
+  }
+
+  /// Unpairs this display without the till (it is gone or never answers).
+  /// Offered only after the till didn't answer; the till still lists this
+  /// display until it is paired again.
+  Future<void> forgetWithoutTill() async {
+    if (kind != PairingKind.unpair) return;
+    _timeout?.cancel();
+    await _hub.unpair();
+    phase = DisplayPairingPhase.done;
+    error = null;
+    _notify();
   }
 
   /// Stops this attempt and tells the till to close its dialog.
@@ -668,6 +798,17 @@ class DisplayPairingSession extends ChangeNotifier {
     switch (m['type']) {
       case 'requestShown':
         if (_tillDevice != null && device != _tillDevice) return;
+        if (_tillDevice == null && device != null) {
+          // Tell any other copy of this till to close its alert: only this
+          // device's code will be checked.
+          _pairing.send({
+            'to': DisplayPairing.tillAddress(tillId),
+            'from': _me,
+            'type': 'claimed',
+            'requestId': _requestId,
+            'tillDevice': device,
+          });
+        }
         _tillDevice = device;
         _timeout?.cancel();
         final dynamic ms = m['expiresInMs'];
@@ -789,10 +930,17 @@ PairingSubscription listenForRemoval(String tillId, VoidCallback onRemoved) {
 
 /// A listener on one pairing address (every route); cancel it when done.
 class PairingSubscription {
-  PairingSubscription._(this._subs);
-  final List<StreamSubscription<dynamic>> _subs;
+  PairingSubscription._();
+  final List<StreamSubscription<dynamic>> _subs = [];
+  Timer? _retry;
+  bool _cancelled = false;
+
+  /// Also listening through the store database.
+  bool cloudConnected = false;
 
   Future<void> cancel() async {
+    _cancelled = true;
+    _retry?.cancel();
     for (final StreamSubscription<dynamic> s in _subs) {
       await s.cancel();
     }

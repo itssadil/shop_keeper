@@ -5,10 +5,14 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shopkeeper/customer_display/customer_display_service.dart';
 import 'package:shopkeeper/customer_display/customer_display_snapshot.dart';
 import 'package:shopkeeper/customer_display/customer_view_screen.dart';
+import 'package:shopkeeper/customer_display/customer_display_card.dart';
+import 'package:shopkeeper/customer_display/display_channel.dart';
 import 'package:shopkeeper/customer_display/display_pairing.dart';
 import 'package:shopkeeper/customer_display/pairing_widgets.dart';
 import 'package:shopkeeper/services/app_data.dart';
 import 'package:shopkeeper/services/app_flow.dart';
+import 'package:shopkeeper/screens/splash_screen.dart';
+import 'package:shopkeeper/widgets/bottom_nav_bar.dart';
 import 'package:shopkeeper/services/local_store.dart';
 import 'package:shopkeeper/services/store_profile.dart';
 import 'package:shopkeeper/storage/shop_store.dart';
@@ -228,6 +232,7 @@ void main() {
       );
       await TillService.instance.activate(front);
       hub.debugReset();
+      DisplayPairing.debugAnswerOwnRequests = true;
       hub.debugFirestore = null;
       hub.debugUid = null;
       Cart.cart.clear();
@@ -420,6 +425,7 @@ void main() {
       expect(find.text('Thank you!'), findsNothing);
       expect(find.text('Fresh bread daily'), findsOneWidget);
 
+      DisplayPairing.instance.stopTill();
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(seconds: 3));
     });
@@ -443,6 +449,7 @@ void main() {
       expect(find.textContaining("The till didn't answer"), findsOneWidget);
       expect(find.text('Request a new code'), findsOneWidget);
       expect(hub.settings.pairedTillId, '');
+      DisplayPairing.instance.stopTill();
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(seconds: 3));
     });
@@ -466,6 +473,7 @@ void main() {
       await tester.tap(find.text('Cancel'));
       await tester.pump();
       expect(find.text('Pair this customer display'), findsOneWidget);
+      DisplayPairing.instance.stopTill();
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(seconds: 3));
     });
@@ -556,6 +564,31 @@ void main() {
         expect(hub.settings.isPaired, isTrue);
         expect(hub.settings.pairedTillId, front.id);
         expect(pairing.displaysOf(front.id), [hub.displayId]);
+        expect(pairing.pending.value, isNull);
+        s.dispose();
+      });
+
+      test('a second copy of the till closes its alert once another copy '
+          'is chosen', () async {
+        pairing.listenAsTill();
+        final DisplayPairingSession s = DisplayPairingSession(
+          tillId: front.id,
+          kind: PairingKind.pair,
+        )..start();
+        await settle();
+        final TillPairingRequest req = pairing.pending.value!;
+        // The display chose this device: its own claim keeps the alert.
+        expect(pairing.pending.value, same(req));
+
+        // The same till open on another device/tab claims the request.
+        pairing.send({
+          'to': DisplayPairing.tillAddress(front.id),
+          'from': DisplayPairing.displayAddress(hub.displayId),
+          'type': 'claimed',
+          'requestId': req.requestId,
+          'tillDevice': 'another-tab',
+        });
+        await settle();
         expect(pairing.pending.value, isNull);
         s.dispose();
       });
@@ -651,6 +684,7 @@ void main() {
         expect(find.text('Customer display paired'), findsOneWidget);
         expect(s2.phase, DisplayPairingPhase.done);
         s2.dispose();
+        DisplayPairing.instance.stopTill();
         await tester.pumpWidget(const SizedBox());
         await tester.pump(const Duration(seconds: 5));
       });
@@ -691,6 +725,7 @@ void main() {
         await tester.pump();
         expect(find.text('Tea'), findsOneWidget);
         expect(find.textContaining('Live'), findsOneWidget);
+        DisplayPairing.instance.stopTill();
         await tester.pumpWidget(const SizedBox());
         await tester.pump(const Duration(seconds: 3));
       });
@@ -776,6 +811,7 @@ void main() {
         expect(hub.settings.isPaired, isFalse);
         expect(find.text('root'), findsOneWidget);
         expect(find.byType(CustomerViewScreen), findsNothing);
+        DisplayPairing.instance.stopTill();
         await tester.pumpWidget(const SizedBox());
         await tester.pump(const Duration(seconds: 3));
       });
@@ -797,6 +833,7 @@ void main() {
         );
         expect(hub.settings.isPaired, isFalse);
         expect(pairing.pairedDisplays, isEmpty);
+        DisplayPairing.instance.stopTill();
         await tester.pumpWidget(const SizedBox());
         await tester.pump(const Duration(seconds: 3));
       });
@@ -805,9 +842,18 @@ void main() {
         'a display removed while offline unpairs on the next update',
         (tester) async {
           // Paired earlier; the till has since removed it (not in its list).
-          await hub.savePairing(
-            front.id,
-            DateTime.now().subtract(const Duration(minutes: 5)),
+          final DateTime pairedAt = DateTime.now().subtract(
+            const Duration(minutes: 5),
+          );
+          await hub.savePairing(front.id, pairedAt);
+          // Removed at the till while this display was off.
+          await DisplayPairing.instance.forceUnpair(
+            PairedDisplay(
+              tillId: front.id,
+              displayId: hub.displayId,
+              name: '',
+              pairedAt: pairedAt,
+            ),
           );
           await tester.pumpWidget(app(CustomerViewScreen(tillId: front.id)));
           await tester.pump();
@@ -818,6 +864,27 @@ void main() {
           await tester.pump();
           expect(find.textContaining('removed this display'), findsOneWidget);
           expect(hub.settings.isPaired, isFalse);
+          DisplayPairing.instance.stopTill();
+          await tester.pumpWidget(const SizedBox());
+          await tester.pump(const Duration(seconds: 3));
+        },
+      );
+
+      testWidgets(
+        'another copy of the till with an older list does not unpair it',
+        (tester) async {
+          // Paired just now with one copy of the till; this copy's list (no
+          // displays, never changed since) is older than the pairing.
+          await hub.savePairing(front.id, DateTime.now());
+          await tester.pumpWidget(app(CustomerViewScreen(tillId: front.id)));
+          await tester.pump();
+          hub.publishCart();
+          await tester.pump();
+          await tester.pump();
+          await tester.pump();
+          expect(find.textContaining('removed this display'), findsNothing);
+          expect(hub.settings.isPaired, isTrue);
+          DisplayPairing.instance.stopTill();
           await tester.pumpWidget(const SizedBox());
           await tester.pump(const Duration(seconds: 3));
         },
@@ -936,6 +1003,323 @@ void main() {
         // Welcome screen and the top bar.
         expect(logos.length, 2);
         expect(logos.every((l) => l.url == photo), isTrue);
+        DisplayPairing.instance.stopTill();
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(seconds: 3));
+      });
+    });
+
+    // -------------------------------------------------------------------------
+    // The till's alert on every screen; the Profile switch; start-up
+    // -------------------------------------------------------------------------
+
+    /// The app as it is built: the till's pairing host above the navigator.
+    Widget rootApp(Widget home) {
+      final GlobalKey<NavigatorState> nav = GlobalKey<NavigatorState>();
+      return MaterialApp(
+        theme: AppTheme.light(),
+        navigatorKey: nav,
+        builder: (context, child) =>
+            TillPairingHost(navigatorKey: nav, child: child!),
+        onGenerateRoute: (settings) {
+          final Uri? uri = Uri.tryParse(settings.name ?? '');
+          if (uri?.path != AppRoutes.customerView) return null;
+          return MaterialPageRoute<void>(
+            settings: settings,
+            builder: (_) =>
+                CustomerViewScreen(tillId: uri!.queryParameters['tillId']),
+          );
+        },
+        home: home,
+      );
+    }
+
+    group('Till alert on every main screen', () {
+      testWidgets('History, Cash, Products and Profile all get the code', (
+        tester,
+      ) async {
+        await tester.binding.setSurfaceSize(const Size(900, 1400));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        await tester.pumpWidget(rootApp(const BottomNavBar()));
+        await tester.pump(const Duration(milliseconds: 500));
+        // The listener sits above the tabs, not in the Sell screen.
+        expect(DisplayPairing.instance.answeringAsTill, isTrue);
+
+        for (final String tab in ['History', 'Cash', 'Products', 'Profile']) {
+          await tester.tap(find.text(tab).last);
+          await tester.pump(const Duration(milliseconds: 500));
+          final DisplayPairingSession s = DisplayPairingSession(
+            tillId: front.id,
+            kind: PairingKind.pair,
+            displayName: 'Tablet',
+          )..start();
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 300));
+          expect(
+            find.text('Secondary screen requesting to pair'),
+            findsOneWidget,
+            reason: 'alert on $tab',
+          );
+          final String code = DisplayPairing.instance.pending.value!.code;
+          expect(find.text(code), findsOneWidget, reason: 'code on $tab');
+          expect(find.textContaining('Expires in'), findsOneWidget);
+          await tester.tap(find.text('Reject'));
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 300));
+          expect(
+            find.byKey(const ValueKey('till-pairing-dialog')),
+            findsNothing,
+          );
+          expect(s.failure, PairingFailure.rejected);
+          s.dispose();
+        }
+        DisplayPairing.instance.stopTill();
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(seconds: 5));
+      });
+
+      test('the till keeps listening when its tills arrive late', () async {
+        // Like a reload: the store profile (with its tills) comes after the
+        // listener started, without the active till changing.
+        await AppData.instance.applyRemoteProfile(
+          StoreProfileState.current.copyWith(tills: const []),
+        );
+        DisplayPairing.instance.listenAsTill();
+        expect(DisplayPairing.instance.answeringAsTill, isFalse);
+        await AppData.instance.applyRemoteProfile(
+          StoreProfileState.current.copyWith(tills: [front, back]),
+        );
+        expect(DisplayPairing.instance.answeringAsTill, isTrue);
+        final DisplayPairingSession s = DisplayPairingSession(
+          tillId: front.id,
+          kind: PairingKind.pair,
+        )..start();
+        await Future<void>.delayed(const Duration(milliseconds: 30));
+        expect(DisplayPairing.instance.pending.value, isNotNull);
+        expect(s.phase, DisplayPairingPhase.enterCode);
+        s.dispose();
+      });
+
+      test(
+        'a till ignores its own app run asking it (another tab answers)',
+        () async {
+          DisplayPairing.debugAnswerOwnRequests = false;
+          DisplayPairing.instance.listenAsTill();
+          final DisplayPairingSession s = DisplayPairingSession(
+            tillId: front.id,
+            kind: PairingKind.pair,
+          )..start();
+          await Future<void>.delayed(const Duration(milliseconds: 30));
+          expect(DisplayPairing.instance.pending.value, isNull);
+          expect(s.phase, DisplayPairingPhase.requesting);
+          s.dispose();
+        },
+      );
+
+      test('a till tab that becomes a display stops sending carts', () async {
+        DisplayPairing.debugAnswerOwnRequests = false;
+        Cart.cart.add(product('Tea', price: 2));
+        hub.publishCart(); // this tab was used as the till first
+        final CustomerDisplaySnapshot? before = hub.latest.value;
+        expect(before, isNotNull);
+        // Pairing this screen must not send its own cart (which would not
+        // list it as a display, so it would unpair itself straight away).
+        await hub.savePairing(front.id, DateTime.now());
+        expect(identical(hub.latest.value, before), isTrue);
+        DisplayPairing.instance.suspendTill(); // the Customer View is open
+        expect(DisplayPairing.instance.showingAsDisplay, isTrue);
+        Cart.cart.add(product('Cake', price: 3));
+        hub.publishCart();
+        expect(identical(hub.latest.value, before), isTrue);
+        DisplayPairing.instance.resumeTill();
+        hub.publishCart();
+        expect(hub.latest.value!.lines, hasLength(2));
+      });
+    });
+
+    group('Profile: "Make this screen Customer display"', () {
+      Widget profileCard() => rootApp(
+        const Scaffold(
+          body: SingleChildScrollView(child: CustomerDisplayCard()),
+        ),
+      );
+
+      testWidgets('shows only the welcome message and the switch', (
+        tester,
+      ) async {
+        await tester.pumpWidget(profileCard());
+        expect(find.text('Welcome message'), findsOneWidget);
+        expect(find.text('Make this screen Customer display'), findsOneWidget);
+        expect(find.byType(Switch), findsOneWidget);
+        expect(find.textContaining('Open in new tab'), findsNothing);
+        expect(find.textContaining('Copy'), findsNothing);
+        expect(find.textContaining('Force unpair'), findsNothing);
+        DisplayPairing.instance.stopTill();
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(seconds: 3));
+      });
+
+      testWidgets('on: choose a till, enter its code, open the Customer View', (
+        tester,
+      ) async {
+        await tester.binding.setSurfaceSize(const Size(1000, 900));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        await tester.pumpWidget(profileCard());
+        await tester.tap(find.byKey(const ValueKey('customer-display-toggle')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        // The till list.
+        expect(
+          find.byKey(const ValueKey('customer-display-till-picker')),
+          findsOneWidget,
+        );
+        expect(find.text('Front'), findsOneWidget);
+        expect(find.text('Back'), findsOneWidget);
+        await tester.tap(find.text('Front'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.pump(const Duration(milliseconds: 300));
+
+        // This screen asks for the code; the till shows it.
+        expect(find.text('Pair with Front'), findsOneWidget);
+        expect(
+          find.text('Secondary screen requesting to pair'),
+          findsOneWidget,
+        );
+        final String code = DisplayPairing.instance.pending.value!.code;
+        expect(find.text(code), findsOneWidget);
+        expect(hub.settings.isPaired, isFalse);
+
+        await tester.enterText(
+          find.byKey(const ValueKey('pairing-code-field')),
+          code,
+        );
+        await tester.testTextInput.receiveAction(TextInputAction.done);
+        for (int i = 0; i < 4; i++) {
+          await tester.pump(const Duration(milliseconds: 200));
+        }
+        expect(hub.settings.isPaired, isTrue);
+        expect(hub.settings.pairedTillId, front.id);
+        expect(find.text('Secondary screen requesting to pair'), findsNothing);
+        // This screen is the customer display now.
+        expect(find.byType(CustomerViewScreen), findsOneWidget);
+        expect(find.byType(CustomerDisplayCard), findsNothing);
+        expect(readTabRole(), CustomerDisplay.tabRoleDisplay);
+        DisplayPairing.instance.stopTill();
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(seconds: 3));
+      });
+
+      testWidgets('off: the till approves and the unpair code is entered', (
+        tester,
+      ) async {
+        await tester.binding.setSurfaceSize(const Size(1000, 900));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        await tester.pumpWidget(profileCard());
+        await pairWithFrontIn(tester);
+        await tester.pump();
+        final Switch toggle = tester.widget(find.byType(Switch));
+        expect(toggle.value, isTrue);
+        expect(find.textContaining('Showing "Front"'), findsOneWidget);
+
+        await tester.tap(find.byKey(const ValueKey('customer-display-toggle')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.text('Unpair from Front'), findsOneWidget);
+        expect(find.text('Customer display wants to unpair'), findsOneWidget);
+        await tester.tap(find.text('Approve unpair'));
+        await tester.pump();
+        final String code = DisplayPairing.instance.pending.value!.code;
+        expect(find.text(code), findsOneWidget);
+        await tester.enterText(
+          find.byKey(const ValueKey('pairing-code-field')),
+          code,
+        );
+        await tester.testTextInput.receiveAction(TextInputAction.done);
+        for (int i = 0; i < 4; i++) {
+          await tester.pump(const Duration(milliseconds: 200));
+        }
+        expect(hub.settings.isPaired, isFalse);
+        expect(find.text('Customer display wants to unpair'), findsNothing);
+        // Back to a normal till screen.
+        expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
+        expect(readTabRole(), CustomerDisplay.tabRoleTill);
+        DisplayPairing.instance.stopTill();
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(seconds: 5));
+      });
+    });
+
+    group('Start-up opens the Customer View on a paired display', () {
+      test(
+        'restart or the site address goes straight to the Customer View',
+        () async {
+          // Not paired: the normal Sell screen.
+          expect(
+            SplashScreen.routeAfterStart(AppRoutes.home, null),
+            AppRoutes.home,
+          );
+
+          await hub.savePairing(front.id, DateTime.now());
+          final String cv = SplashScreen.routeAfterStart(AppRoutes.home, null);
+          expect(Uri.parse(cv).path, AppRoutes.customerView);
+          expect(Uri.parse(cv).queryParameters['tillId'], front.id);
+
+          // A reload of the display tab too.
+          hub.markTabAs(CustomerDisplay.tabRoleDisplay);
+          expect(SplashScreen.routeAfterStart(AppRoutes.home, null), cv);
+
+          // Sign-in and setup are never skipped; a deep link still wins.
+          expect(
+            SplashScreen.routeAfterStart(AppRoutes.login, null),
+            AppRoutes.login,
+          );
+          expect(
+            SplashScreen.routeAfterStart(
+              AppRoutes.home,
+              '/customer-view?tillId=x',
+            ),
+            '/customer-view?tillId=x',
+          );
+        },
+      );
+
+      test('a browser tab used as the till stays the till', () async {
+        await hub.savePairing(front.id, DateTime.now());
+        hub.markTabAs(CustomerDisplay.tabRoleTill);
+        expect(
+          SplashScreen.routeAfterStart(AppRoutes.home, null),
+          AppRoutes.home,
+        );
+      });
+
+      test('a pairing to a removed till does not trap the screen', () async {
+        await hub.savePairing('gone-till', DateTime.now());
+        expect(
+          SplashScreen.routeAfterStart(AppRoutes.home, null),
+          AppRoutes.home,
+        );
+      });
+
+      testWidgets('the paired Customer View opens live after a restart', (
+        tester,
+      ) async {
+        await hub.savePairing(front.id, DateTime.now());
+        // A restart: nothing from the last run, the pairing is kept.
+        hub.debugReset();
+        final String route = SplashScreen.routeAfterStart(AppRoutes.home, null);
+        await tester.pumpWidget(rootApp(const Scaffold(body: Text('splash'))));
+        tester
+            .state<NavigatorState>(find.byType(Navigator))
+            .pushNamedAndRemoveUntil(route, (_) => false);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.byType(CustomerViewScreen), findsOneWidget);
+        expect(find.textContaining('Waiting for Front'), findsOneWidget);
+        // No pairing prompt: it is already paired.
+        expect(find.text('Pair with Front'), findsNothing);
+        DisplayPairing.instance.stopTill();
         await tester.pumpWidget(const SizedBox());
         await tester.pump(const Duration(seconds: 3));
       });

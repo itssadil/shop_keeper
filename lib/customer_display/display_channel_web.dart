@@ -30,3 +30,23 @@ class DisplayChannel {
     _messages.close();
   }
 }
+
+const String _tabRoleKey = 'shopkeeper.tabRole';
+
+/// What this browser tab is being used as ('till' or 'display'), kept for
+/// the tab's life (survives a reload, not a new tab).
+String? readTabRole() {
+  try {
+    return web.window.sessionStorage.getItem(_tabRoleKey);
+  } catch (_) {
+    return null;
+  }
+}
+
+void writeTabRole(String role) {
+  try {
+    web.window.sessionStorage.setItem(_tabRoleKey, role);
+  } catch (_) {
+    // Storage blocked (private mode): the tab just has no role.
+  }
+}

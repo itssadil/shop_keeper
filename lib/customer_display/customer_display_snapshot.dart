@@ -73,6 +73,7 @@ class CustomerDisplaySnapshot {
     this.receiptNumber = '',
     this.logoUrl = '',
     this.displays,
+    this.displaysAt,
   });
 
   final String tillId;
@@ -120,9 +121,15 @@ class CustomerDisplaySnapshot {
   /// till. Null: not known (an older till).
   final List<String>? displays;
 
+  /// When the till last changed [displays]. Only a list changed after a
+  /// display was paired can tell it it was removed: another copy of the
+  /// same till (a second tab or device) has an older list. Null: not known.
+  final DateTime? displaysAt;
+
   /// This snapshot with the till's pairing list and the store logo.
   CustomerDisplaySnapshot withExtras({
     List<String>? displays,
+    DateTime? displaysAt,
     String? logoUrl,
   }) => CustomerDisplaySnapshot(
     tillId: tillId,
@@ -148,6 +155,7 @@ class CustomerDisplaySnapshot {
     receiptNumber: receiptNumber,
     logoUrl: logoUrl ?? this.logoUrl,
     displays: displays ?? this.displays,
+    displaysAt: displaysAt ?? this.displaysAt,
   );
 
   int get itemCount => lines.fold(0, (sum, l) => sum + l.quantity);
@@ -192,6 +200,7 @@ class CustomerDisplaySnapshot {
     'receipt': receiptNumber,
     'logo': logoUrl,
     'displays': ?displays,
+    'displaysAt': ?displaysAt?.millisecondsSinceEpoch,
   };
 
   /// Null when [json] isn't a snapshot (e.g. a message from another app).
@@ -240,6 +249,11 @@ class CustomerDisplaySnapshot {
       logoUrl: json['logo']?.toString() ?? '',
       displays: json['displays'] is List
           ? [for (final dynamic id in json['displays'] as List) id.toString()]
+          : null,
+      displaysAt: json['displaysAt'] is num
+          ? DateTime.fromMillisecondsSinceEpoch(
+              (json['displaysAt'] as num).toInt(),
+            )
           : null,
     );
   }

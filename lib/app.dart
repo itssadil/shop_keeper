@@ -18,6 +18,11 @@ class App extends StatelessWidget {
   static bool _isCustomerView(String route) =>
       Uri.tryParse(route)?.path == AppRoutes.customerView;
 
+  /// The app's navigator: the till's pairing dialog opens on it from above
+  /// every screen.
+  static final GlobalKey<NavigatorState> navigatorKey =
+      GlobalKey<NavigatorState>();
+
   @override
   Widget build(BuildContext context) {
     return ValueListenableBuilder<ThemeMode>(
@@ -29,6 +34,13 @@ class App extends StatelessWidget {
           themeMode: mode,
           theme: AppTheme.light(),
           darkTheme: AppTheme.dark(),
+          navigatorKey: navigatorKey,
+          // Above every route and tab: a customer display asking this till
+          // to pair (or unpair) gets its code dialog wherever the cashier is.
+          builder: (context, child) => TillPairingHost(
+            navigatorKey: navigatorKey,
+            child: child ?? const SizedBox.shrink(),
+          ),
           // The splash decides where to go: login, store setup or home.
           initialRoute: AppRoutes.splash,
           // Always start at the splash, even when the browser opens a deep
@@ -62,8 +74,7 @@ class App extends StatelessWidget {
             // store. Anything else goes back through the splash, which
             // sends the user to the right setup step.
             AppRoutes.home: (context) => AppFlow.instance.canOpenHome
-                // The till answers customer displays asking to pair.
-                ? const TillPairingHost(child: BottomNavBar())
+                ? const BottomNavBar()
                 : const SplashScreen(),
             AppRoutes.login: (context) => const LoginScreen(),
             AppRoutes.setup: (context) => const StoreProfileSetupScreen(),

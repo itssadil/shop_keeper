@@ -8,6 +8,7 @@ import 'package:shopkeeper/customer_display/customer_display_snapshot.dart';
 import 'package:shopkeeper/customer_display/display_channel.dart';
 import 'package:shopkeeper/customer_display/display_pairing.dart';
 import 'package:shopkeeper/services/app_data.dart';
+import 'package:shopkeeper/services/app_flow.dart';
 import 'package:shopkeeper/services/firebase_service.dart';
 import 'package:shopkeeper/services/local_store.dart';
 import 'package:shopkeeper/services/store_profile.dart';
@@ -155,7 +156,10 @@ class CustomerDisplay {
     );
   }
 
-  Future<void> saveSettings(CustomerDisplaySettings value) async {
+  Future<void> saveSettings(
+    CustomerDisplaySettings value, {
+    bool republish = true,
+  }) async {
     if (_inDemo || !LocalStore.instance.isReady) {
       _demoSettings = value;
     } else {
@@ -164,19 +168,23 @@ class CustomerDisplay {
     settingsChanged.value++;
     // The welcome message and sharing apply to this till's next update.
     // A device that is only a display must not send its own (empty) cart.
-    if (_actingAsTill) _publish(force: true);
+    if (republish && _actingAsTill) _publish(force: true);
   }
 
   /// Saves this device as a display of [tillId], paired at [pairedAt] (the
   /// till's clock). Only called once the till accepted the code.
   Future<void> savePairing(String tillId, DateTime pairedAt) => saveSettings(
     settings.copyWith(pairedTillId: tillId.trim(), pairedAt: pairedAt),
+    // This screen's role as a display: never a reason to send a cart.
+    republish: false,
   );
 
   /// Forgets this device's pairing (after the unpair code, or when the
   /// till removed this display).
-  Future<void> unpair() =>
-      saveSettings(settings.copyWith(pairedTillId: '', clearPairedAt: true));
+  Future<void> unpair() => saveSettings(
+    settings.copyWith(pairedTillId: '', clearPairedAt: true),
+    republish: false,
+  );
 
   /// This device's id as a customer display, made on first use.
   String get displayId {
@@ -189,6 +197,24 @@ class CustomerDisplay {
   }
 
   String? _displayId;
+
+  /// Where the app should open after start-up instead of the Sell screen:
+  /// the Customer View, when this device is paired as a customer display
+  /// (a restart, a reload, or the site's address opened again). A browser
+  /// tab that is being used as a till stays a till.
+  String? displayStartRoute() {
+    final CustomerDisplaySettings s = settings;
+    if (!s.isPaired || tillById(s.pairedTillId) == null) return null;
+    if (readTabRole() == tabRoleTill) return null;
+    return '${AppRoutes.customerView}?tillId='
+        '${Uri.encodeQueryComponent(s.pairedTillId)}';
+  }
+
+  static const String tabRoleTill = 'till';
+  static const String tabRoleDisplay = 'display';
+
+  /// Remembers what this tab (this run, off the web) is used as.
+  void markTabAs(String role) => writeTabRole(role);
 
   /// The store's till with [id], or null.
   static Till? tillById(String id) {
@@ -241,6 +267,8 @@ class CustomerDisplay {
   }
 
   void _publish({bool force = false}) {
+    // Showing a customer display: this app run is not a till now.
+    if (DisplayPairing.instance.showingAsDisplay) return;
     // Listen for display tabs that open later and ask for the cart.
     openChannel();
     final Till? till = TillService.instance.activeTill;
@@ -279,6 +307,7 @@ class CustomerDisplay {
   /// Call before the cart is cleared, so members-only line discounts are
   /// still recognised.
   void publishSale(Map sale) {
+    if (DisplayPairing.instance.showingAsDisplay) return;
     final Till? till = TillService.instance.activeTill;
     if (till == null) return;
     _emit(
@@ -300,6 +329,7 @@ class CustomerDisplay {
   /// Adds the till's paired displays and the store logo (none in the demo).
   CustomerDisplaySnapshot _decorate(CustomerDisplaySnapshot s) => s.withExtras(
     displays: DisplayPairing.instance.displaysOf(s.tillId),
+    displaysAt: DisplayPairing.instance.displaysAt,
     logoUrl: _inDemo ? '' : StoreProfileState.current.logoUrl,
   );
 
@@ -334,7 +364,12 @@ class CustomerDisplay {
             if (s != null) _postToTabs(s);
           })
         : null;
-    if (settings.shareToOtherDevices && cloudAvailable) {
+    // Through the store database when switched on, or when this till has
+    // paired displays (they may be on other devices).
+    final bool share =
+        settings.shareToOtherDevices ||
+        DisplayPairing.instance.displaysOf(snapshot.tillId).isNotEmpty;
+    if (share && cloudAvailable) {
       _cloudTimer?.cancel();
       // Quick changes (scanning several items) become one write.
       _cloudTimer = Timer(const Duration(milliseconds: 350), _writeCloud);
@@ -401,6 +436,7 @@ class CustomerDisplay {
     _demoSettings = const CustomerDisplaySettings();
     DisplayPairing.instance.debugReset();
     _displayId = null;
+    writeTabRole('');
   }
 
   static String token(int length) => _token(length);
@@ -421,7 +457,11 @@ class CustomerDisplay {
 /// route (this device, another browser tab, the store database) and how the
 /// link is doing.
 class CustomerDisplayFeed {
-  CustomerDisplayFeed(this.tillId);
+  CustomerDisplayFeed(this.tillId, {this.includeThisDevice = true});
+
+  /// Also take this app run's own cart ("Show on this device"). Off for a
+  /// screen paired as a customer display: its own run is not the till.
+  final bool includeThisDevice;
 
   final String tillId;
 
@@ -450,8 +490,10 @@ class CustomerDisplayFeed {
     _started = true;
 
     // This device is the till.
-    _hub.latest.addListener(_onLocal);
-    _onLocal();
+    if (includeThisDevice) {
+      _hub.latest.addListener(_onLocal);
+      _onLocal();
+    }
 
     // Another tab of this browser is the till.
     final DisplayChannel? ch = _hub.openChannel();
@@ -520,7 +562,7 @@ class CustomerDisplayFeed {
   }
 
   void _updateStatus() {
-    final bool local = _hub.latest.value?.tillId == tillId;
+    final bool local = includeThisDevice && _hub.latest.value?.tillId == tillId;
     final DateTime? tab = _lastTabMessage;
     final bool tabLive =
         tab != null &&

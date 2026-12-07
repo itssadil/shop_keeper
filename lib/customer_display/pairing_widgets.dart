@@ -167,12 +167,16 @@ class _TillPairingDialogState extends State<TillPairingDialog> {
   }
 }
 
-/// Wraps the main screen: answers pairing requests for this device's till
-/// and shows the pairing dialog when one arrives.
+/// Sits at the app root (above every screen: Sell, History, Cash,
+/// Products, Profile and anything opened on top): answers pairing requests
+/// for this device's till and shows the code dialog as soon as one arrives.
 class TillPairingHost extends StatefulWidget {
-  const TillPairingHost({super.key, required this.child});
+  const TillPairingHost({super.key, required this.child, this.navigatorKey});
 
   final Widget child;
+
+  /// The app's navigator, when this host sits above it (MaterialApp.builder).
+  final GlobalKey<NavigatorState>? navigatorKey;
 
   @override
   State<TillPairingHost> createState() => _TillPairingHostState();
@@ -201,7 +205,14 @@ class _TillPairingHostState extends State<TillPairingHost> {
   Future<void> _onPending() async {
     if (_dialogOpen || _pairing.pending.value == null || !mounted) return;
     _dialogOpen = true;
-    await showTillPairingDialog(context);
+    final BuildContext? where = widget.navigatorKey == null
+        ? context
+        : widget.navigatorKey!.currentContext;
+    if (where == null) {
+      _dialogOpen = false;
+      return;
+    }
+    await showTillPairingDialog(where);
     _dialogOpen = false;
     // A newer request arrived as the dialog closed.
     if (mounted && _pairing.pending.value != null) unawaited(_onPending());
@@ -211,7 +222,8 @@ class _TillPairingHostState extends State<TillPairingHost> {
     final String? text = _pairing.lastOutcome.value;
     if (text == null || !mounted) return;
     _pairing.lastOutcome.value = null;
-    ScaffoldMessenger.maybeOf(context)
+    final BuildContext where = widget.navigatorKey?.currentContext ?? context;
+    ScaffoldMessenger.maybeOf(where)
         ?.showSnackBar(SnackBar(content: Text(text)));
   }
 
@@ -299,6 +311,7 @@ class _PairingCodePanelState extends State<PairingCodePanel> {
   Widget build(BuildContext context) {
     final AppPalette p = context.pal;
     final bool unpair = _s.kind == PairingKind.unpair;
+    final bool tillGone = unpair && _s.failure == PairingFailure.noAnswer;
     final DisplayPairingPhase phase = _s.phase;
     final DateTime? expires = _s.expiresAt;
     final bool codeExpired =
@@ -435,6 +448,31 @@ class _PairingCodePanelState extends State<PairingCodePanel> {
       ),
     ]);
 
+    if (tillGone) {
+      // The shopkeeper's way out when the till is gone for good; a long
+      // press, so a customer tapping around doesn't find it.
+      children.addAll([
+        const SizedBox(height: 14),
+        GestureDetector(
+          key: const ValueKey('forget-till-hold'),
+          onLongPress: () => unawaited(_s.forgetWithoutTill()),
+          child: Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              border: Border.all(color: p.border),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Text(
+              'Till gone for good? Press and hold here to unpair this '
+              'screen without it.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: p.textMuted, fontSize: 13),
+            ),
+          ),
+        ),
+      ]);
+    }
+
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -443,12 +481,17 @@ class _PairingCodePanelState extends State<PairingCodePanel> {
   }
 }
 
-/// Asks [tillId]'s till to unpair this display, with the code it shows.
-/// True once unpaired.
-Future<bool> showUnpairDialog(BuildContext context, String tillId) async {
+/// Pairs this screen with [tillId] (or unpairs it, [kind]): asks the till,
+/// whose screen then shows a one-time code, and takes that code here.
+/// True once the till accepted it.
+Future<bool> showDisplayPairingDialog(
+  BuildContext context,
+  String tillId, {
+  PairingKind kind = PairingKind.pair,
+}) async {
   final DisplayPairingSession session = DisplayPairingSession(
     tillId: tillId,
-    kind: PairingKind.unpair,
+    kind: kind,
     displayName: displayDeviceName(),
   )..start();
   final String tillName = CustomerDisplay.tillById(tillId)?.name ?? 'the till';
@@ -456,7 +499,11 @@ Future<bool> showUnpairDialog(BuildContext context, String tillId) async {
     context: context,
     barrierDismissible: false,
     builder: (ctx) => AlertDialog(
-      key: const ValueKey('display-unpair-dialog'),
+      key: ValueKey(
+        kind == PairingKind.pair
+            ? 'display-pair-dialog'
+            : 'display-unpair-dialog',
+      ),
       content: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 380),
         child: SingleChildScrollView(
@@ -476,3 +523,8 @@ Future<bool> showUnpairDialog(BuildContext context, String tillId) async {
   session.dispose();
   return done == true;
 }
+
+/// Asks [tillId]'s till to unpair this display, with the code it shows.
+/// True once unpaired.
+Future<bool> showUnpairDialog(BuildContext context, String tillId) =>
+    showDisplayPairingDialog(context, tillId, kind: PairingKind.unpair);

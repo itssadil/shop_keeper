@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:shopkeeper/customer_display/customer_display_service.dart';
 import 'package:shopkeeper/services/app_flow.dart';
 import 'package:shopkeeper/services/store_profile.dart';
 import 'package:shopkeeper/theme/app_theme.dart';
@@ -28,6 +29,17 @@ class SplashScreen extends StatefulWidget {
   /// as `/customer-view?tillId=…` opened in a new tab). Sign-in and setup
   /// still come first when they are needed.
   final String? continueTo;
+
+  /// Where to go once the store is loaded and [route] (from [AppFlow]) says
+  /// where the app would open: a deep link wins; otherwise a device paired
+  /// as a customer display opens the Customer View of its till instead of
+  /// the Sell screen (after a restart, a reload, or opening the site's
+  /// address). Sign-in and setup steps are never skipped.
+  static String routeAfterStart(String route, String? continueTo) {
+    if (route != AppRoutes.home) return route;
+    if (continueTo != null) return continueTo;
+    return CustomerDisplay.instance.displayStartRoute() ?? route;
+  }
 
   @override
   State<SplashScreen> createState() => _SplashScreenState();
@@ -102,9 +114,8 @@ class _SplashScreenState extends State<SplashScreen>
   void _goTo(String route) {
     if (!mounted || _navigating) return;
     _navigating = true;
-    final String? next = widget.continueTo;
     Navigator.of(context).pushNamedAndRemoveUntil(
-      route == AppRoutes.home && next != null ? next : route,
+      SplashScreen.routeAfterStart(route, widget.continueTo),
       (_) => false,
     );
   }

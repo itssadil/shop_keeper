@@ -62,17 +62,33 @@ class _CustomerViewScreenState extends State<CustomerViewScreen> {
     final CustomerDisplaySettings saved = _hub.settings;
     final String requested = widget.tillId?.trim() ?? '';
     _tillId = requested.isNotEmpty ? requested : saved.pairedTillId;
-    if (_tillId.isEmpty) return; // choose a till
-    if (_isOwnTill(_tillId)) {
+    // Paired by code first: this screen was made a customer display for
+    // that till (even when it is also this device's own till).
+    if (saved.isPaired && saved.pairedTillId == _tillId) {
+      _startFeed();
+    } else if (_tillId.isNotEmpty && _isOwnTill(_tillId)) {
       _mirror = true;
       _startFeed();
-    } else if (saved.isPaired && saved.pairedTillId == _tillId) {
-      _startFeed();
+    } else if (_tillId.isEmpty) {
+      // Choose a till below.
     } else if (_tillKnown) {
       // Opening a link (or a pairing saved before codes existed) asks that
       // till for a code.
       _beginPairing(_tillId);
     }
+    // While this screen is a customer display, this app run doesn't answer
+    // pairing requests as a till.
+    if (!_mirror) _suspendTill(true);
+  }
+
+  bool _tillSuspended = false;
+
+  void _suspendTill(bool on) {
+    if (on == _tillSuspended) return;
+    _tillSuspended = on;
+    on
+        ? DisplayPairing.instance.suspendTill()
+        : DisplayPairing.instance.resumeTill();
   }
 
   /// This app, on this device, is ringing up sales on [tillId] right now.
@@ -96,10 +112,18 @@ class _CustomerViewScreenState extends State<CustomerViewScreen> {
     _thankYouKey = '';
     _lastLineCount = 0;
     if (!_tillKnown) return;
-    final CustomerDisplayFeed feed = CustomerDisplayFeed(_tillId)..start();
+    final CustomerDisplayFeed feed = CustomerDisplayFeed(
+      _tillId,
+      // A paired display only follows the till, never its own run.
+      includeThisDevice: _mirror || DisplayPairing.tillAndDisplayShareRun,
+    )..start();
     feed.snapshot.addListener(_onSnapshot);
     _feed = feed;
-    if (!_mirror) _removalSub = listenForRemoval(_tillId, _onRemovedByTill);
+    if (!_mirror) {
+      _removalSub = listenForRemoval(_tillId, _onRemovedByTill);
+      // A reload of this tab opens the Customer View again.
+      _hub.markTabAs(CustomerDisplay.tabRoleDisplay);
+    }
   }
 
   void _onSnapshot() {
@@ -142,7 +166,16 @@ class _CustomerViewScreenState extends State<CustomerViewScreen> {
     final List<String>? displays = s.displays;
     final DateTime? pairedAt = _hub.settings.pairedAt;
     if (displays == null || pairedAt == null) return false;
-    return s.at.isAfter(pairedAt) && !displays.contains(_hub.displayId);
+    // Only the till decides; this app run's own carts never count.
+    if (s.publisherId == _hub.publisherId &&
+        !DisplayPairing.tillAndDisplayShareRun) {
+      return false;
+    }
+    // A list older than this pairing (another copy of the same till, or
+    // an older till) never removes it.
+    final DateTime? changedAt = s.displaysAt;
+    if (changedAt == null || !changedAt.isAfter(pairedAt)) return false;
+    return !displays.contains(_hub.displayId);
   }
 
   Future<void> _onRemovedByTill() async {
@@ -184,6 +217,7 @@ class _CustomerViewScreenState extends State<CustomerViewScreen> {
       _tillId = clean;
       if (_isOwnTill(clean)) {
         _mirror = true;
+        _suspendTill(false);
         _startFeed();
       } else {
         _beginPairing(clean);
@@ -212,8 +246,14 @@ class _CustomerViewScreenState extends State<CustomerViewScreen> {
   Future<void> _close() async {
     final CustomerDisplaySettings s = _hub.settings;
     if (!_mirror && s.isPaired && s.pairedTillId == _tillId && _feed != null) {
-      final bool unpaired = await showUnpairDialog(context, _tillId);
-      if (!unpaired || !mounted) return;
+      if (CustomerDisplay.tillById(_tillId) == null &&
+          TillService.instance.tills.isNotEmpty) {
+        // The till was removed from the store: nothing to ask.
+        await _hub.unpair();
+      } else {
+        final bool unpaired = await showUnpairDialog(context, _tillId);
+        if (!unpaired || !mounted) return;
+      }
     }
     _leave();
   }
@@ -229,6 +269,7 @@ class _CustomerViewScreenState extends State<CustomerViewScreen> {
 
   @override
   void dispose() {
+    _suspendTill(false);
     _feed?.dispose();
     _session?.cancel();
     _session?.dispose();

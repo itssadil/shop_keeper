@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:shopkeeper/customer_display/customer_display_service.dart';
 import 'package:shopkeeper/screens/cashbook_screen.dart';
 import 'package:shopkeeper/services/app_data.dart';
 import 'package:shopkeeper/services/app_flow.dart';
@@ -32,6 +33,9 @@ class _BottomNavBarState extends State<BottomNavBar> {
   @override
   void initState() {
     super.initState();
+    // This tab is a till now: a reload keeps it here even when this
+    // browser is also paired as a customer display in another tab.
+    CustomerDisplay.instance.markTabAs(CustomerDisplay.tabRoleTill);
     // Another till changed products, sales or the cash book: refresh.
     AppData.instance.remoteChanges.addListener(_onRemoteChange);
     WidgetsBinding.instance.addPostFrameCallback((_) => _checkTill());
