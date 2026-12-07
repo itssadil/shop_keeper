@@ -27,6 +27,13 @@ class CustomerViewScreen extends StatefulWidget {
   /// The till to show; null or empty uses this device's saved pairing.
   final String? tillId;
 
+  /// From this width (laptop, tablet) the shop's branding sits on the left
+  /// and the sale on the right.
+  static const double wideWidth = 760;
+
+  /// Shown under the shop name when the store has no address.
+  static const String defaultDescription = 'Thank you for shopping with us.';
+
   @override
   State<CustomerViewScreen> createState() => _CustomerViewScreenState();
 }
@@ -342,25 +349,38 @@ class _CustomerViewScreenState extends State<CustomerViewScreen> {
 
     final bool thanking =
         s != null && s.phase == CustomerDisplayPhase.completed && _thanking;
-
-    final Widget body;
-    if (s == null ||
+    final String message = s?.welcomeMessage.isNotEmpty == true
+        ? s!.welcomeMessage
+        : _hub.settings.welcomeMessage;
+    final String description = s != null
+        ? s.storeDescription
+        : StoreProfileState.current.address.trim();
+    final bool waiting = feed.status.value != DisplayLinkStatus.live;
+    final bool welcome =
+        s == null ||
         s.phase == CustomerDisplayPhase.idle ||
-        (s.phase == CustomerDisplayPhase.completed && !thanking)) {
-      body = _Welcome(
-        storeName: storeName,
-        logoUrl: logoUrl,
-        message: s?.welcomeMessage.isNotEmpty == true
-            ? s!.welcomeMessage
-            : _hub.settings.welcomeMessage,
-        tillName: tillName,
-        waiting: feed.status.value != DisplayLinkStatus.live,
-      );
-    } else if (thanking) {
-      body = _ThankYou(snapshot: s);
-    } else {
-      body = _SaleView(snapshot: s, scroll: _scroll);
+        (s.phase == CustomerDisplayPhase.completed && !thanking);
+
+    Widget body(bool wide) {
+      if (welcome) {
+        // Wide: the branding panel already greets; this side just waits.
+        if (wide) return _WaitingForItems(tillName: tillName, waiting: waiting);
+        return _Welcome(
+          storeName: storeName,
+          logoUrl: logoUrl,
+          message: message,
+          tillName: tillName,
+          waiting: waiting,
+        );
+      }
+      if (thanking) return _ThankYou(snapshot: s);
+      return _SaleView(snapshot: s, scroll: _scroll);
     }
+
+    Widget switcher(Widget child) => AnimatedSwitcher(
+      duration: const Duration(milliseconds: 250),
+      child: KeyedSubtree(key: ValueKey(child.runtimeType), child: child),
+    );
 
     return Column(
       children: [
@@ -372,9 +392,28 @@ class _CustomerViewScreenState extends State<CustomerViewScreen> {
           onClose: _close,
         ),
         Expanded(
-          child: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 250),
-            child: KeyedSubtree(key: ValueKey(body.runtimeType), child: body),
+          child: LayoutBuilder(
+            builder: (context, box) {
+              if (box.maxWidth < CustomerViewScreen.wideWidth) {
+                return switcher(body(false));
+              }
+              // Laptop / tablet: the shop on the left, the sale on the right.
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(
+                    flex: 2,
+                    child: _BrandPanel(
+                      storeName: storeName,
+                      logoUrl: logoUrl,
+                      message: message,
+                      description: description,
+                    ),
+                  ),
+                  Expanded(flex: 3, child: switcher(body(true))),
+                ],
+              );
+            },
           ),
         ),
       ],
@@ -484,6 +523,136 @@ class _TopBar extends StatelessWidget {
   }
 }
 
+/// Wide screens: the shop's logo, name, welcome message and a short line
+/// about it, always on the left. Scrolls when the screen is short.
+class _BrandPanel extends StatelessWidget {
+  const _BrandPanel({
+    required this.storeName,
+    required this.logoUrl,
+    required this.message,
+    required this.description,
+  });
+
+  final String storeName;
+  final String logoUrl;
+  final String message;
+  final String description;
+
+  @override
+  Widget build(BuildContext context) {
+    final AppPalette p = context.pal;
+    final String about = description.isEmpty
+        ? CustomerViewScreen.defaultDescription
+        : description;
+    return DecoratedBox(
+      key: const ValueKey('customer-view-brand'),
+      decoration: BoxDecoration(
+        color: p.surface,
+        border: Border(right: BorderSide(color: p.border)),
+      ),
+      child: LayoutBuilder(
+        builder: (context, box) => SingleChildScrollView(
+          padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              minHeight: (box.maxHeight - 48).clamp(0, double.infinity),
+            ),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                StoreLogo(url: logoUrl, storeName: storeName, size: 112),
+                const SizedBox(height: 20),
+                Text(
+                  'Welcome to',
+                  style: TextStyle(fontSize: 20, color: p.textMuted),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  storeName.isEmpty ? 'our shop' : storeName,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 36,
+                    height: 1.15,
+                    fontWeight: FontWeight.w900,
+                    color: p.textPrimary,
+                  ),
+                ),
+                if (message.isNotEmpty) ...[
+                  const SizedBox(height: 18),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 18,
+                      vertical: 12,
+                    ),
+                    decoration: BoxDecoration(
+                      color: p.primarySoft,
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: Text(
+                      message,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w600,
+                        color: p.primary,
+                      ),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 16),
+                Text(
+                  about,
+                  textAlign: TextAlign.center,
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 16, color: p.textMuted),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Wide screens, no sale yet: the right side waits for the first item.
+class _WaitingForItems extends StatelessWidget {
+  const _WaitingForItems({required this.tillName, required this.waiting});
+
+  final String tillName;
+  final bool waiting;
+
+  @override
+  Widget build(BuildContext context) {
+    final AppPalette p = context.pal;
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.shopping_basket_outlined,
+              size: 64,
+              color: p.textMuted.withValues(alpha: 0.6),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              waiting
+                  ? 'Connecting to $tillName…'
+                  : 'Your items will appear here as they are scanned.',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 20, color: p.textMuted),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _Welcome extends StatelessWidget {
   const _Welcome({
     required this.storeName,
@@ -570,26 +739,21 @@ class _SaleView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // The items scroll above the totals; on a short screen the totals
+    // scroll too (up to 70% of the height), so nothing overflows and
+    // "Total to pay" stays on screen.
     return LayoutBuilder(
-      builder: (context, box) {
-        final Widget items = _ItemList(snapshot: snapshot, scroll: scroll);
-        final Widget totals = _Totals(snapshot: snapshot);
-        if (box.maxWidth >= 760) {
-          return Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(flex: 3, child: items),
-              SizedBox(width: 380, child: totals),
-            ],
-          );
-        }
-        return Column(
-          children: [
-            Expanded(child: items),
-            totals,
-          ],
-        );
-      },
+      builder: (context, box) => Column(
+        children: [
+          Expanded(
+            child: _ItemList(snapshot: snapshot, scroll: scroll),
+          ),
+          ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: box.maxHeight * 0.7),
+            child: _Totals(snapshot: snapshot),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -701,35 +865,50 @@ class _Totals extends StatelessWidget {
       padding: const EdgeInsets.all(22),
       decoration: BoxDecoration(
         color: p.surface,
-        border: Border(
-          left: BorderSide(color: p.border),
-          top: BorderSide(color: p.border),
-        ),
+        border: Border(top: BorderSide(color: p.border)),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         mainAxisAlignment: MainAxisAlignment.end,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          row('Items', '${s.itemCount}'),
-          row('Subtotal', s.money(s.subtotal)),
-          if (s.lineDiscounts > 0.004)
-            row(
-              'Item discounts',
-              '−${s.money(s.lineDiscounts)}',
-              color: p.success,
+          // The breakdown scrolls on a short screen; "Total to pay" stays.
+          Flexible(
+            child: SingleChildScrollView(
+              key: const ValueKey('customer-view-totals'),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  row('Items', '${s.itemCount}'),
+                  row('Subtotal', s.money(s.subtotal)),
+                  if (s.lineDiscounts > 0.004)
+                    row(
+                      'Item discounts',
+                      '−${s.money(s.lineDiscounts)}',
+                      color: p.success,
+                    ),
+                  if (s.cartDiscount > 0.004)
+                    row(
+                      'Discount$cartOff',
+                      '−${s.money(s.cartDiscount)}',
+                      color: p.success,
+                    ),
+                  // A total only when both kinds of discount are on the sale.
+                  if (s.lineDiscounts > 0.004 && s.cartDiscount > 0.004)
+                    row(
+                      'Total discount',
+                      '−${s.money(s.discounts)}',
+                      color: p.success,
+                    ),
+                  if (s.tax > 0.004 || s.taxLabel.isNotEmpty)
+                    row(
+                      s.taxLabel.isEmpty ? 'Tax' : s.taxLabel,
+                      s.money(s.tax),
+                    ),
+                ],
+              ),
             ),
-          if (s.cartDiscount > 0.004)
-            row(
-              'Discount$cartOff',
-              '−${s.money(s.cartDiscount)}',
-              color: p.success,
-            ),
-          // A total only when both kinds of discount are on the sale.
-          if (s.lineDiscounts > 0.004 && s.cartDiscount > 0.004)
-            row('Total discount', '−${s.money(s.discounts)}', color: p.success),
-          if (s.tax > 0.004 || s.taxLabel.isNotEmpty)
-            row(s.taxLabel.isEmpty ? 'Tax' : s.taxLabel, s.money(s.tax)),
+          ),
           const SizedBox(height: 12),
           Container(
             padding: const EdgeInsets.all(16),

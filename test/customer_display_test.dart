@@ -354,6 +354,151 @@ void main() {
 
     Widget app(Widget home) => MaterialApp(theme: AppTheme.light(), home: home);
 
+    group('Customer View layout', () {
+      Future<void> longSale() async {
+        for (int i = 0; i < 30; i++) {
+          Cart.cart.add(product('Item $i', price: 2));
+        }
+        Cart.cart.add(
+          product(
+            'Cake',
+            price: 10,
+            discountType: 'percentage',
+            discountValue: 10,
+          ),
+        );
+        Cart.cart.add(cartDiscount(3));
+        hub.publishCart();
+      }
+
+      Future<void> done(WidgetTester tester) async {
+        Cart.cart.clear();
+        DisplayPairing.instance.stopTill();
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(seconds: 3));
+      }
+
+      testWidgets('wide: shop branding on the left, items and totals on '
+          'the right, all items scroll above "Total to pay"', (tester) async {
+        await tester.binding.setSurfaceSize(const Size(1280, 720));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        await AppData.instance.saveStoreProfile(
+          StoreProfileState.current.copyWith(address: '4 High Street'),
+        );
+        await hub.saveSettings(
+          hub.settings.copyWith(welcomeMessage: 'Fresh bread daily'),
+        );
+        await longSale();
+        await tester.pumpWidget(app(CustomerViewScreen(tillId: front.id)));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        final Finder brand = find.byKey(const ValueKey('customer-view-brand'));
+        expect(brand, findsOneWidget);
+        Finder inBrand(Finder f) => find.descendant(of: brand, matching: f);
+        expect(inBrand(find.byType(StoreLogo)), findsOneWidget);
+        expect(inBrand(find.text('Corner Shop')), findsOneWidget);
+        expect(inBrand(find.text('Fresh bread daily')), findsOneWidget);
+        expect(inBrand(find.text('4 High Street')), findsOneWidget);
+        // The branding is on the left, the sale on the right.
+        final Rect brandBox = tester.getRect(brand);
+        expect(brandBox.left, 0);
+        expect(
+          tester.getRect(find.text('Item 0')).left,
+          greaterThan(brandBox.right),
+        );
+
+        expect(find.text('1 × £2.00'), findsWidgets);
+        expect(find.text('Discount −£1.00'), findsNothing); // Cake: below
+        expect(find.text('Item discounts'), findsOneWidget);
+        expect(find.text('Discount (Additional Discount)'), findsOneWidget);
+        expect(find.text('Total discount'), findsOneWidget);
+        expect(find.text('Total to pay'), findsOneWidget);
+
+        // Scroll to the last item: "Total to pay" stays on screen.
+        await tester.scrollUntilVisible(
+          find.text('Discount −£1.00'),
+          300,
+          scrollable: find
+              .descendant(
+                of: find.byType(ListView),
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Cake'), findsOneWidget);
+        expect(
+          tester.getRect(find.text('Total to pay')).bottom,
+          lessThanOrEqualTo(720),
+        );
+        expect(tester.takeException(), isNull);
+        await done(tester);
+      });
+
+      testWidgets('wide and short: the welcome branding fits, with the '
+          'default description', (tester) async {
+        await tester.binding.setSurfaceSize(const Size(1024, 420));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        await AppData.instance.saveStoreProfile(
+          StoreProfileState.current.copyWith(address: ''),
+        );
+        await hub.saveSettings(
+          hub.settings.copyWith(
+            welcomeMessage: 'A long welcome message that wraps over lines',
+          ),
+        );
+        hub.publishCart();
+        await tester.pumpWidget(app(CustomerViewScreen(tillId: front.id)));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        final Finder brand = find.byKey(const ValueKey('customer-view-brand'));
+        expect(
+          find.descendant(
+            of: brand,
+            matching: find.text(CustomerViewScreen.defaultDescription),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.text('Your items will appear here as they are scanned.'),
+          findsOneWidget,
+        );
+
+        // A sale on a short screen: no overflow, "Total to pay" visible.
+        await longSale();
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(
+          tester.getRect(find.text('Total to pay')).bottom,
+          lessThanOrEqualTo(420),
+        );
+        await done(tester);
+      });
+
+      testWidgets('narrow phone: no branding panel, items above totals', (
+        tester,
+      ) async {
+        await tester.binding.setSurfaceSize(const Size(390, 844));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        await longSale();
+        await tester.pumpWidget(app(CustomerViewScreen(tillId: front.id)));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.byKey(const ValueKey('customer-view-brand')), findsNothing);
+        expect(find.text('Item 0'), findsOneWidget);
+        expect(
+          tester.getRect(find.text('Item 0')).bottom,
+          lessThan(tester.getRect(find.text('Total to pay')).top),
+        );
+        expect(
+          tester.getRect(find.text('Total to pay')).bottom,
+          lessThanOrEqualTo(844),
+        );
+        await done(tester);
+      });
+    });
+
     testWidgets('Customer View: welcome, live items, thank you, welcome', (
       tester,
     ) async {

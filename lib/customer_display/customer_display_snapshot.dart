@@ -72,6 +72,7 @@ class CustomerDisplaySnapshot {
     this.paymentMethod = '',
     this.receiptNumber = '',
     this.logoUrl = '',
+    this.storeDescription = '',
     this.displays,
     this.displaysAt,
   });
@@ -116,6 +117,10 @@ class CustomerDisplaySnapshot {
   /// The store logo (custom, or the owner's Google photo). Empty: none.
   final String logoUrl;
 
+  /// A short line about the shop for the display's branding panel (the
+  /// store address). Empty: none.
+  final String storeDescription;
+
   /// The displays paired with this till when it was made. A display that
   /// is not listed in a snapshot newer than its pairing was unpaired at the
   /// till. Null: not known (an older till).
@@ -131,6 +136,7 @@ class CustomerDisplaySnapshot {
     List<String>? displays,
     DateTime? displaysAt,
     String? logoUrl,
+    String? storeDescription,
   }) => CustomerDisplaySnapshot(
     tillId: tillId,
     tillName: tillName,
@@ -154,6 +160,7 @@ class CustomerDisplaySnapshot {
     paymentMethod: paymentMethod,
     receiptNumber: receiptNumber,
     logoUrl: logoUrl ?? this.logoUrl,
+    storeDescription: storeDescription ?? this.storeDescription,
     displays: displays ?? this.displays,
     displaysAt: displaysAt ?? this.displaysAt,
   );
@@ -199,6 +206,7 @@ class CustomerDisplaySnapshot {
     'payment': paymentMethod,
     'receipt': receiptNumber,
     'logo': logoUrl,
+    'desc': storeDescription,
     'displays': ?displays,
     'displaysAt': ?displaysAt?.millisecondsSinceEpoch,
   };
@@ -247,6 +255,7 @@ class CustomerDisplaySnapshot {
       paymentMethod: json['payment']?.toString() ?? '',
       receiptNumber: json['receipt']?.toString() ?? '',
       logoUrl: json['logo']?.toString() ?? '',
+      storeDescription: json['desc']?.toString() ?? '',
       displays: json['displays'] is List
           ? [for (final dynamic id in json['displays'] as List) id.toString()]
           : null,

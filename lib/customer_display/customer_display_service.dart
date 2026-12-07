@@ -331,6 +331,7 @@ class CustomerDisplay {
     displays: DisplayPairing.instance.displaysOf(s.tillId),
     displaysAt: DisplayPairing.instance.displaysAt,
     logoUrl: _inDemo ? '' : StoreProfileState.current.logoUrl,
+    storeDescription: StoreProfileState.current.address.trim(),
   );
 
   /// This device rang up a sale this run (its Sell screen publishes).
