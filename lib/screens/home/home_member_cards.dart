@@ -2,42 +2,22 @@ part of '../home_screen.dart';
 
 /// Membership on the till: Bronze / Gold cards for sale and the linked member.
 extension _HomeMemberCards on _HomeScreenState {
-  /// Bronze / Gold cards for sale (when the owner turned them on).
-  Widget _cardChips() {
+  /// Bronze / Gold cards for sale (when the owner turned them on), as plain
+  /// chips; they share a row with Park sale.
+  List<Widget> _cardChips() {
     final String currency = Currencies.selectedSymbol;
     final MembershipPolicy rule = Membership.policy.value;
-    return Padding(
-      padding: const EdgeInsets.only(top: 10),
-      child: Wrap(
-        spacing: 8,
-        runSpacing: 6,
-        children: [
-          for (final MemberTier t in rule.purchasableTiers)
-            ActionChip(
-              key: Key('buy-${t.name}-card'),
-              // Tinted in the tier's colour instead of a plain grey pill.
-              backgroundColor: tierTintOf(t).withValues(alpha: 0.14),
-              side: BorderSide(color: tierTintOf(t).withValues(alpha: 0.55)),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(20),
-              ),
-              avatar: Icon(
-                Icons.card_membership_rounded,
-                size: 18,
-                color: tierTintOf(t),
-              ),
-              label: Text(
-                '${t.label} card $currency${rule.priceOf(t).toStringAsFixed(2)}',
-                style: TextStyle(
-                  fontWeight: FontWeight.w700,
-                  color: context.pal.textPrimary,
-                ),
-              ),
-              onPressed: () => _addCard(t),
-            ),
-        ],
-      ),
-    );
+    return [
+      for (final MemberTier t in rule.purchasableTiers)
+        ActionChip(
+          key: Key('buy-${t.name}-card'),
+          avatar: const Icon(Icons.card_membership_rounded, size: 18),
+          label: Text(
+            '${t.label} card $currency${rule.priceOf(t).toStringAsFixed(2)}',
+          ),
+          onPressed: () => _addCard(t),
+        ),
+    ];
   }
 
   /// Tells the cashier why a card choice was refused.
@@ -115,10 +95,3 @@ extension _HomeMemberCards on _HomeScreenState {
     _update(_recomputeCartTotals);
   }
 }
-
-/// Each card tier's colour on the till: warm bronze, soft gold, cool blue.
-Color tierTintOf(MemberTier tier) => switch (tier) {
-  MemberTier.bronze => const Color(0xFF8C5A2B),
-  MemberTier.gold => const Color(0xFFB8860B),
-  MemberTier.blue => const Color(0xFF2563EB),
-};

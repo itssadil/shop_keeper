@@ -336,7 +336,15 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
       if (suggestions.isNotEmpty) _suggestions(suggestions),
       if (Cart.member != null) _memberBanner(),
-      if (Membership.policy.value.purchasableTiers.isNotEmpty) _cardChips(),
+      // Card chips with Park sale / Parked beside them, wrapping as needed.
+      ParkedCartsBar(
+        leading: _cardChips(),
+        onCartChanged: () => setState(() {
+          _resetItems(Products.products);
+          _resetItems(Discounts.discounts);
+          _recomputeCartTotals();
+        }),
+      ),
       if (_isScanningCart && camera) ...[
         const SizedBox(height: 10),
         InlineBarcodeScannerBox(
@@ -352,13 +360,6 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
       // Wide till: every product by category, with −/qty/+ steppers.
       if (wide) _catalogGrid(),
-      ParkedCartsBar(
-        onCartChanged: () => setState(() {
-          _resetItems(Products.products);
-          _resetItems(Discounts.discounts);
-          _recomputeCartTotals();
-        }),
-      ),
     ];
   }
 
@@ -391,8 +392,8 @@ class _HomeScreenState extends State<HomeScreen> {
   );
 
   /// "Active Cart (N)", Select Discount and the cart lines.
-  Widget _cartLines({bool receipt = false}) => ShowProducts(
-    receipt: receipt,
+  Widget _cartLines() => ShowProducts(
+    receipt: true,
     products: Cart.cart,
     title: 'Active Cart',
     isForCart: true,
@@ -483,7 +484,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 ],
               ),
               child: _activeCart > 0
-                  ? _summary(panel: true, header: _cartLines(receipt: true))
+                  ? _summary(panel: true, header: _cartLines())
                   : Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
@@ -492,7 +493,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             key: const Key('cart-panel-scroll'),
                             padding: const EdgeInsets.fromLTRB(14, 12, 14, 16),
                             children: [
-                              _cartLines(receipt: true),
+                              _cartLines(),
                               const EmptyCartPlaceholder(),
                             ],
                           ),

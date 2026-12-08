@@ -288,11 +288,6 @@ Future<void> tapVisible(WidgetTester tester, Finder f) async {
 String statusText(WidgetTester tester) =>
     tester.widget<Text>(find.byKey(const Key('product-image-status'))).data!;
 
-/// A cart line's name with one of it: a receipt row ("1x Tea") in the wide
-/// till's cart panel, "Tea (x1)" on narrower screens.
-String cartText(Size size, String name) =>
-    size.width >= 840 ? '1x $name' : '$name (x1)';
-
 void main() {
   late FakeDrive drive;
   late Uint8List small;
@@ -801,16 +796,6 @@ void main() {
       matching: find.byType(ProductListTileCard),
     );
 
-    String? photoUrlIn(WidgetTester tester, Finder line) {
-      final Finder net = find.descendant(
-        of: line,
-        matching: find.byKey(const Key('product-image-network')),
-      );
-      if (net.evaluate().isEmpty) return null;
-      final Image image = tester.widget<Image>(net);
-      return ((image.image as ResizeImage).imageProvider as NetworkImage).url;
-    }
-
     Future<void> sell(WidgetTester tester, Size size) async {
       final Map<String, dynamic> tea = item('Green Tea', '11111111')
         ..['discountValue'] = 10;
@@ -829,8 +814,10 @@ void main() {
       ('tablet', Size(768, 1400)),
       ('desktop', Size(1280, 1400)),
     ]) {
-      testWidgets('$label: a carted product shows its Drive photo, one '
-          'without a photo a placeholder, both compact', (tester) async {
+      testWidgets('$label: cart lines are light receipt rows: "1x Name", '
+          'no photo or barcode text, discount note and total kept', (
+        tester,
+      ) async {
         await sell(tester, size);
         expect(tester.takeException(), isNull);
 
@@ -838,61 +825,62 @@ void main() {
         final Finder bread = lineOf('Bread');
         expect(tea, findsOneWidget);
         expect(bread, findsOneWidget);
-        expect(photoUrlIn(tester, tea), contains('id=tea-photo'));
+        for (final Finder line in [tea, bread]) {
+          expect(
+            find.descendant(
+              of: line,
+              matching: find.byKey(const Key('cart-line-thumbnail')),
+            ),
+            findsNothing,
+          );
+          expect(
+            find.descendant(of: line, matching: find.byType(ProductThumbnail)),
+            findsNothing,
+          );
+          expect(
+            find.descendant(of: line, matching: find.textContaining('barcode')),
+            findsNothing,
+          );
+          expect(
+            find.descendant(of: line, matching: find.textContaining('qty:')),
+            findsNothing,
+          );
+          expect(tester.getRect(line).right, lessThanOrEqualTo(size.width));
+        }
         expect(
-          find.descendant(
-            of: bread,
-            matching: find.byKey(const Key('product-image-none')),
-          ),
+          find.descendant(of: tea, matching: find.text('1x Green Tea')),
           findsOneWidget,
         );
-
-        // 40 px, left of the name; the price and cart button still fit.
-        for (final Finder line in [tea, bread]) {
-          final Finder thumb = find.descendant(
-            of: line,
-            matching: find.byKey(const Key('cart-line-thumbnail')),
-          );
-          expect(thumb, findsOneWidget);
-          expect(tester.getSize(thumb), const Size(40, 40));
-          final Rect card = tester.getRect(line);
-          expect(tester.getRect(thumb).top, greaterThan(card.top));
-          expect(tester.getRect(thumb).bottom, lessThan(card.bottom));
-          expect(card.right, lessThanOrEqualTo(size.width));
-        }
-        final Rect thumb = tester.getRect(
-          find.descendant(
-            of: tea,
-            matching: find.byKey(const Key('cart-line-thumbnail')),
-          ),
+        // Smaller, softer title than the line total.
+        final Text name = tester.widget<Text>(
+          find.byKey(const ValueKey('receipt-line-name-11111111')),
         );
-        expect(
-          thumb.right,
-          lessThan(tester.getRect(find.text(cartText(size, 'Green Tea'))).left),
+        final Text total = tester.widget<Text>(
+          find.byKey(const ValueKey('receipt-line-total-11111111')),
         );
-        // The discount line is still shown on the photo's row.
+        expect(name.style!.fontSize, lessThan(total.style!.fontSize!));
+        expect(name.style!.fontWeight, FontWeight.w600);
+        expect(name.style!.color, isNot(AppPalette.light.textPrimary));
+        expect(total.data, endsWith('2.25'));
+        // The discount note and the remove button are still there.
         expect(
           find.descendant(of: tea, matching: find.textContaining('10% OFF')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('receipt-line-remove-11111111')),
           findsOneWidget,
         );
         await tester.pump(const Duration(seconds: 5));
       });
     }
 
-    testWidgets('the cart shows the product\'s current photo (changed '
-        'after it was carted); quantities still work', (tester) async {
+    testWidgets('scanning again raises the quantity in the row title', (
+      tester,
+    ) async {
       await sell(tester, const Size(600, 1400));
-      expect(photoUrlIn(tester, lineOf('Green Tea')), contains('id=tea-photo'));
-
-      // A new photo on another device / in Edit Product.
-      ProductImages.set(
-        Products.products.first as Map,
-        const DriveImageRef(id: 'new-photo', name: '11111111.jpg'),
-      );
       await scan(tester, '11111111'); // quantity 2, cart rebuilds
-      expect(photoUrlIn(tester, lineOf('Green Tea')), contains('id=new-photo'));
-      expect(find.text('Green Tea (x2)'), findsOneWidget);
-      // The cart line itself is unchanged apart from the quantity.
+      expect(find.text('2x Green Tea'), findsOneWidget);
       final Map line = Cart.cart.firstWhere(
         (c) => c is Map && c['barcode'] == '11111111',
       ) as Map;
@@ -1101,10 +1089,10 @@ void main() {
 
         await tester.tap(find.byKey(const Key('quick-key-11111111')));
         await tester.pump(const Duration(milliseconds: 300));
-        expect(find.text(cartText(size, 'Green Tea')), findsOneWidget);
+        expect(find.text('1x Green Tea'), findsOneWidget);
         await tester.tap(find.byKey(const Key('quick-key-22222222')));
         await tester.pump(const Duration(milliseconds: 300));
-        expect(find.text(cartText(size, 'Bread')), findsOneWidget);
+        expect(find.text('1x Bread'), findsOneWidget);
         await tester.pump(const Duration(seconds: 5));
       });
     }

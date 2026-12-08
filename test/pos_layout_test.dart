@@ -263,7 +263,7 @@ void main() {
         // Search, then the cart, then the summary, top to bottom.
         expect(
           tester.getRect(search).bottom,
-          lessThan(tester.getRect(find.text('Shoes (x1)')).top),
+          lessThan(tester.getRect(find.text('1x Shoes')).top),
         );
         final Finder pay = find.text('Print Receipt & Complete Sale');
         await tester.ensureVisible(pay);
@@ -323,41 +323,116 @@ void main() {
     });
   });
 
-  group('Membership card chips', () {
-    testWidgets('Bronze and Gold chips are tinted in their tier colour', (
+  group('Membership card chips and Park sale', () {
+    void cardsOn() => Membership.policy.value = const MembershipPolicy(
+      membershipOn: true,
+      minSpend: 0,
+      bronzeOn: true,
+      bronzePrice: 10,
+      bronzeExtra: 5,
+      goldOn: true,
+      goldPrice: 25,
+      goldExtra: 5,
+    );
+
+    testWidgets('card chips use the default neutral chip style', (
       tester,
     ) async {
-      Membership.policy.value = const MembershipPolicy(
-        membershipOn: true,
-        minSpend: 0,
-        bronzeOn: true,
-        bronzePrice: 10,
-        bronzeExtra: 5,
-        goldOn: true,
-        goldPrice: 25,
-        goldExtra: 5,
-      );
+      cardsOn();
       await pump(tester, const HomeScreen(), const Size(1280, 900));
-      final Map<MemberTier, ActionChip> chips = {
+      await scan(tester, 'SH1'); // Park sale needs something to park
+      final List<ActionChip> chips = [
         for (final MemberTier t in [MemberTier.bronze, MemberTier.gold])
-          t: tester.widget<ActionChip>(find.byKey(Key('buy-${t.name}-card'))),
-      };
-      for (final MapEntry<MemberTier, ActionChip> c in chips.entries) {
-        final Color tint = tierTintOf(c.key);
-        expect(c.value.backgroundColor, tint.withValues(alpha: 0.14));
-        expect(c.value.side!.color, tint.withValues(alpha: 0.55));
-        expect((c.value.avatar! as Icon).color, tint);
-        expect(c.value.backgroundColor, isNot(Colors.grey));
+          tester.widget<ActionChip>(find.byKey(Key('buy-${t.name}-card'))),
+      ];
+      for (final ActionChip c in chips) {
+        expect(c.backgroundColor, isNull);
+        expect(c.side, isNull);
+        expect(c.shape, isNull);
+        expect((c.avatar! as Icon).color, isNull);
+        expect((c.label as Text).style, isNull);
       }
-      expect(
-        chips[MemberTier.bronze]!.backgroundColor,
-        isNot(chips[MemberTier.gold]!.backgroundColor),
+      // Same look as the Park sale chip beside them.
+      final ActionChip park = tester.widget<ActionChip>(
+        find.byKey(const Key('park-sale')),
       );
-      expect(tierTintOf(MemberTier.blue).b, greaterThan(0.8), reason: 'cool');
+      expect(park.backgroundColor, chips.first.backgroundColor);
       // Still adds the card to the sale.
       await tester.tap(find.byKey(const Key('buy-gold-card')));
       await settle(tester);
       expect(Membership.cardTierIn(Cart.cart), MemberTier.gold);
+    });
+
+    for (final Size size in const [Size(1280, 900), Size(360, 1400)]) {
+      testWidgets('${size.width.toInt()} px: Park sale sits in the chip row '
+          'right after the card chips, above the quick keys', (tester) async {
+        cardsOn();
+        await pump(tester, const HomeScreen(), size);
+        await scan(tester, 'SH1'); // Park sale needs something to park
+        expect(tester.takeException(), isNull);
+        final Finder row = find.byKey(const Key('sell-action-chips'));
+        expect(row, findsOneWidget);
+        final Finder park = find.byKey(const Key('park-sale'));
+        final Finder gold = find.byKey(const Key('buy-gold-card'));
+        expect(find.descendant(of: row, matching: park), findsOneWidget);
+        expect(find.descendant(of: row, matching: gold), findsOneWidget);
+        final Rect p = tester.getRect(park);
+        final Rect g = tester.getRect(gold);
+        // Next to Gold, or wrapped onto the next line on a narrow screen.
+        expect(
+          (p.left > g.right && (p.center.dy - g.center.dy).abs() < 2) ||
+              p.top >= g.bottom,
+          isTrue,
+        );
+        expect(p.right, lessThanOrEqualTo(size.width));
+        expect(
+          p.bottom,
+          lessThan(
+            tester.getRect(find.byKey(const Key('cart-search'))).top + 400,
+          ),
+        );
+        // Nothing left at the bottom of the catalogue: one Park sale only,
+        // and it sits above the quick keys / cart.
+        expect(park, findsOneWidget);
+        final Finder below = find.byKey(const Key('quick-keys-empty'));
+        if (below.evaluate().isNotEmpty) {
+          expect(p.bottom, lessThan(tester.getRect(below).top));
+        } else {
+          expect(
+            p.bottom,
+            lessThan(tester.getRect(find.text('Active Cart (1)')).top),
+          );
+        }
+
+        // Still parks the sale.
+        await tester.tap(park);
+        await settle(tester);
+        await tester.tap(find.byKey(const Key('confirm-park')));
+        await settle(tester);
+        expect(Cart.cart, isEmpty);
+        expect(
+          find.descendant(
+            of: row,
+            matching: find.byKey(const Key('parked-carts')),
+          ),
+          findsOneWidget,
+        );
+      });
+    }
+
+    testWidgets('without card chips, Park sale still shows in the row', (
+      tester,
+    ) async {
+      await pump(tester, const HomeScreen(), const Size(1280, 900));
+      expect(find.byKey(const Key('buy-gold-card')), findsNothing);
+      await scan(tester, 'SH1'); // Park sale needs something to park
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('sell-action-chips')),
+          matching: find.byKey(const Key('park-sale')),
+        ),
+        findsOneWidget,
+      );
     });
   });
 
@@ -604,10 +679,7 @@ void main() {
       final AppPalette p = AppPalette.light;
       expect(pillColor(tester, 'All'), p.primary);
       expect(pillColor(tester, 'Footwear'), isNot(p.primary));
-      expect(
-        tester.getSemantics(pill('All')),
-        isSemantics(isSelected: true),
-      );
+      expect(tester.getSemantics(pill('All')), isSemantics(isSelected: true));
     });
 
     testWidgets('tapping a category filters the grid; All shows every '

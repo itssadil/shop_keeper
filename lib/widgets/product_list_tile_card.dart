@@ -216,24 +216,6 @@ class ProductListTileCard extends StatelessWidget {
               ),
               child: Row(
                 children: [
-                  if (!isDiscount && !Membership.isCardLine(item)) ...[
-                    ProductThumbnail(
-                      key: const Key('cart-line-thumbnail'),
-                      product: ProductImages.photoSourceFor(item as Map),
-                      size: 40,
-                    ),
-                    const SizedBox(width: 10),
-                  ] else if (isDiscount) ...[
-                    SizedBox(
-                      width: 40,
-                      child: Icon(
-                        Icons.local_offer_outlined,
-                        size: 20,
-                        color: p.success,
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                  ],
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -244,9 +226,9 @@ class ProductListTileCard extends StatelessWidget {
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w700,
-                            color: p.textPrimary,
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
+                            color: Color.lerp(p.textPrimary, p.textMuted, 0.35),
                           ),
                         ),
                         if (showNote) ...[

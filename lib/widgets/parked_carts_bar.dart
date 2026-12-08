@@ -4,9 +4,17 @@ import 'package:shopkeeper/printing/receipt_data.dart';
 import 'package:shopkeeper/theme/app_theme.dart';
 import 'package:shopkeeper/utils/currencies.dart';
 
-/// "Park sale" and the parked-sales badge, above the active cart.
+/// "Park sale" and the parked-sales badge as chips, after [leading] (the
+/// membership card chips) in one wrapping row.
 class ParkedCartsBar extends StatelessWidget {
-  const ParkedCartsBar({super.key, required this.onCartChanged});
+  const ParkedCartsBar({
+    super.key,
+    required this.onCartChanged,
+    this.leading = const [],
+  });
+
+  /// Chips shown first in the row (e.g. Bronze / Gold card).
+  final List<Widget> leading;
 
   /// The active cart changed (parked or resumed): recompute totals.
   final VoidCallback onCartChanged;
@@ -155,18 +163,23 @@ class ParkedCartsBar extends StatelessWidget {
       valueListenable: ParkedCarts.parked,
       builder: (context, carts, _) {
         final bool canPark = ParkedCarts.canPark;
-        if (!canPark && carts.isEmpty) return const SizedBox.shrink();
+        if (leading.isEmpty && !canPark && carts.isEmpty) {
+          return const SizedBox.shrink();
+        }
         return Padding(
           padding: const EdgeInsets.only(top: 10),
           child: Wrap(
+            key: const Key('sell-action-chips'),
             spacing: 8,
             runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
+              ...leading,
               if (canPark)
-                OutlinedButton.icon(
+                ActionChip(
                   key: const Key('park-sale'),
                   onPressed: () => _park(context),
-                  icon: const Icon(
+                  avatar: const Icon(
                     Icons.pause_circle_outline_rounded,
                     size: 18,
                   ),
@@ -175,10 +188,10 @@ class ParkedCartsBar extends StatelessWidget {
               if (carts.isNotEmpty)
                 Badge.count(
                   count: carts.length,
-                  child: OutlinedButton.icon(
+                  child: ActionChip(
                     key: const Key('parked-carts'),
                     onPressed: () => _openList(context),
-                    icon: const Icon(
+                    avatar: const Icon(
                       Icons.history_toggle_off_rounded,
                       size: 18,
                     ),
