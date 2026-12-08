@@ -1,7 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:shopkeeper/cart/quick_keys.dart';
 import 'package:shopkeeper/products/category_widgets.dart';
+import 'package:shopkeeper/products/drive_images.dart';
 import 'package:shopkeeper/products/product_categories.dart';
+import 'package:shopkeeper/products/product_image_file.dart';
+import 'package:shopkeeper/products/product_image_widgets.dart';
+import 'package:shopkeeper/products/product_images.dart';
 import 'package:shopkeeper/tills/till_stamp.dart';
 import 'package:shopkeeper/utils/currencies.dart';
 import 'package:shopkeeper/utils/custom_texts.dart';
@@ -62,6 +66,10 @@ class _AddProductSheetState extends State<AddProductSheet> {
 
   /// Optional: none, one or more.
   List<String> _categories = const [];
+
+  /// Optional photo, uploaded to Drive as `<barcode>.jpg` on Save.
+  PreparedImage? _image;
+  bool _uploading = false;
 
   List<String> get _options => ['%', Currencies.selectedSymbol, 'Free Item'];
 
@@ -151,7 +159,8 @@ class _AddProductSheetState extends State<AddProductSheet> {
     });
   }
 
-  void _submit() {
+  Future<void> _submit() async {
+    if (_uploading) return;
     final String rawBarcode = _barcodeController.text.trim();
     final String name = _nameController.text.trim();
 
@@ -301,8 +310,37 @@ class _AddProductSheetState extends State<AddProductSheet> {
     ProductCategories.set(newProduct, _categories);
     TillStamp.stampProduct(newProduct, created: true);
 
+    // The photo first (straight from the Save tap, so the web can show
+    // Google's Drive popup): the product is only added once it's in Drive.
+    final PreparedImage? image = _image;
+    if (image != null) {
+      setState(() {
+        _uploading = true;
+        _errorMessage = null;
+      });
+      try {
+        final DriveImageRef ref = await ProductImages.upload(
+          barcode: finalBarcode,
+          image: image,
+        );
+        ProductImages.set(newProduct, ref);
+      } on DriveImageException catch (e) {
+        if (mounted) {
+          setState(() {
+            _uploading = false;
+            _errorMessage =
+                'Photo not uploaded: ${e.message} Save again to retry, or '
+                'tap "Don\'t upload" to save without it.';
+          });
+        }
+        return;
+      }
+      if (mounted) setState(() => _uploading = false);
+    }
+
     widget.onAddProduct(newProduct);
     widget.onProductUpdated?.call();
+    if (!mounted) return;
     FocusScope.of(context).unfocus();
     Navigator.of(context).pop();
   }
@@ -312,11 +350,14 @@ class _AddProductSheetState extends State<AddProductSheet> {
     final p = context.pal;
     // An existing product's barcode: saving restocks it, so its discount
     // can't be set here.
-    final bool restock =
-        _findExistingProductIndex(
-          _barcodeController.text.trim().toLowerCase(),
-        ) !=
-        -1;
+    final int existingIndex = _findExistingProductIndex(
+      _barcodeController.text.trim().toLowerCase(),
+    );
+    final bool restock = existingIndex != -1;
+    final List targetList = widget.products ?? Products.products;
+    final Map existing = restock && targetList[existingIndex] is Map
+        ? targetList[existingIndex] as Map
+        : const {};
     final String currency = Currencies.selectedSymbol;
     final double bottomInset = MediaQuery.of(context).viewInsets.bottom;
 
@@ -448,6 +489,20 @@ class _AddProductSheetState extends State<AddProductSheet> {
                 onChanged: (v) => setState(() => _categories = v),
               ),
               const SizedBox(height: 10),
+              ProductImageField(
+                barcode: _barcodeController.text,
+                pending: _image,
+                busy: _uploading,
+                onChanged: (v) => setState(() {
+                  _image = v;
+                  _errorMessage = null;
+                }),
+              ),
+              const SizedBox(height: 10),
+            ],
+            if (restock) ...[
+              ExistingProductImage(product: existing),
+              const SizedBox(height: 10),
             ],
             if (restock)
               Padding(
@@ -566,8 +621,22 @@ class _AddProductSheetState extends State<AddProductSheet> {
                 ),
                 const SizedBox(width: 8),
                 ElevatedButton(
-                  onPressed: _submit,
-                  child: const Text('Save Product'),
+                  key: const Key('add-product-save'),
+                  onPressed: _uploading ? null : _submit,
+                  child: _uploading
+                      ? const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            ),
+                            SizedBox(width: 8),
+                            Text('Uploading photo…'),
+                          ],
+                        )
+                      : const Text('Save Product'),
                 ),
               ],
             ),

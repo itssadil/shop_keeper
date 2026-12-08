@@ -14,6 +14,8 @@ class DesktopGoogleSignIn {
 
   Future<DesktopGoogleTokens> signIn({
     bool forceAccountPicker = false,
+    List<String> extraScopes = const [],
+    String? loginHint,
     Duration timeout = const Duration(minutes: 5),
   }) async => throw const DesktopSignInException(
     'Desktop sign-in is not available here.',

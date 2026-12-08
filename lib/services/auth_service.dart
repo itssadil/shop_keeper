@@ -158,6 +158,97 @@ class AuthService {
     }
   }
 
+  // ---------------------------------------------------------------------------
+  // Google Drive (product images)
+  // ---------------------------------------------------------------------------
+
+  /// Only the files Shopkeeper itself creates in the owner's Drive (Google
+  /// lists it as a non-sensitive scope).
+  static const String driveFileScope =
+      'https://www.googleapis.com/auth/drive.file';
+
+  String? _driveToken;
+  DateTime? _driveTokenExpiry;
+
+  /// Test hook: replaces the platform token step.
+  @visibleForTesting
+  Future<String?> Function({required bool interactive})? debugDriveToken;
+
+  /// A Drive access token is held for this run (no prompt needed).
+  bool get hasDriveToken =>
+      _driveToken != null &&
+      (_driveTokenExpiry?.isAfter(DateTime.now()) ?? false);
+
+  /// Forgets the Drive token (after Google rejected it).
+  void clearDriveToken() {
+    _driveToken = null;
+    _driveTokenExpiry = null;
+  }
+
+  /// An access token for the signed-in Google account's Drive, limited to
+  /// [driveFileScope]. Kept in memory only, for under an hour.
+  ///
+  /// With [interactive] false it never shows anything: a held token, or on
+  /// Android / iOS a silent authorization, else null. With [interactive]
+  /// true Google may ask once to allow Drive access (web: a popup, which
+  /// must start from a tap; desktop: the browser). Throws [AuthFailure].
+  Future<String?> driveAccessToken({bool interactive = true}) async {
+    if (hasDriveToken) return _driveToken;
+    final String? token;
+    if (debugDriveToken != null) {
+      token = await debugDriveToken!(interactive: interactive);
+    } else {
+      token = await _guard(() => _platformDriveToken(interactive));
+    }
+    if (token != null && token.isNotEmpty) {
+      _driveToken = token;
+      _driveTokenExpiry = DateTime.now().add(const Duration(minutes: 50));
+      return token;
+    }
+    return null;
+  }
+
+  Future<String?> _platformDriveToken(bool interactive) async {
+    final User? user = currentUser ?? storeUser;
+    if (user == null) {
+      throw const AuthFailure('Sign in to your store to use Google Drive.');
+    }
+    final String email = user.email ?? '';
+    if (_onWeb) {
+      if (!interactive) return null;
+      // Firebase's popup again for the same account, now also asking for
+      // Drive; the user stays signed in as before.
+      final GoogleAuthProvider provider = GoogleAuthProvider()
+        ..addScope(driveFileScope)
+        ..setCustomParameters({if (email.isNotEmpty) 'login_hint': email});
+      final UserCredential result = await user.reauthenticateWithPopup(
+        provider,
+      );
+      final AuthCredential? google = result.credential;
+      return google is OAuthCredential ? google.accessToken : null;
+    }
+    if (_isDesktop) {
+      if (!interactive) return null;
+      try {
+        final DesktopGoogleTokens tokens = await desktop.signIn(
+          extraScopes: const [driveFileScope],
+          loginHint: email,
+        );
+        return tokens.accessToken;
+      } on DesktopSignInException catch (e) {
+        throw AuthFailure(e.message, cancelled: e.cancelled);
+      }
+    }
+    await _ensureGoogleInitialized();
+    final GoogleSignInAuthorizationClient client =
+        GoogleSignIn.instance.authorizationClient;
+    final GoogleSignInClientAuthorization? silent = await client
+        .authorizationForScopes(const [driveFileScope]);
+    if (silent != null) return silent.accessToken;
+    if (!interactive) return null;
+    return (await client.authorizeScopes(const [driveFileScope])).accessToken;
+  }
+
   /// Waits (briefly) until saved sign-ins are restored after a restart; on
   /// the web Firebase restores them asynchronously.
   Future<void> restoreSessions() async {
@@ -402,6 +493,7 @@ class AuthService {
   /// Signs out of both databases and Google, so the next sign-in can pick
   /// any account.
   Future<void> signOut() async {
+    clearDriveToken();
     for (final FirebaseAuth? auth in [
       FirebaseService.instance.auth,
       FirebaseService.instance.registryAuth,
@@ -450,6 +542,10 @@ class AuthService {
 
   AuthFailure _fromFirebaseAuthException(FirebaseAuthException e) {
     switch (e.code) {
+      case 'user-mismatch':
+        return const AuthFailure(
+          'Choose the same Google account this store is signed in with.',
+        );
       case 'popup-closed-by-user':
       case 'cancelled-popup-request':
         return const AuthFailure('Sign-in was cancelled.', cancelled: true);

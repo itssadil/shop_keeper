@@ -8,8 +8,9 @@ import 'package:shopkeeper/services/desktop_sign_in/desktop_google_tokens.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 /// Swaps the authorization code for tokens (replaceable in tests).
-typedef TokenExchange =
-    Future<DesktopGoogleTokens> Function(Map<String, String> form);
+typedef TokenExchange = Future<DesktopGoogleTokens> Function(
+  Map<String, String> form,
+);
 
 /// Google sign-in for Windows / macOS / Linux, where google_sign_in has no
 /// implementation: the "installed app" loopback flow with PKCE.
@@ -46,15 +47,16 @@ class DesktopGoogleSignIn {
 
   static String _random(int bytes) {
     final Random rng = Random.secure();
-    return base64UrlEncode(
-      List<int>.generate(bytes, (_) => rng.nextInt(256)),
-    ).replaceAll('=', '');
+    return base64UrlEncode(List<int>.generate(bytes, (_) => rng.nextInt(256)))
+        .replaceAll('=', '');
   }
 
   /// Signs in. Throws [DesktopSignInException]; `cancelled` is true when
   /// the owner declined, or [cancel] was called.
   Future<DesktopGoogleTokens> signIn({
     bool forceAccountPicker = false,
+    List<String> extraScopes = const [],
+    String? loginHint,
     Duration timeout = const Duration(minutes: 5),
   }) async {
     if (clientId.isEmpty) {
@@ -113,7 +115,9 @@ class DesktopGoogleSignIn {
           'client_id': clientId,
           'redirect_uri': redirectUri,
           'response_type': 'code',
-          'scope': 'openid email profile',
+          'scope': ['openid', 'email', 'profile', ...extraScopes].join(' '),
+          if (extraScopes.isNotEmpty) 'include_granted_scopes': 'true',
+          if ((loginHint ?? '').isNotEmpty) 'login_hint': loginHint!,
           'state': state,
           'code_challenge': challenge,
           'code_challenge_method': 'S256',
@@ -144,7 +148,8 @@ class DesktopGoogleSignIn {
         'grant_type': 'authorization_code',
         'redirect_uri': redirectUri,
       });
-      if ((tokens.idToken ?? '').isEmpty && (tokens.accessToken ?? '').isEmpty) {
+      if ((tokens.idToken ?? '').isEmpty &&
+          (tokens.accessToken ?? '').isEmpty) {
         throw const DesktopSignInException(
           'Google did not return a sign-in token. Try again.',
         );

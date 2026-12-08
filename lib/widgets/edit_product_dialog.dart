@@ -1,7 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:shopkeeper/cart/quick_keys.dart';
 import 'package:shopkeeper/products/category_widgets.dart';
+import 'package:shopkeeper/products/drive_images.dart';
 import 'package:shopkeeper/products/product_categories.dart';
+import 'package:shopkeeper/products/product_image_file.dart';
+import 'package:shopkeeper/products/product_image_widgets.dart';
+import 'package:shopkeeper/products/product_images.dart';
 import 'package:shopkeeper/tills/till_stamp.dart';
 import 'package:shopkeeper/services/app_data.dart';
 import 'package:shopkeeper/utils/currencies.dart';
@@ -65,6 +69,11 @@ class _EditProductDialogState extends State<EditProductDialog> {
   late MemberTier minTier;
   DateTime? selectedExpiryDate;
   String? errorMessage;
+
+  /// A new photo, uploaded to Drive (as `<barcode>.jpg`) on Save.
+  PreparedImage? pendingImage;
+  bool uploading = false;
+  String? imageError;
   String discountTitleName = 'Discount (%)';
   String? selectedFreeProductName;
 
@@ -217,7 +226,8 @@ class _EditProductDialogState extends State<EditProductDialog> {
     }
   }
 
-  void _saveProduct() {
+  Future<void> _saveProduct() async {
+    if (uploading) return;
     final bool isDiscount = ProductPricingHelper.isDiscountRow(product);
 
     if (widget.isForCart) {
@@ -239,6 +249,38 @@ class _EditProductDialogState extends State<EditProductDialog> {
         errorMessage = 'Please select an expiry date for Calendar mode.';
       });
       return;
+    }
+
+    // A new photo first (straight from the Save tap, so the web can show
+    // Google's Drive popup); it replaces the product's `<barcode>.jpg`.
+    final PreparedImage? image = pendingImage;
+    final String barcode = product['barcode']?.toString().trim() ?? '';
+    if (!isDiscount && image != null && barcode.isNotEmpty) {
+      setState(() {
+        uploading = true;
+        imageError = null;
+      });
+      try {
+        final DriveImageRef ref = await ProductImages.upload(
+          barcode: barcode,
+          image: image,
+          existingId: ProductImages.idOf(product),
+        );
+        ProductImages.set(product, ref);
+        pendingImage = null;
+      } on DriveImageException catch (e) {
+        if (mounted) {
+          setState(() {
+            uploading = false;
+            imageError =
+                'Photo not uploaded: ${e.message} Save again to retry, or '
+                'tap "Don\'t upload" to keep the current photo.';
+          });
+        }
+        return;
+      }
+      if (!mounted) return;
+      setState(() => uploading = false);
     }
 
     final String updatedTitle = nameController.text.trim();
@@ -599,6 +641,29 @@ class _EditProductDialogState extends State<EditProductDialog> {
                   selected: categories,
                   onChanged: (v) => setState(() => categories = v),
                 ),
+                const SizedBox(height: 10),
+                ProductImageField(
+                  product: product,
+                  barcode: product['barcode']?.toString() ?? '',
+                  pending: pendingImage,
+                  busy: uploading,
+                  onChanged: (v) => setState(() {
+                    pendingImage = v;
+                    imageError = null;
+                  }),
+                ),
+                if (imageError != null) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    imageError!,
+                    key: const Key('edit-product-image-error'),
+                    style: TextStyle(
+                      color: p.danger,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
                 ProductTillOptions(
                   quickKey: quickKey,
                   onQuickKeyChanged: (v) => setState(() => quickKey = v),
@@ -686,10 +751,27 @@ class _EditProductDialogState extends State<EditProductDialog> {
             child: Text('Delete', style: TextStyle(color: p.danger)),
           ),
         TextButton(
-          onPressed: () => Navigator.pop(context),
+          onPressed: uploading ? null : () => Navigator.pop(context),
           child: const Text('Cancel'),
         ),
-        ElevatedButton(onPressed: _saveProduct, child: const Text('Save')),
+        ElevatedButton(
+          key: const Key('edit-product-save'),
+          onPressed: uploading ? null : _saveProduct,
+          child: uploading
+              ? const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                    SizedBox(width: 8),
+                    Text('Uploading photo…'),
+                  ],
+                )
+              : const Text('Save'),
+        ),
       ],
     );
   }

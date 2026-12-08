@@ -6,6 +6,7 @@ import 'package:shopkeeper/data_manager/storage_usage_card.dart';
 import 'package:shopkeeper/members/members_screen.dart';
 import 'package:shopkeeper/members/membership.dart';
 import 'package:shopkeeper/payments/payment_methods_bar.dart';
+import 'package:shopkeeper/products/image_storage_card.dart';
 import 'package:shopkeeper/printing/printer_settings.dart';
 import 'package:shopkeeper/services/app_data.dart';
 import 'package:shopkeeper/services/app_flow.dart';
@@ -241,7 +242,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
               children: [
                 _sectionTitle(
                   'Backup & restore',
-                  subtitle: 'Keep your own copy of the store on this device '
+                  subtitle:
+                      'Keep your own copy of the store on this device '
                       'or a USB stick.',
                 ),
                 const SizedBox(height: 10),

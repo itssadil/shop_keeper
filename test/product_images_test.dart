@@ -1,0 +1,820 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:image/image.dart' as img;
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shopkeeper/products/drive_images.dart';
+import 'package:shopkeeper/products/image_storage_card.dart';
+import 'package:shopkeeper/products/product_categories.dart';
+import 'package:shopkeeper/products/product_image_file.dart';
+import 'package:shopkeeper/products/product_image_widgets.dart';
+import 'package:shopkeeper/products/product_images.dart';
+import 'package:shopkeeper/services/auth_service.dart';
+import 'package:shopkeeper/services/local_store.dart';
+import 'package:shopkeeper/services/store_profile.dart';
+import 'package:shopkeeper/theme/app_theme.dart';
+import 'package:shopkeeper/utils/lists.dart';
+import 'package:shopkeeper/widgets/add_product_sheet.dart';
+import 'package:shopkeeper/widgets/edit_product_dialog.dart';
+import 'package:shopkeeper/widgets/product_list_tile_card.dart';
+
+/// A JPEG of [w]×[h] (a gradient, or noise for a big file).
+Uint8List jpeg(int w, int h, {bool noise = false, int quality = 90}) {
+  final img.Image image = img.Image(width: w, height: h);
+  int seed = 7;
+  for (final img.Pixel px in image) {
+    if (noise) {
+      seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+      px.setRgb(seed & 255, (seed >> 8) & 255, (seed >> 16) & 255);
+    } else {
+      px.setRgb(px.x * 255 ~/ w, px.y * 255 ~/ h, 128);
+    }
+  }
+  return img.encodeJpg(image, quality: quality);
+}
+
+Map<String, dynamic> item(String name, String barcode) => {
+  'type': 'product',
+  'name': name,
+  'barcode': barcode,
+  'ogPrice': 1.0,
+  'price': 2.5,
+  'stock': 5,
+  'quantity': 1,
+  'discountType': 'percentages',
+  'discountValue': 0,
+  'isSelected': false,
+};
+
+/// Google Drive, as far as Shopkeeper uses it.
+class FakeDrive {
+  final Map<String, String> names = {}; // id → name
+  final Map<String, Uint8List> content = {};
+  final Map<String, List<String>> parents = {};
+  final List<String> calls = [];
+  final List<String> shared = [];
+  String? folder;
+  int _next = 0;
+  int? failWith; // every upload answers with this status
+  bool expired = false; // the next request answers 401
+  int limit = 15 * 1024 * 1024 * 1024;
+  int usage = 4 * 1024 * 1024 * 1024;
+
+  late final MockClient client = MockClient((http.Request r) async {
+    final String path = r.url.path;
+    calls.add('${r.method} $path');
+    if (expired) {
+      expired = false;
+      return http.Response(
+        jsonEncode({
+          'error': {'code': 401, 'message': 'Invalid Credentials'},
+        }),
+        401,
+      );
+    }
+    if (r.headers['Authorization'] != 'Bearer good-token') {
+      return http.Response('{}', 401);
+    }
+    if (path == '/drive/v3/about') {
+      return http.Response(
+        jsonEncode({
+          'storageQuota': {'limit': '$limit', 'usage': '$usage'},
+          'user': {'emailAddress': 'store@example.test'},
+        }),
+        200,
+      );
+    }
+    if (path == '/drive/v3/files' && r.method == 'GET') {
+      final String q = r.url.queryParameters['q'] ?? '';
+      if (q.contains('google-apps.folder')) {
+        return http.Response(
+          jsonEncode({
+            'files': [
+              if (folder != null) {'id': folder},
+            ],
+          }),
+          200,
+        );
+      }
+      final String name = RegExp(r"name='([^']+)'").firstMatch(q)!.group(1)!;
+      return http.Response(
+        jsonEncode({
+          'files': [
+            for (final e in names.entries)
+              if (e.value == name) {'id': e.key},
+          ],
+        }),
+        200,
+      );
+    }
+    if (path == '/drive/v3/files' && r.method == 'POST') {
+      folder = 'folder-1';
+      return http.Response(jsonEncode({'id': folder}), 200);
+    }
+    if (path.endsWith('/permissions')) {
+      final Map body = jsonDecode(r.body) as Map;
+      expect(body, {'role': 'reader', 'type': 'anyone'});
+      shared.add(path.split('/')[4]);
+      return http.Response(jsonEncode({'id': 'anyoneWithLink'}), 200);
+    }
+    if (path.startsWith('/upload/drive/v3/files')) {
+      if (failWith != null) {
+        return http.Response(
+          jsonEncode({
+            'error': {
+              'code': failWith,
+              'message': 'Nope',
+              'errors': [
+                {'reason': 'storageQuotaExceeded'},
+              ],
+            },
+          }),
+          failWith!,
+        );
+      }
+      expect(r.url.queryParameters['uploadType'], 'multipart');
+      expect(r.headers['Content-Type'], startsWith('multipart/related'));
+      final (Map meta, Uint8List bytes) = _parts(r);
+      expect(meta['mimeType'], 'image/jpeg');
+      if (r.method == 'PATCH') {
+        final String id = path.split('/').last;
+        if (!names.containsKey(id)) {
+          return http.Response(
+            jsonEncode({
+              'error': {'code': 404, 'message': 'File not found'},
+            }),
+            404,
+          );
+        }
+        names[id] = '${meta['name']}';
+        content[id] = bytes;
+        return http.Response(jsonEncode({'id': id}), 200);
+      }
+      final String id = 'file-${++_next}';
+      names[id] = '${meta['name']}';
+      content[id] = bytes;
+      parents[id] = [for (final p in meta['parents'] as List) '$p'];
+      return http.Response(jsonEncode({'id': id, 'name': names[id]}), 200);
+    }
+    return http.Response('{}', 404);
+  });
+
+  static (Map, Uint8List) _parts(http.Request r) {
+    final Uint8List all = r.bodyBytes;
+    final String head = latin1.decode(all);
+    final int jsonStart = head.indexOf('{');
+    final int jsonEnd = head.indexOf('\r\n--', jsonStart);
+    final Map meta = jsonDecode(head.substring(jsonStart, jsonEnd)) as Map;
+    final int dataStart =
+        head.indexOf('\r\n\r\n', head.indexOf('image/jpeg', jsonEnd)) + 4;
+    final int dataEnd = head.lastIndexOf('\r\n--');
+    return (meta, Uint8List.sublistView(all, dataStart, dataEnd));
+  }
+
+  DriveImages images() =>
+      DriveImages(token: () async => 'good-token', client: client);
+}
+
+Future<void> pumpPage(
+  WidgetTester tester,
+  Widget child, {
+  Size size = const Size(600, 1600),
+}) async {
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+  await tester.pumpWidget(
+    MaterialApp(
+      theme: AppTheme.light(),
+      home: Scaffold(body: child),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+Finder field(String labelStart) => find.byWidgetPredicate(
+  (w) =>
+      w is TextField && (w.decoration?.labelText ?? '').startsWith(labelStart),
+);
+
+Future<void> openAdd(WidgetTester tester) async {
+  await pumpPage(
+    tester,
+    Builder(
+      builder: (context) => TextButton(
+        onPressed: () => showModalBottomSheet(
+          context: context,
+          isScrollControlled: true,
+          builder: (_) =>
+              AddProductSheet(onAddProduct: (p) => Products.products.add(p)),
+        ),
+        child: const Text('open'),
+      ),
+    ),
+  );
+  await tester.tap(find.text('open'));
+  await tester.pumpAndSettle();
+}
+
+Future<void> openEdit(WidgetTester tester) async {
+  await pumpPage(
+    tester,
+    Builder(
+      builder: (context) => TextButton(
+        onPressed: () => showDialog(
+          context: context,
+          builder: (_) => EditProductDialog(
+            index: 0,
+            isForCart: false,
+            products: Products.products,
+            onStateChanged: () {},
+          ),
+        ),
+        child: const Text('open edit'),
+      ),
+    ),
+  );
+  await tester.tap(find.text('open edit'));
+  await tester.pumpAndSettle();
+}
+
+Future<void> tapVisible(WidgetTester tester, Finder f) async {
+  await tester.ensureVisible(f);
+  await tester.pumpAndSettle();
+  await tester.tap(f);
+  await tester.pumpAndSettle();
+}
+
+String statusText(WidgetTester tester) =>
+    tester.widget<Text>(find.byKey(const Key('product-image-status'))).data!;
+
+void main() {
+  late FakeDrive drive;
+  late Uint8List small;
+
+  setUpAll(() {
+    small = jpeg(300, 200);
+  });
+
+  setUp(() async {
+    SharedPreferences.setMockInitialValues({});
+    await LocalStore.instance.init();
+    Products.products.clear();
+    Cart.cart.clear();
+    Discounts.discounts.clear();
+    StoreProfileState.notifier.value = const StoreProfile();
+    ProductCategories.load(null);
+    drive = FakeDrive();
+    ProductImages.debugDrive = drive.images();
+    ProductImages.debugAvailable = true;
+    ProductImagePicking.prepareInIsolate = false;
+    ProductImagePicking.debugPick = () async =>
+        (name: 'IMG_2041.JPG', bytes: small);
+    ImageStorageCard.lastQuota = null;
+  });
+
+  tearDown(() {
+    ProductImages.debugDrive = null;
+    ProductImages.debugAvailable = null;
+    ProductImagePicking.debugPick = null;
+    AuthService.instance.debugDriveToken = null;
+    AuthService.instance.clearDriveToken();
+  });
+
+  group('JPEG only, card-sized', () {
+    test('only .jpg / .jpeg names and real JPEG data are accepted', () {
+      for (final String name in ['a.jpg', 'B.JPEG', 'c.Jpg', ' d.jpeg ']) {
+        expect(ProductImageFile.hasJpegName(name), isTrue, reason: name);
+      }
+      for (final String name in ['a.png', 'b.webp', 'c.jpg.png', 'jpg', '']) {
+        expect(ProductImageFile.hasJpegName(name), isFalse, reason: name);
+      }
+      expect(
+        () => ProductImageFile.prepare(name: 'photo.png', bytes: small),
+        throwsA(
+          isA<ProductImageException>().having(
+            (e) => e.message,
+            'message',
+            contains('Only JPEG'),
+          ),
+        ),
+      );
+      final Uint8List png = Uint8List.fromList(
+        img.encodePng(img.Image(width: 4, height: 4)),
+      );
+      expect(
+        () => ProductImageFile.prepare(name: 'renamed.jpg', bytes: png),
+        throwsA(
+          isA<ProductImageException>().having(
+            (e) => e.message,
+            'message',
+            contains('not a JPEG'),
+          ),
+        ),
+      );
+    });
+
+    test('a small JPEG is kept exactly as it is', () {
+      final PreparedImage p = ProductImageFile.prepare(
+        name: 'tea.jpg',
+        bytes: small,
+      );
+      expect(p.bytes, same(small));
+      expect((p.width, p.height), (300, 200));
+      expect(p.resized, isFalse);
+    });
+
+    test('a big photo is scaled to 512 px and kept under 400 KB', () {
+      final Uint8List big = jpeg(1600, 1200, noise: true, quality: 95);
+      expect(big.length, greaterThan(ProductImageFile.maxBytes));
+      final PreparedImage p = ProductImageFile.prepare(
+        name: 'camera.jpeg',
+        bytes: big,
+      );
+      expect((p.width, p.height), (512, 384));
+      expect(p.resized, isTrue);
+      expect(p.bytes.length, lessThanOrEqualTo(ProductImageFile.maxBytes));
+      expect(ProductImageFile.hasJpegBytes(p.bytes), isTrue);
+
+      final PreparedImage tall = ProductImageFile.prepare(
+        name: 'tall.jpg',
+        bytes: jpeg(400, 900),
+      );
+      expect((tall.width, tall.height), (228, 512));
+    });
+
+    test('a huge file is refused before it is opened', () {
+      final Uint8List huge = Uint8List(ProductImageFile.maxSourceBytes + 1)
+        ..setAll(0, [0xFF, 0xD8, 0xFF]);
+      expect(
+        () => ProductImageFile.prepare(name: 'huge.jpg', bytes: huge),
+        throwsA(
+          isA<ProductImageException>().having(
+            (e) => e.message,
+            'message',
+            contains('too large'),
+          ),
+        ),
+      );
+    });
+
+    test('the Drive name is <barcode>.jpg', () {
+      expect(ProductImageFile.fileNameFor(' 890100 '), '890100.jpg');
+    });
+  });
+
+  group('Google Drive upload', () {
+    test(
+      'first upload: a folder, <barcode>.jpg in it, shared by link',
+      () async {
+        final DriveImageRef ref = await drive.images().upload(
+          barcode: '890100',
+          bytes: small,
+        );
+        expect(ref.name, '890100.jpg');
+        expect(drive.names[ref.id], '890100.jpg');
+        expect(drive.content[ref.id], small);
+        expect(drive.parents[ref.id], ['folder-1']);
+        expect(drive.shared, [ref.id]);
+        expect(
+          drive.calls.where((c) => c == 'POST /drive/v3/files').length,
+          1,
+          reason: 'the folder is made once',
+        );
+        // A second product reuses the folder.
+        final DriveImageRef other = await drive.images().upload(
+          barcode: 'K1',
+          bytes: small,
+        );
+        expect(drive.parents[other.id], ['folder-1']);
+        expect(drive.calls.where((c) => c == 'POST /drive/v3/files').length, 1);
+      },
+    );
+
+    test('uploading again replaces the same file (same ID and link)', () async {
+      final DriveImageRef first = await drive.images().upload(
+        barcode: '890100',
+        bytes: small,
+      );
+      final Uint8List next = jpeg(200, 200);
+      final DriveImageRef again = await drive.images().upload(
+        barcode: '890100',
+        bytes: next,
+        existingId: first.id,
+      );
+      expect(again.id, first.id);
+      expect(drive.content[first.id], next);
+      expect(drive.names.length, 1);
+      expect(drive.shared, [first.id], reason: 'shared once');
+      expect(drive.calls.last, 'PATCH /upload/drive/v3/files/${first.id}');
+    });
+
+    test(
+      'a photo deleted from Drive is uploaded again as a new file',
+      () async {
+        final DriveImageRef ref = await drive.images().upload(
+          barcode: '890100',
+          bytes: small,
+          existingId: 'deleted-in-drive',
+        );
+        expect(ref.id, isNot('deleted-in-drive'));
+        expect(drive.names[ref.id], '890100.jpg');
+      },
+    );
+
+    test('an older <barcode>.jpg in the folder is reused', () async {
+      drive.folder = 'folder-1';
+      drive.names['old-1'] = '890100.jpg';
+      final DriveImageRef ref = await drive.images().upload(
+        barcode: '890100',
+        bytes: small,
+      );
+      expect(ref.id, 'old-1');
+      expect(drive.names.length, 1);
+    });
+
+    test('Drive full and expired access give readable errors', () async {
+      drive.failWith = 403;
+      await expectLater(
+        drive.images().upload(barcode: '1', bytes: small),
+        throwsA(
+          isA<DriveImageException>().having(
+            (e) => e.message,
+            'message',
+            contains('Drive is full'),
+          ),
+        ),
+      );
+      drive
+        ..failWith = null
+        ..expired = true;
+      await expectLater(
+        drive.images().quota(),
+        throwsA(
+          isA<DriveImageException>().having(
+            (e) => e.authExpired,
+            'authExpired',
+            isTrue,
+          ),
+        ),
+      );
+    });
+
+    test('an expired token is replaced once and the upload retried', () async {
+      int asked = 0;
+      AuthService.instance.debugDriveToken = ({required interactive}) async {
+        asked++;
+        return 'good-token';
+      };
+      ProductImages.debugDrive = DriveImages(
+        token: () async => (await AuthService.instance.driveAccessToken())!,
+        client: drive.client,
+      );
+      drive.expired = true;
+      final DriveImageRef ref = await ProductImages.upload(
+        barcode: '42',
+        image: ProductImageFile.prepare(name: 'x.jpg', bytes: small),
+      );
+      expect(ref.name, '42.jpg');
+      expect(asked, 2, reason: 'the rejected token was forgotten');
+    });
+
+    test('the product keeps the Drive ID, name and version', () {
+      final Map<String, dynamic> p = item('Tea', '890100');
+      expect(ProductImages.has(p), isFalse);
+      expect(ProductImages.thumbnailUrl(p), isNull);
+      ProductImages.set(
+        p,
+        const DriveImageRef(id: 'abc', name: '890100.jpg'),
+        at: DateTime.fromMillisecondsSinceEpoch(1000),
+      );
+      expect(p['imageId'], 'abc');
+      expect(p['imageName'], '890100.jpg');
+      expect(p['imageVersion'], 1000);
+      final Uri url = Uri.parse(ProductImages.thumbnailUrl(p, width: 96)!);
+      expect(url.host, 'drive.google.com');
+      expect(url.queryParameters, {'id': 'abc', 'sz': 'w96', 'v': '1000'});
+    });
+  });
+
+  group('Add Product photo', () {
+    Future<void> fill(WidgetTester tester, String barcode) async {
+      await tester.enterText(field('Product Name'), 'Green Tea');
+      await tester.enterText(
+        find.byKey(const ValueKey('product-barcode')),
+        barcode,
+      );
+      await tester.enterText(field('Original Price'), '1');
+      await tester.enterText(field('Selling Price'), '2');
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('a JPEG is checked, named <barcode>.jpg and uploaded on '
+        'Save; the product keeps its Drive ID', (tester) async {
+      await openAdd(tester);
+      await fill(tester, '777123');
+      expect(statusText(tester), 'No photo');
+      await tapVisible(tester, find.byKey(const Key('product-image-pick')));
+      expect(statusText(tester), contains('Uploads as 777123.jpg'));
+      expect(find.byKey(const Key('product-image-pending')), findsOneWidget);
+      expect(drive.calls, isEmpty, reason: 'nothing uploads until Save');
+
+      await tapVisible(tester, find.byKey(const Key('add-product-save')));
+      expect(Products.products, hasLength(1));
+      final Map p = Products.products.single as Map;
+      final String id = p['imageId'] as String;
+      expect(drive.names[id], '777123.jpg', reason: 'renamed from IMG_2041');
+      expect(p['imageName'], '777123.jpg');
+      expect(p['imageVersion'], isA<int>());
+      expect(find.byType(AddProductSheet), findsNothing);
+    });
+
+    testWidgets('a non-JPEG is refused with a clear message', (tester) async {
+      ProductImagePicking.debugPick = () async => (
+        name: 'label.png',
+        bytes: Uint8List.fromList(
+          img.encodePng(img.Image(width: 2, height: 2)),
+        ),
+      );
+      await openAdd(tester);
+      await fill(tester, '777124');
+      await tapVisible(tester, find.byKey(const Key('product-image-pick')));
+      expect(
+        find.byKey(const Key('product-image-field-error')),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Only JPEG'), findsOneWidget);
+      expect(statusText(tester), 'No photo');
+    });
+
+    testWidgets('a failed upload keeps the sheet open and adds nothing', (
+      tester,
+    ) async {
+      drive.failWith = 403;
+      await openAdd(tester);
+      await fill(tester, '777125');
+      await tapVisible(tester, find.byKey(const Key('product-image-pick')));
+      await tapVisible(tester, find.byKey(const Key('add-product-save')));
+      expect(Products.products, isEmpty);
+      expect(find.textContaining('Photo not uploaded'), findsOneWidget);
+      // Save without the photo instead.
+      await tapVisible(tester, find.byKey(const Key('product-image-clear')));
+      await tapVisible(tester, find.byKey(const Key('add-product-save')));
+      expect(Products.products, hasLength(1));
+      expect(ProductImages.has(Products.products.single as Map), isFalse);
+    });
+
+    testWidgets('an existing product\'s barcode hides the picker and shows '
+        'that product\'s photo instead', (tester) async {
+      final Map<String, dynamic> withPhoto = item('Cola', '500');
+      ProductImages.set(
+        withPhoto,
+        const DriveImageRef(id: 'cola-id', name: '500.jpg'),
+      );
+      Products.products.addAll([withPhoto, item('Bread', '600')]);
+      await openAdd(tester);
+
+      await tester.enterText(
+        find.byKey(const ValueKey('product-barcode')),
+        '500',
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('product-image-field')), findsNothing);
+      expect(find.byKey(const Key('product-image-pick')), findsNothing);
+      expect(find.byKey(const Key('product-image-existing')), findsOneWidget);
+      expect(find.textContaining('Photo: 500.jpg'), findsOneWidget);
+
+      await tester.enterText(
+        find.byKey(const ValueKey('product-barcode')),
+        '600',
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('has no photo'), findsOneWidget);
+
+      // Another barcode: the picker is back.
+      await tester.enterText(
+        find.byKey(const ValueKey('product-barcode')),
+        '601',
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('product-image-existing')), findsNothing);
+      expect(find.byKey(const Key('product-image-field')), findsOneWidget);
+    });
+
+    testWidgets('signed out or in the demo: no picker, a reason instead', (
+      tester,
+    ) async {
+      ProductImages.debugAvailable = false;
+      await openAdd(tester);
+      expect(find.byKey(const Key('product-image-pick')), findsNothing);
+      expect(
+        find.byKey(const Key('product-image-unavailable')),
+        findsOneWidget,
+      );
+    });
+  });
+
+  group('Edit Product photo', () {
+    testWidgets('adding a photo uploads <barcode>.jpg', (tester) async {
+      Products.products.add(item('Tea', '890100'));
+      await openEdit(tester);
+      await tapVisible(tester, find.byKey(const Key('product-image-pick')));
+      await tapVisible(tester, find.byKey(const Key('edit-product-save')));
+      final Map p = Products.products.single as Map;
+      expect(drive.names[p['imageId']], '890100.jpg');
+      expect(find.byType(EditProductDialog), findsNothing);
+    });
+
+    testWidgets('replacing the photo updates the same Drive file', (
+      tester,
+    ) async {
+      final DriveImageRef first = await drive.images().upload(
+        barcode: '890100',
+        bytes: small,
+      );
+      final Map<String, dynamic> tea = item('Tea', '890100');
+      ProductImages.set(tea, first, at: DateTime(2026, 1, 1));
+      Products.products.add(tea);
+      final Uint8List next = jpeg(120, 120);
+      ProductImagePicking.debugPick = () async =>
+          (name: 'new.jpeg', bytes: next);
+
+      await openEdit(tester);
+      expect(statusText(tester), '890100.jpg in Google Drive');
+      await tapVisible(tester, find.byKey(const Key('product-image-pick')));
+      await tapVisible(tester, find.byKey(const Key('edit-product-save')));
+
+      final Map p = Products.products.single as Map;
+      expect(p['imageId'], first.id);
+      expect(drive.content[first.id], next);
+      expect(drive.names.length, 1);
+      expect(
+        p['imageVersion'],
+        greaterThan(DateTime(2026, 1, 1).millisecondsSinceEpoch),
+      );
+    });
+  });
+
+  group('Product cards', () {
+    Widget card(Map item, {bool cart = false, bool discount = false}) =>
+        ProductListTileCard(
+          item: item,
+          isForCart: cart,
+          isDiscountRow: discount,
+          onTap: () {},
+          onCartAction: () {},
+        );
+
+    testWidgets('a product with a photo shows its Drive thumbnail; '
+        'one without shows a placeholder', (tester) async {
+      final Map<String, dynamic> tea = item('Tea', '890100')
+        ..['discountValue'] = 10;
+      ProductImages.set(
+        tea,
+        const DriveImageRef(id: 'tea-id', name: '890100.jpg'),
+      );
+      await pumpPage(
+        tester,
+        Column(children: [card(tea), card(item('Bread', '600'))]),
+        size: const Size(360, 600),
+      );
+      expect(tester.takeException(), isNull);
+      final Image image = tester.widget<Image>(
+        find.byKey(const Key('product-image-network')),
+      );
+      expect(
+        (image.image as ResizeImage).imageProvider,
+        isA<NetworkImage>().having((n) => n.url, 'url', contains('id=tea-id')),
+      );
+      expect(find.byKey(const Key('product-image-none')), findsOneWidget);
+
+      // Compact and the same size on every card, beside the text.
+      final List<Size> thumbs = tester
+          .widgetList(find.byKey(const Key('product-thumbnail')))
+          .map((w) => tester.getSize(find.byWidget(w)))
+          .toList();
+      expect(thumbs, [const Size(48, 48), const Size(48, 48)]);
+      final Rect thumb = tester.getRect(
+        find.byKey(const Key('product-thumbnail')).first,
+      );
+      final Rect name = tester.getRect(find.text('Tea'));
+      expect(thumb.right, lessThan(name.left));
+      // The discount line still fits on the card.
+      expect(find.textContaining('10% OFF'), findsOneWidget);
+    });
+
+    testWidgets('a photo that can\'t load (offline) falls back to an icon', (
+      tester,
+    ) async {
+      final Map<String, dynamic> tea = item('Tea', '890100');
+      ProductImages.set(tea, const DriveImageRef(id: 'x', name: '890100.jpg'));
+      await pumpPage(tester, card(tea), size: const Size(360, 300));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 200)),
+      );
+      await tester.pump();
+      // Tests have no network, so the image fails like it would offline.
+      expect(find.byKey(const Key('product-image-error')), findsOneWidget);
+    });
+
+    testWidgets('no thumbnail on discount rows or cart lines', (tester) async {
+      await pumpPage(
+        tester,
+        Column(
+          children: [
+            card(item('Tea', '1'), cart: true),
+            card({
+              'type': 'discount',
+              'name': '10% off',
+              'barcode': 'd-1',
+              'discountType': 'percentages',
+              'discountValue': 10,
+            }, discount: true),
+          ],
+        ),
+        size: const Size(360, 600),
+      );
+      expect(find.byKey(const Key('product-thumbnail')), findsNothing);
+    });
+  });
+
+  group('Profile → Image storage', () {
+    test('quota: free space as a whole percentage', () {
+      const int gb = 1024 * 1024 * 1024;
+      const DriveQuota q = DriveQuota(limit: 15 * gb, usage: 4 * gb);
+      expect(q.percentLabel, '73% free');
+      expect(q.detailLabel, '11.0 GB free of 15.0 GB');
+      expect(
+        const DriveQuota(limit: 100, usage: 99.5 ~/ 1).percentLabel,
+        '1% free',
+      );
+      expect(
+        const DriveQuota(limit: 1000, usage: 999).percentLabel,
+        '<1% free',
+      );
+      expect(const DriveQuota(limit: 10, usage: 20).percentLabel, '0% free');
+      expect(const DriveQuota(usage: 5).percentLabel, 'Unlimited');
+    });
+
+    testWidgets('shows the Drive\'s free percentage', (tester) async {
+      await pumpPage(tester, const ImageStorageCard());
+      expect(
+        tester
+            .widget<Text>(find.byKey(const Key('image-storage-percent')))
+            .data,
+        '73% free',
+      );
+      expect(find.textContaining('11.0 GB free of 15.0 GB'), findsOneWidget);
+      expect(find.textContaining('store@example.test'), findsOneWidget);
+      final LinearProgressIndicator bar = tester.widget(
+        find.byKey(const Key('image-storage-bar')),
+      );
+      expect(bar.value, closeTo(4 / 15, 0.001));
+    });
+
+    testWidgets('without Drive access yet: a button asks once', (tester) async {
+      bool allowed = false;
+      ProductImages.debugDrive = DriveImages(
+        token: () async {
+          if (!allowed) {
+            throw const DriveImageException('ask', authExpired: true);
+          }
+          return 'good-token';
+        },
+        client: drive.client,
+      );
+      await pumpPage(tester, const ImageStorageCard());
+      expect(find.byKey(const Key('image-storage-check')), findsOneWidget);
+      allowed = true;
+      await tester.tap(find.byKey(const Key('image-storage-check')));
+      await tester.pumpAndSettle();
+      expect(find.text('73% free'), findsOneWidget);
+    });
+
+    testWidgets('offline: a message and Retry', (tester) async {
+      ProductImages.debugDrive = DriveImages(
+        token: () async => 'good-token',
+        client: MockClient((_) async => throw http.ClientException('offline')),
+      );
+      await pumpPage(tester, const ImageStorageCard());
+      expect(find.text('Google Drive not reached'), findsOneWidget);
+      expect(
+        find.textContaining('Could not reach Google Drive'),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('image-storage-retry')), findsOneWidget);
+    });
+
+    testWidgets('signed out or in the demo: says why', (tester) async {
+      ProductImages.debugAvailable = false;
+      await pumpPage(tester, const ImageStorageCard());
+      expect(find.byKey(const Key('image-storage-bar')), findsNothing);
+      expect(find.textContaining('Sign in'), findsOneWidget);
+    });
+  });
+}
