@@ -60,9 +60,9 @@ class ProductThumbnail extends StatelessWidget {
         fit: BoxFit.cover,
         cacheWidth: cache,
         gaplessPlayback: true,
-        // Drive's image host may not send CORS headers: the web then
-        // shows it as a plain <img>.
-        webHtmlElementStrategy: WebHtmlElementStrategy.fallback,
+        // Drive's thumbnails send no CORS headers, so the web can't fetch
+        // them; it shows them as a plain <img> straight away instead.
+        webHtmlElementStrategy: WebHtmlElementStrategy.prefer,
         loadingBuilder: (context, image, progress) => progress == null
             ? image
             : placeholder(
