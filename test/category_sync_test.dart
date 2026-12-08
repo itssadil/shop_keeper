@@ -187,7 +187,7 @@ void main() {
       await put('Drinks', '2026-12-01T10:00:00.000');
       await put('Bakery', '2026-12-01T11:00:00.000');
       await settle();
-      expect(ProductCategories.all, ['Drinks', 'Bakery']);
+      expect(ProductCategories.all, ['Bakery', 'Drinks']);
       expect(bumps, greaterThan(0), reason: 'screens are told to refresh');
 
       // Renamed there: the old record is marked deleted, the new one added.
@@ -198,7 +198,7 @@ void main() {
       });
       await put('Bread', '2026-12-01T11:00:00.000');
       await settle();
-      expect(ProductCategories.all, ['Drinks', 'Bread']);
+      expect(ProductCategories.all, ['Bread', 'Drinks']);
     },
   );
 

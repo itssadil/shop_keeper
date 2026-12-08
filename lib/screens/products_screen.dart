@@ -218,7 +218,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
         [Icons.inventory_rounded, 'Stock Control', 4],
         [Icons.playlist_add_check_rounded, 'Reorder', 5],
         [Icons.insights_rounded, 'Reports', 6],
-        [Icons.label_outline_rounded, 'Categories', 7],
+        [Icons.category_outlined, 'Categories', 7],
       ],
     ];
     return Column(

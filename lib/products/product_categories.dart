@@ -39,22 +39,10 @@ class ProductCategories {
 
   static String _createdAt(Map r) => r['createdAt']?.toString() ?? '';
 
-  /// The store's categories, oldest first. Also any category a product
+  /// The store's categories, A–Z (ignoring case). Also any category a product
   /// already has whose record hasn't arrived yet, so a product's category
   /// always shows.
   static List<String> get all {
-    final List<Map> sorted =
-        [
-          for (final dynamic r in records)
-            if (r is Map) r,
-        ]..sort((a, b) {
-          final int byDate = _createdAt(a).compareTo(_createdAt(b));
-          return byDate != 0
-              ? byDate
-              : (a['name']?.toString() ?? '').toLowerCase().compareTo(
-                  (b['name']?.toString() ?? '').toLowerCase(),
-                );
-        });
     final List<String> out = [];
     void add(String name) {
       if (name.trim().isNotEmpty && !_containsName(out, name)) {
@@ -62,14 +50,24 @@ class ProductCategories {
       }
     }
 
-    for (final Map r in sorted) {
-      add(r['name']?.toString() ?? '');
+    for (final dynamic r in records) {
+      if (r is Map) add(r['name']?.toString() ?? '');
     }
     for (final dynamic p in Products.products) {
       of(p).forEach(add);
     }
-    return out;
+    return sorted(out);
   }
+
+  /// A–Z, ignoring case (ties: the exact text, so the order is stable).
+  static int compareNames(String a, String b) {
+    final int byName = a.toLowerCase().compareTo(b.toLowerCase());
+    return byName != 0 ? byName : a.compareTo(b);
+  }
+
+  /// [names] sorted A–Z (a new list).
+  static List<String> sorted(Iterable<String> names) =>
+      names.toList()..sort(compareNames);
 
   /// The records as saved on this device.
   static String encode() => AppJson.encode([

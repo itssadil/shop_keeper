@@ -96,12 +96,13 @@ class _CategoryChecklistState extends State<_CategoryChecklist> {
   @override
   Widget build(BuildContext context) {
     final AppPalette p = context.pal;
-    // The store's list, plus any of this product's not (or no longer) in it.
-    final List<String> options = [
+    // The store's list, plus any of this product's not (or no longer) in
+    // it; A–Z.
+    final List<String> options = ProductCategories.sorted([
       ...ProductCategories.all,
       for (final String c in widget.initial)
         if (!ProductCategories.all.contains(c)) c,
-    ];
+    ]);
     return AlertDialog(
       key: const ValueKey('category-picker-dialog'),
       title: const Text('Categories'),
@@ -182,7 +183,7 @@ class _CategoryChecklistState extends State<_CategoryChecklist> {
         FilledButton(
           key: const ValueKey('category-picker-done'),
           onPressed: () => Navigator.pop(context, [
-            // In the store's order.
+            // A–Z, like everywhere else.
             for (final String c in options)
               if (_chosen.contains(c)) c,
           ]),

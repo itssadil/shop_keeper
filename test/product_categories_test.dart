@@ -299,6 +299,187 @@ void main() {
     });
   });
 
+  group('Categories tile in the action row', () {
+    for (final (String label, Size size) in const [
+      ('mobile', Size(360, 1400)),
+      ('tablet', Size(768, 1400)),
+      ('desktop', Size(1280, 1400)),
+    ]) {
+      testWidgets('$label: beside Stock Control, Reorder and Reports, with '
+          'its icon, the same size as them', (tester) async {
+        await pumpPage(tester, const ProductsScreen(), size: size);
+        expect(tester.takeException(), isNull);
+        final Finder tile = find.byKey(const Key('products-action-7'));
+        expect(tile, findsOneWidget);
+        expect(
+          find.descendant(of: tile, matching: find.text('Categories')),
+          findsOneWidget,
+        );
+        final Finder icon = find.descendant(
+          of: tile,
+          matching: find.byIcon(Icons.category_outlined),
+        );
+        expect(icon, findsOneWidget);
+        expect(tester.getSize(icon).width, greaterThan(0));
+
+        // One row: Stock Control, Reorder, Reports, Categories.
+        final List<Rect> row = [
+          for (final int i in [4, 5, 6, 7])
+            tester.getRect(find.byKey(Key('products-action-$i'))),
+        ];
+        for (final Rect r in row) {
+          expect(r.top, row.first.top);
+          expect(r.size, row.first.size, reason: 'same tile size');
+        }
+        for (int i = 1; i < row.length; i++) {
+          expect(row[i].left, greaterThan(row[i - 1].right - 0.5));
+        }
+        // Same icon size as Stock Control's.
+        final Finder stockIcon = find.descendant(
+          of: find.byKey(const Key('products-action-4')),
+          matching: find.byIcon(Icons.inventory_rounded),
+        );
+        expect(tester.getSize(icon), tester.getSize(stockIcon));
+        expect(row.last.right, lessThanOrEqualTo(size.width));
+      });
+    }
+  });
+
+  group('Categories sorted A–Z (ignoring case)', () {
+    const List<String> made = ['snacks', 'Bakery', 'drinks', 'Apples'];
+    const List<String> az = ['Apples', 'Bakery', 'drinks', 'snacks'];
+
+    test('the list, whatever order they were made in', () async {
+      for (final String c in made) {
+        expect(await ProductCategories.add(c), isNull);
+      }
+      expect(ProductCategories.all, az);
+      // A category only on a product is sorted in too.
+      Products.products.add(item('Cola', 'K1', categories: ['Cereal']));
+      expect(ProductCategories.all, [
+        'Apples',
+        'Bakery',
+        'Cereal',
+        'drinks',
+        'snacks',
+      ]);
+    });
+
+    List<double> topsOf(WidgetTester tester, String prefix, List<String> l) => [
+      for (final String c in l)
+        tester.getCenter(find.byKey(ValueKey('$prefix$c'))).dy,
+    ];
+
+    void expectInOrder(List<double> ys) {
+      for (int i = 1; i < ys.length; i++) {
+        expect(ys[i], greaterThan(ys[i - 1]));
+      }
+    }
+
+    testWidgets('Products filter: "All" first, then A–Z', (tester) async {
+      setCategories(made);
+      await pumpPage(
+        tester,
+        const ProductsScreen(),
+        size: const Size(1000, 1400),
+      );
+      expectInOrder(topsOf(tester, 'category-filter-', ['All', ...az]));
+    });
+
+    testWidgets('Products filter chips (narrow): "All" first, then A–Z', (
+      tester,
+    ) async {
+      setCategories(made);
+      // The chip row the Products screen shows on narrow screens.
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light(),
+          home: Scaffold(
+            body: CategoryFilter(
+              selected: null,
+              onSelected: (_) {},
+              vertical: false,
+            ),
+          ),
+        ),
+      );
+      final List<double> xs = [
+        for (final String c in ['All', ...az])
+          tester.getCenter(find.byKey(ValueKey('category-filter-$c'))).dx,
+      ];
+      expectInOrder(xs);
+    });
+
+    testWidgets('Categories manager: A–Z', (tester) async {
+      setCategories(made);
+      await pumpPage(tester, const CategoriesScreen());
+      expectInOrder(topsOf(tester, 'category-tile-', az));
+    });
+
+    testWidgets('Add and Edit Product picker: A–Z, and saved A–Z', (
+      tester,
+    ) async {
+      setCategories(made);
+      Products.products.add(item('Tea', 'T1'));
+      await pumpPage(
+        tester,
+        Builder(
+          builder: (context) => TextButton(
+            onPressed: () => showDialog(
+              context: context,
+              builder: (_) => EditProductDialog(
+                index: 0,
+                isForCart: false,
+                products: Products.products,
+                onStateChanged: () {},
+              ),
+            ),
+            child: const Text('open edit'),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open edit'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('product-categories-field')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(openPicker);
+      await tester.pumpAndSettle();
+      expectInOrder(topsOf(tester, 'category-option-', az));
+      // Ticked in another order: kept A–Z.
+      for (final String c in ['snacks', 'Apples', 'drinks']) {
+        await tester.tap(find.byKey(ValueKey('category-option-$c')));
+        await tester.pump();
+      }
+      await tester.tap(find.byKey(const ValueKey('category-picker-done')));
+      await tester.pumpAndSettle();
+      final List<double> chips = [
+        for (final String c in ['Apples', 'drinks', 'snacks'])
+          tester.getCenter(find.byKey(ValueKey('product-category-chip-$c'))).dx,
+      ];
+      expectInOrder(chips);
+
+      // The Add Product sheet's picker is the same widget.
+      Navigator.of(tester.element(find.byType(EditProductDialog))).pop();
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light(),
+          home: Scaffold(body: AddProductSheet(onAddProduct: (_) {})),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('product-categories-field')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(openPicker);
+      await tester.pumpAndSettle();
+      expectInOrder(topsOf(tester, 'category-option-', az));
+    });
+  });
+
   group('Add and Edit Product categories (optional)', () {
     Future<void> openAdd(WidgetTester tester) async {
       await pumpPage(
@@ -372,12 +553,12 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('category-picker-done')));
       await tester.pumpAndSettle();
       await fillAndSave(tester, 'Cola');
-      expect(ProductCategories.all, ['Drinks', 'Snacks', 'Offers']);
-      // In the store's order.
+      expect(ProductCategories.all, ['Drinks', 'Offers', 'Snacks']);
+      // A–Z.
       expect(ProductCategories.of(Products.products.single), [
         'Drinks',
-        'Snacks',
         'Offers',
+        'Snacks',
       ]);
     });
 
