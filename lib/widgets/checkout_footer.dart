@@ -2,18 +2,33 @@ import 'package:flutter/material.dart';
 import 'package:shopkeeper/theme/app_theme.dart';
 import 'package:shopkeeper/utils/currencies.dart';
 
-/// The bottom of the wide Sell screen's cart panel: subtotal, total and the
-/// Charge button, always in view. Charge is off while [onCharge] is null
-/// (an empty cart, or cash tendered short of the total).
+/// The bottom of the wide Sell screen's cart panel, always in view: the
+/// order summary (subtotal, discounts and other adjustments when there are
+/// any, tax, and a prominent Total Payable) and the Charge button. Charge
+/// is off while [onCharge] is null (an empty cart, or cash tendered short
+/// of the total).
 class CheckoutFooter extends StatelessWidget {
   const CheckoutFooter({
     super.key,
     required this.subtotal,
+    this.discounts = 0,
+    this.tax = 0,
+    this.taxLabel = 'Tax',
+    this.adjustments = const [],
     required this.total,
     required this.onCharge,
   });
 
   final double subtotal;
+
+  /// Shown only when above 0.
+  final double discounts;
+  final double tax;
+  final String taxLabel;
+
+  /// Extra rows under Discounts (e.g. the member's tier discount).
+  final List<Widget> adjustments;
+
   final double total;
   final VoidCallback? onCharge;
 
@@ -21,8 +36,36 @@ class CheckoutFooter extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.pal;
     final String cur = Currencies.selectedSymbol;
-    TextStyle row(double size, FontWeight w, Color c) =>
-        TextStyle(fontSize: size, fontWeight: w, color: c);
+    String money(double v) => '$cur${v.toStringAsFixed(2)}';
+    Widget line(String label, String value, Key key, {Color? valueColor}) =>
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 2),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  label,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
+                    color: p.textMuted,
+                  ),
+                ),
+              ),
+              Text(
+                value,
+                key: key,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: valueColor ?? p.textPrimary,
+                ),
+              ),
+            ],
+          ),
+        );
+
     return Container(
       key: const Key('checkout-footer'),
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
@@ -34,34 +77,42 @@ class CheckoutFooter extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  'Subtotal',
-                  style: row(13, FontWeight.w500, p.textMuted),
-                ),
-              ),
-              Text(
-                '$cur${subtotal.toStringAsFixed(2)}',
-                key: const Key('checkout-subtotal'),
-                style: row(13, FontWeight.w600, p.textMuted),
-              ),
-            ],
+          line('Subtotal', money(subtotal), const Key('checkout-subtotal')),
+          if (discounts > 0)
+            line(
+              'Discounts',
+              '-${money(discounts)}',
+              const Key('checkout-discounts'),
+              valueColor: p.success,
+            ),
+          ...adjustments,
+          if (tax > 0) line(taxLabel, money(tax), const Key('checkout-tax')),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Divider(height: 1, color: p.border),
           ),
-          const SizedBox(height: 4),
           Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               Expanded(
                 child: Text(
-                  'Total',
-                  style: row(18, FontWeight.w800, p.textPrimary),
+                  'Total Payable',
+                  key: const Key('checkout-total-label'),
+                  style: TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w800,
+                    color: p.textPrimary,
+                  ),
                 ),
               ),
               Text(
-                '$cur${total.toStringAsFixed(2)}',
+                money(total),
                 key: const Key('checkout-total'),
-                style: row(22, FontWeight.w800, p.textPrimary),
+                style: TextStyle(
+                  fontSize: 24,
+                  fontWeight: FontWeight.w900,
+                  color: p.primary,
+                ),
               ),
             ],
           ),
@@ -84,7 +135,7 @@ class CheckoutFooter extends StatelessWidget {
               label: Text(
                 onCharge == null && total <= 0
                     ? 'Charge'
-                    : 'Charge $cur${total.toStringAsFixed(2)}',
+                    : 'Charge ${money(total)}',
               ),
             ),
           ),

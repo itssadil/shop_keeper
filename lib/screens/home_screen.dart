@@ -26,7 +26,9 @@ import 'package:shopkeeper/widgets/checkout_footer.dart';
 import 'package:shopkeeper/widgets/empty_cart_placeholder.dart';
 import 'package:shopkeeper/tills/till_service.dart';
 import 'package:shopkeeper/tills/till_stamp.dart';
+import 'package:shopkeeper/cart/catalog_grid.dart';
 import 'package:shopkeeper/cart/quick_keys.dart';
+import 'package:shopkeeper/products/product_categories.dart';
 import 'package:shopkeeper/payments/split_payment.dart';
 import 'package:shopkeeper/widgets/inline_barcode_scanner_box.dart';
 import 'package:shopkeeper/widgets/parked_carts_bar.dart';
@@ -56,6 +58,9 @@ class _HomeScreenState extends State<HomeScreen> {
   int _activeCart = 0;
   String _searchQuery = '';
   bool _isScanningCart = false;
+
+  /// The catalogue grid's category (wide till); null is "All".
+  String? _category;
 
   @override
   void initState() {
@@ -172,6 +177,30 @@ class _HomeScreenState extends State<HomeScreen> {
       code: code,
       onCartUpdated: () => setState(_recomputeCartTotals),
     );
+  }
+
+  /// The catalogue grid's −: one fewer of [product] in the cart; the line
+  /// goes when it reaches 0.
+  void _removeOne(Map product) {
+    final String code = product['barcode']?.toString() ?? '';
+    final int i = Cart.cart.indexWhere(
+      (c) =>
+          c is Map &&
+          c['isSelected'] == true &&
+          c['barcode']?.toString() == code &&
+          !_isDiscountRow(c),
+    );
+    if (code.isEmpty || i < 0) return;
+    final Map line = Cart.cart[i] as Map;
+    final int qty = ProductPricingHelper.safeQuantity(line);
+    setState(() {
+      if (qty > 1) {
+        line['quantity'] = qty - 1;
+      } else {
+        Cart.cart.removeAt(i);
+      }
+      _recomputeCartTotals();
+    });
   }
 
   /// Enter in the search bar: a physical scanner typing into the focused
@@ -321,6 +350,8 @@ class _HomeScreenState extends State<HomeScreen> {
         onTap: (product) => _scan('${product['barcode'] ?? ''}'),
         emptyHint: wide,
       ),
+      // Wide till: every product by category, with −/qty/+ steppers.
+      if (wide) _catalogGrid(),
       ParkedCartsBar(
         onCartChanged: () => setState(() {
           _resetItems(Products.products);
@@ -331,8 +362,37 @@ class _HomeScreenState extends State<HomeScreen> {
     ];
   }
 
+  /// The category strip and the product grid below it (rebuilt when
+  /// categories change).
+  Widget _catalogGrid() => ValueListenableBuilder<int>(
+    valueListenable: ProductCategories.changed,
+    builder: (context, _, _) {
+      final String? category = SellCatalog.effective(_category);
+      return Padding(
+        padding: const EdgeInsets.only(top: 14),
+        child: Column(
+          key: const Key('sell-catalog'),
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            CategoryStrip(
+              selected: category,
+              onSelected: (c) => setState(() => _category = c),
+            ),
+            const SizedBox(height: 12),
+            CatalogGrid(
+              category: category,
+              onAdd: (product) => _scan('${product['barcode'] ?? ''}'),
+              onRemoveOne: _removeOne,
+            ),
+          ],
+        ),
+      );
+    },
+  );
+
   /// "Active Cart (N)", Select Discount and the cart lines.
-  Widget _cartLines() => ShowProducts(
+  Widget _cartLines({bool receipt = false}) => ShowProducts(
+    receipt: receipt,
     products: Cart.cart,
     title: 'Active Cart',
     isForCart: true,
@@ -423,7 +483,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 ],
               ),
               child: _activeCart > 0
-                  ? _summary(panel: true, header: _cartLines())
+                  ? _summary(panel: true, header: _cartLines(receipt: true))
                   : Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
@@ -432,7 +492,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             key: const Key('cart-panel-scroll'),
                             padding: const EdgeInsets.fromLTRB(14, 12, 14, 16),
                             children: [
-                              _cartLines(),
+                              _cartLines(receipt: true),
                               const EmptyCartPlaceholder(),
                             ],
                           ),

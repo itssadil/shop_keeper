@@ -288,6 +288,11 @@ Future<void> tapVisible(WidgetTester tester, Finder f) async {
 String statusText(WidgetTester tester) =>
     tester.widget<Text>(find.byKey(const Key('product-image-status'))).data!;
 
+/// A cart line's name with one of it: a receipt row ("1x Tea") in the wide
+/// till's cart panel, "Tea (x1)" on narrower screens.
+String cartText(Size size, String name) =>
+    size.width >= 840 ? '1x $name' : '$name (x1)';
+
 void main() {
   late FakeDrive drive;
   late Uint8List small;
@@ -863,7 +868,7 @@ void main() {
         );
         expect(
           thumb.right,
-          lessThan(tester.getRect(find.text('Green Tea (x1)')).left),
+          lessThan(tester.getRect(find.text(cartText(size, 'Green Tea'))).left),
         );
         // The discount line is still shown on the photo's row.
         expect(
@@ -1096,10 +1101,10 @@ void main() {
 
         await tester.tap(find.byKey(const Key('quick-key-11111111')));
         await tester.pump(const Duration(milliseconds: 300));
-        expect(find.text('Green Tea (x1)'), findsOneWidget);
+        expect(find.text(cartText(size, 'Green Tea')), findsOneWidget);
         await tester.tap(find.byKey(const Key('quick-key-22222222')));
         await tester.pump(const Duration(milliseconds: 300));
-        expect(find.text('Bread (x1)'), findsOneWidget);
+        expect(find.text(cartText(size, 'Bread')), findsOneWidget);
         await tester.pump(const Duration(seconds: 5));
       });
     }

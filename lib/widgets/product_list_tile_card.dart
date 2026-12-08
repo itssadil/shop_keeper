@@ -18,10 +18,15 @@ class ProductListTileCard extends StatelessWidget {
     this.isDiscountRow = false,
     required this.onTap,
     required this.onCartAction,
+    this.receipt = false,
   });
 
   final dynamic item;
   final bool isForCart;
+
+  /// A cart line as a compact receipt row: "2x Tea", the line total and a
+  /// remove button (tap the row to change quantity or discount).
+  final bool receipt;
   final bool isDiscountRow;
   final VoidCallback onTap;
   final VoidCallback onCartAction;
@@ -192,6 +197,126 @@ class ProductListTileCard extends StatelessWidget {
 
     final bool inCart = _isItemInCart(item);
     final bool canPressCart = inCart || !isOutOfStock;
+
+    if (receipt && isForCart) {
+      final bool showNote =
+          isDiscount || discountVal > 0 || isFree || lockedMemberOffer;
+      return Opacity(
+        opacity: isInactiveDiscount ? 0.45 : 1.0,
+        child: Material(
+          key: ValueKey('receipt-line-$barcode'),
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(10),
+            child: Container(
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              decoration: BoxDecoration(
+                border: Border(bottom: BorderSide(color: p.border)),
+              ),
+              child: Row(
+                children: [
+                  if (!isDiscount && !Membership.isCardLine(item)) ...[
+                    ProductThumbnail(
+                      key: const Key('cart-line-thumbnail'),
+                      product: ProductImages.photoSourceFor(item as Map),
+                      size: 40,
+                    ),
+                    const SizedBox(width: 10),
+                  ] else if (isDiscount) ...[
+                    SizedBox(
+                      width: 40,
+                      child: Icon(
+                        Icons.local_offer_outlined,
+                        size: 20,
+                        color: p.success,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                  ],
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          isDiscount ? name : '${qty}x $name',
+                          key: ValueKey('receipt-line-name-$barcode'),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                            color: p.textPrimary,
+                          ),
+                        ),
+                        if (showNote) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            discountSummaryText,
+                            key: membersOnly
+                                ? const ValueKey('membership-discount')
+                                : null,
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w500,
+                              color: isInactiveDiscount || lockedMemberOffer
+                                  ? p.textMuted
+                                  : p.success,
+                            ),
+                          ),
+                        ],
+                        if (isFree && totalFreeQty > 0)
+                          Text(
+                            'Bonus: +$totalFreeQty $freeProductName${resolvedFreePrice > 0 ? ' (val $currency${resolvedFreePrice.toStringAsFixed(2)})' : ''}',
+                            style: TextStyle(fontSize: 11, color: p.success),
+                          ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Text(
+                        trailingMainText,
+                        key: ValueKey('receipt-line-total-$barcode'),
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w800,
+                          color: isDiscount ? p.success : p.textPrimary,
+                        ),
+                      ),
+                      if (!isDiscount && trailingSubText != null)
+                        Text(
+                          trailingSubText,
+                          key: const ValueKey('struck-price'),
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            color: p.textMuted,
+                            decoration: TextDecoration.lineThrough,
+                          ),
+                        ),
+                    ],
+                  ),
+                  if (!isDiscount)
+                    IconButton(
+                      key: ValueKey('receipt-line-remove-$barcode'),
+                      tooltip: 'Remove from cart',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: onCartAction,
+                      icon: Icon(
+                        Icons.close_rounded,
+                        size: 18,
+                        color: p.danger,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
 
     return Opacity(
       opacity: isInactiveDiscount ? 0.45 : 1.0,

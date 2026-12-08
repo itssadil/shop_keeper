@@ -320,45 +320,52 @@ class _CartSummaryCardState extends State<CartSummaryCard> {
         ? (parsedTendered - widget.grandTotal)
         : 0.0;
 
+    final String taxLabel = ProductPricingHelper.taxLineLabel(
+      Amounts.defaultTax,
+      included: Amounts.taxIncluded,
+      word: 'Tax',
+    );
     final List<Widget> details = [
-      CustomTexts.titleText(
-        title: 'Order Summary',
-        fontSize: 15,
-        isLightColor: false,
-      ),
-      const SizedBox(height: 10),
-      Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: p.surfaceAlt,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: p.border),
+      // In the panel the pinned footer is the order summary (subtotal,
+      // discounts, tax, Total Payable); the panel body is the payment.
+      if (widget.panel)
+        CustomTexts.titleText(
+          title: 'Payment',
+          fontSize: 15,
+          isLightColor: false,
+        )
+      else ...[
+        CustomTexts.titleText(
+          title: 'Order Summary',
+          fontSize: 15,
+          isLightColor: false,
         ),
-        child: Column(
-          children: [
-            // In the panel the pinned footer shows subtotal and total.
-            if (!widget.panel)
+        const SizedBox(height: 10),
+        Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: p.surfaceAlt,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: p.border),
+          ),
+          child: Column(
+            children: [
               _buildAmountRow(
                 label: 'Subtotal',
                 value: '$currency${widget.subtotal.toStringAsFixed(2)}',
               ),
-            _buildAmountRow(
-              label: 'Discounts',
-              value:
-                  '${widget.discounts > 0 ? '-' : ''}'
-                  '$currency${widget.discounts.toStringAsFixed(2)}',
-              valueColor: widget.discounts > 0 ? p.success : null,
-            ),
-            ..._memberDiscountRows(currency),
-            _buildAmountRow(
-              label: ProductPricingHelper.taxLineLabel(
-                Amounts.defaultTax,
-                included: Amounts.taxIncluded,
-                word: 'Tax',
+              _buildAmountRow(
+                label: 'Discounts',
+                value:
+                    '${widget.discounts > 0 ? '-' : ''}'
+                    '$currency${widget.discounts.toStringAsFixed(2)}',
+                valueColor: widget.discounts > 0 ? p.success : null,
               ),
-              value: '$currency${widget.tax.toStringAsFixed(2)}',
-            ),
-            if (!widget.panel) ...[
+              ..._memberDiscountRows(currency),
+              _buildAmountRow(
+                label: taxLabel,
+                value: '$currency${widget.tax.toStringAsFixed(2)}',
+              ),
               const Divider(height: 14),
               _buildAmountRow(
                 label: 'GRAND TOTAL',
@@ -367,9 +374,9 @@ class _CartSummaryCardState extends State<CartSummaryCard> {
                 fontSize: 16,
               ),
             ],
-          ],
+          ),
         ),
-      ),
+      ],
       if (ineligibleMsgs.isNotEmpty) ...[
         const SizedBox(height: 8),
         ...ineligibleMsgs.map(
@@ -477,6 +484,10 @@ class _CartSummaryCardState extends State<CartSummaryCard> {
           ),
           CheckoutFooter(
             subtotal: widget.subtotal,
+            discounts: widget.discounts,
+            tax: widget.tax,
+            taxLabel: taxLabel,
+            adjustments: _memberDiscountRows(currency),
             total: widget.grandTotal,
             onCharge: complete,
           ),

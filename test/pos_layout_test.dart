@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shopkeeper/members/membership.dart';
+import 'package:shopkeeper/products/product_categories.dart';
+import 'package:shopkeeper/products/product_image_widgets.dart';
 import 'package:shopkeeper/screens/home_screen.dart';
 import 'package:shopkeeper/services/local_store.dart';
 import 'package:shopkeeper/services/store_profile.dart';
@@ -184,7 +186,7 @@ void main() {
       expect(card.right, lessThanOrEqualTo(tester.getRect(panel).left));
       expect(card.width, greaterThan(200));
       expect(
-        find.descendant(of: panel, matching: find.text('Shoes (x1)')),
+        find.descendant(of: panel, matching: find.text('1x Shoes')),
         findsOneWidget,
       );
       expect(
@@ -538,5 +540,312 @@ void main() {
         },
       );
     }
+  });
+
+  group('Sell catalogue: category strip and product grid', () {
+    const Size tall = Size(1280, 2000);
+    setUp(() {
+      ProductCategories.load(null);
+      for (final dynamic p in Products.products) {
+        ProductCategories.set(p as Map, [
+          p['barcode'] == 'HT1' ? 'Accessories' : 'Footwear',
+        ]);
+      }
+    });
+
+    Finder pill(String label) => find.byKey(Key('sell-category-$label'));
+    Finder card(String code) => find.byKey(Key('catalog-card-$code'));
+    String countOf(WidgetTester tester, String label) => tester
+        .widget<Text>(
+          find.descendant(
+            of: find.byKey(Key('sell-category-count-$label')),
+            matching: find.byType(Text),
+          ),
+        )
+        .data!;
+    Color pillColor(WidgetTester tester, String label) =>
+        tester.widget<Material>(pill(label)).color!;
+
+    testWidgets('wide: the strip sits between the quick keys and the grid: '
+        'All first and active, then each category with its count', (
+      tester,
+    ) async {
+      await pump(tester, const HomeScreen(), tall);
+      expect(tester.takeException(), isNull);
+      final Finder strip = find.byKey(const Key('sell-category-strip'));
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('sell-catalog-pane')),
+          matching: strip,
+        ),
+        findsOneWidget,
+      );
+      final Rect s = tester.getRect(strip);
+      expect(
+        tester.getRect(find.byKey(const Key('quick-keys-empty'))).bottom,
+        lessThan(s.top),
+      );
+      expect(
+        tester.getRect(find.byKey(const Key('catalog-grid'))).top,
+        greaterThan(s.bottom),
+      );
+
+      // All, then the categories A–Z, left to right.
+      final List<double> lefts = [
+        for (final String l in ['All', 'Accessories', 'Footwear'])
+          tester.getRect(pill(l)).left,
+      ];
+      expect(lefts, orderedEquals([...lefts]..sort()));
+      expect(countOf(tester, 'All'), '16');
+      expect(countOf(tester, 'Accessories'), '1');
+      expect(countOf(tester, 'Footwear'), '15');
+
+      // All is filled; the others aren't.
+      final AppPalette p = AppPalette.light;
+      expect(pillColor(tester, 'All'), p.primary);
+      expect(pillColor(tester, 'Footwear'), isNot(p.primary));
+      expect(
+        tester.getSemantics(pill('All')),
+        isSemantics(isSelected: true),
+      );
+    });
+
+    testWidgets('tapping a category filters the grid; All shows every '
+        'product again', (tester) async {
+      await pump(tester, const HomeScreen(), tall);
+      expect(card('SH1'), findsOneWidget);
+      expect(card('HT1'), findsOneWidget);
+      expect(card('SK13'), findsOneWidget);
+
+      await tester.tap(pill('Accessories'));
+      await settle(tester);
+      expect(card('HT1'), findsOneWidget);
+      expect(card('SH1'), findsNothing);
+      expect(card('SK0'), findsNothing);
+      expect(pillColor(tester, 'Accessories'), AppPalette.light.primary);
+      expect(pillColor(tester, 'All'), isNot(AppPalette.light.primary));
+
+      await tester.tap(pill('Footwear'));
+      await settle(tester);
+      expect(card('HT1'), findsNothing);
+      expect(card('SH1'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('catalog-grid')),
+          matching: find.byType(InkWell),
+        ),
+        findsNWidgets(15 + 15), // each card and its + button
+      );
+
+      await tester.tap(pill('All'));
+      await settle(tester);
+      expect(card('HT1'), findsOneWidget);
+      expect(card('SH1'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a grid card: photo on top, category, name, price and a '
+        '+ that becomes −/qty/+; it drives the cart', (tester) async {
+      await pump(tester, const HomeScreen(), tall);
+      final Rect c = tester.getRect(card('SH1'));
+      final Finder photo = find.descendant(
+        of: card('SH1'),
+        matching: find.byType(ProductThumbnail),
+      );
+      expect(photo, findsOneWidget);
+      expect(tester.getRect(photo).top, moreOrLessEquals(c.top, epsilon: 2));
+      String text(String key) =>
+          tester.widget<Text>(find.byKey(Key('$key-SH1'))).data!;
+      expect(text('catalog-category'), 'Footwear');
+      expect(text('catalog-name'), 'Shoes');
+      expect(text('catalog-price'), '£50.00');
+      final double nameTop = tester
+          .getRect(find.byKey(const Key('catalog-name-SH1')))
+          .top;
+      expect(tester.getRect(photo).bottom, lessThanOrEqualTo(nameTop));
+      expect(find.byKey(const Key('catalog-stepper-SH1')), findsNothing);
+
+      // + adds one (the scan's rules), and the stepper appears.
+      await tester.tap(find.byKey(const Key('catalog-add-SH1')));
+      await settle(tester);
+      expect(text('catalog-qty'), '1');
+      expect(find.byKey(const Key('catalog-add-SH1')), findsNothing);
+      expect(find.text('1x Shoes'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('catalog-plus-SH1')));
+      await settle(tester);
+      expect(text('catalog-qty'), '2');
+      expect(find.text('2x Shoes'), findsOneWidget);
+      // Tapping the card itself adds too.
+      await tester.tap(find.byKey(const Key('catalog-name-SH1')));
+      await settle(tester);
+      expect(text('catalog-qty'), '3');
+      expect(
+        tester.widget<Text>(find.byKey(const Key('checkout-total'))).data,
+        '£165.00',
+      );
+
+      // − takes one off; at 0 the line leaves the cart.
+      for (int i = 0; i < 2; i++) {
+        await tester.tap(find.byKey(const Key('catalog-minus-SH1')));
+        await settle(tester);
+      }
+      expect(text('catalog-qty'), '1');
+      expect(find.text('1x Shoes'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('catalog-minus-SH1')));
+      await settle(tester);
+      expect(Cart.cart, isEmpty);
+      expect(find.byKey(const Key('catalog-add-SH1')), findsOneWidget);
+      expect(find.text('Active Cart (0)'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a sold-out product is greyed with a badge and can\'t be '
+        'added', (tester) async {
+      (Products.products[1] as Map)['stock'] = 0; // Hat
+      await pump(tester, const HomeScreen(), tall);
+      expect(find.byKey(const Key('catalog-out-HT1')), findsOneWidget);
+      expect(find.byKey(const Key('catalog-out-SH1')), findsNothing);
+      final IconButton add = tester.widget<IconButton>(
+        find.byKey(const Key('catalog-add-HT1')),
+      );
+      expect(add.onPressed, isNull);
+      await tester.tap(card('HT1'), warnIfMissed: false);
+      await settle(tester);
+      expect(Cart.cart, isEmpty);
+    });
+
+    testWidgets('the grid fits the catalogue side at tablet width without '
+        'overflow', (tester) async {
+      await pump(tester, const HomeScreen(), const Size(900, 2400));
+      expect(tester.takeException(), isNull);
+      final Rect pane = tester.getRect(
+        find.byKey(const Key('sell-catalog-pane')),
+      );
+      final Rect c = tester.getRect(card('SH1'));
+      expect(c.width, lessThanOrEqualTo(190));
+      expect(c.right, lessThanOrEqualTo(pane.right));
+      await tester.tap(find.byKey(const Key('catalog-add-SH1')));
+      await settle(tester);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('phones keep the stacked till: no strip or grid', (
+      tester,
+    ) async {
+      await pump(tester, const HomeScreen(), const Size(600, 1400));
+      expect(find.byKey(const Key('sell-category-strip')), findsNothing);
+      expect(find.byKey(const Key('catalog-grid')), findsNothing);
+    });
+  });
+
+  group('Cart panel: receipt rows and order summary', () {
+    testWidgets('lines read "qty x Item" with the line total and a remove '
+        'button; the footer shows Subtotal, Tax and a prominent Total '
+        'Payable above Charge', (tester) async {
+      await pump(tester, const HomeScreen(), const Size(1280, 900));
+      await scan(tester, 'SH1');
+      await scan(tester, 'SH1');
+      await scan(tester, 'HT1');
+      final Finder panel = find.byKey(const Key('sell-cart-panel'));
+      String text(String key) =>
+          tester.widget<Text>(find.byKey(ValueKey(key))).data!;
+
+      expect(text('receipt-line-name-SH1'), '2x Shoes');
+      expect(text('receipt-line-total-SH1'), '£100.00');
+      expect(text('receipt-line-name-HT1'), '1x Hat');
+      expect(text('receipt-line-total-HT1'), '£20.00');
+      // Name left, total right, on one row.
+      final Rect name = tester.getRect(
+        find.byKey(const ValueKey('receipt-line-name-SH1')),
+      );
+      final Rect total = tester.getRect(
+        find.byKey(const ValueKey('receipt-line-total-SH1')),
+      );
+      expect(name.right, lessThan(total.left));
+      expect((name.center.dy - total.center.dy).abs(), lessThan(12));
+      expect(
+        find.descendant(
+          of: panel,
+          matching: find.byKey(const ValueKey('receipt-line-SH1')),
+        ),
+        findsOneWidget,
+      );
+      // The cart keeps its header and discount picker.
+      expect(find.text('Active Cart (2)'), findsOneWidget);
+      expect(find.text('Select Discount'), findsOneWidget);
+
+      // Order summary, pinned with Charge.
+      expect(text('checkout-subtotal'), '£120.00');
+      expect(text('checkout-tax'), '£12.00');
+      expect(find.byKey(const Key('checkout-discounts')), findsNothing);
+      expect(text('checkout-total-label'), 'Total Payable');
+      expect(text('checkout-total'), '£132.00');
+      final Text big = tester.widget<Text>(
+        find.byKey(const Key('checkout-total')),
+      );
+      final Text small = tester.widget<Text>(
+        find.byKey(const Key('checkout-subtotal')),
+      );
+      expect(big.style!.fontSize!, greaterThan(small.style!.fontSize! + 6));
+      final Rect charge = tester.getRect(
+        find.byKey(const Key('checkout-charge')),
+      );
+      expect(
+        tester.getRect(find.byKey(const Key('checkout-total'))).bottom,
+        lessThan(charge.top),
+      );
+      expect(
+        tester.getRect(find.byKey(const Key('checkout-subtotal'))).bottom,
+        lessThan(tester.getRect(find.byKey(const Key('checkout-tax'))).top),
+      );
+      // The amounts live only in the footer now (no second summary box).
+      expect(find.text('GRAND TOTAL'), findsNothing);
+      expect(find.text('Order Summary'), findsNothing);
+
+      // Remove: the usual confirmation, then the line goes.
+      await tester.tap(find.byKey(const ValueKey('receipt-line-remove-HT1')));
+      await settle(tester);
+      expect(find.text('Remove From Cart'), findsOneWidget);
+      await tester.tap(find.text('Delete'));
+      await settle(tester);
+      expect(find.byKey(const ValueKey('receipt-line-HT1')), findsNothing);
+      expect(text('checkout-subtotal'), '£100.00');
+      expect(text('checkout-total'), '£110.00');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a discounted line shows its saving; the footer adds a '
+        'Discounts row', (tester) async {
+      (Products.products.first as Map)['discountValue'] = 5; // Shoes
+      await pump(tester, const HomeScreen(), const Size(1280, 900));
+      await scan(tester, 'SH1');
+      final Finder line = find.byKey(const ValueKey('receipt-line-SH1'));
+      expect(
+        find.descendant(of: line, matching: find.textContaining('OFF')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: line,
+          matching: find.byKey(const ValueKey('struck-price')),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        tester.widget<Text>(find.byKey(const Key('checkout-discounts'))).data,
+        '-£5.00',
+      );
+    });
+
+    testWidgets('tapping a receipt row opens the usual edit dialog', (
+      tester,
+    ) async {
+      await pump(tester, const HomeScreen(), const Size(1280, 900));
+      await scan(tester, 'SH1');
+      await tester.tap(find.byKey(const ValueKey('receipt-line-name-SH1')));
+      await settle(tester);
+      expect(find.byType(Dialog), findsOneWidget);
+    });
   });
 }

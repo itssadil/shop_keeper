@@ -19,6 +19,7 @@ class ShowProducts extends StatefulWidget {
     this.subTitle = '',
     required this.filteredCondition,
     this.child,
+    this.receipt = false,
   });
 
   final List products;
@@ -29,6 +30,10 @@ class ShowProducts extends StatefulWidget {
   final Widget? child;
   final bool Function(dynamic product) filteredCondition;
   final bool isForCart;
+
+  /// Cart lines as compact receipt rows ("2x Tea  £5.00"), for the wide
+  /// till's cart panel.
+  final bool receipt;
 
   @override
   State<ShowProducts> createState() => _ShowProductsState();
@@ -494,6 +499,7 @@ class _ShowProductsState extends State<ShowProducts> {
           (item) => ProductListTileCard(
             item: item,
             isForCart: widget.isForCart,
+            receipt: widget.receipt,
             onTap: () => _showEditDialog(item),
             onCartAction: () => _handleCartButton(item),
           ),
@@ -507,6 +513,7 @@ class _ShowProductsState extends State<ShowProducts> {
                 (discount) => ProductListTileCard(
                   item: discount,
                   isForCart: widget.isForCart,
+                  receipt: widget.receipt,
                   isDiscountRow: true,
                   onTap: () => _showEditDialog(discount, fromDiscount: true),
                   onCartAction: () => _handleCartButton(discount),
