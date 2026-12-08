@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:image/image.dart' as img;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shopkeeper/cart/quick_keys.dart';
 import 'package:shopkeeper/data_manager/data_cleanup.dart';
 import 'package:shopkeeper/data_manager/storage_usage.dart';
 import 'package:shopkeeper/members/membership.dart';
@@ -914,6 +915,175 @@ void main() {
         ProductImages.photoSourceFor(manual, catalogue: [withPhoto]),
         same(manual),
       );
+    });
+  });
+
+  group('Sell screen: photos in name suggestions and quick keys', () {
+    String? photoUrlIn(WidgetTester tester, Finder scope) {
+      final Finder net = find.descendant(
+        of: scope,
+        matching: find.byKey(const Key('product-image-network')),
+      );
+      if (net.evaluate().isEmpty) return null;
+      final Image image = tester.widget<Image>(net);
+      return ((image.image as ResizeImage).imageProvider as NetworkImage).url;
+    }
+
+    bool placeholderIn(Finder scope) => find
+        .descendant(
+          of: scope,
+          matching: find.byKey(const Key('product-image-none')),
+        )
+        .evaluate()
+        .isNotEmpty;
+
+    /// Green Tea has a photo, Bread none; both are quick keys and both
+    /// match the name search "ea". A long name checks nothing crowds.
+    Future<void> till(WidgetTester tester, Size size) async {
+      final Map<String, dynamic> tea = item('Green Tea', '11111111')
+        ..[QuickKeys.key] = true;
+      ProductImages.set(
+        tea,
+        const DriveImageRef(id: 'tea-photo', name: '11111111.jpg'),
+      );
+      Products.products.addAll([
+        tea,
+        item('Bread', '22222222')..[QuickKeys.key] = true,
+        item('Extra large wholemeal seeded sandwich bread loaf', '33333333')
+          ..[QuickKeys.key] = true,
+      ]);
+      await pumpPage(tester, const HomeScreen(), size: size, settle: false);
+    }
+
+    for (final (String label, Size size) in const [
+      ('mobile', Size(360, 1400)),
+      ('tablet', Size(768, 1400)),
+      ('desktop', Size(1280, 1400)),
+    ]) {
+      testWidgets('$label: name suggestions show the Drive photo or a '
+          'placeholder, compact, and still add to the cart', (tester) async {
+        await till(tester, size);
+        await tester.enterText(find.byKey(const ValueKey('cart-search')), 'ea');
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(tester.takeException(), isNull);
+
+        final Finder teaRow = find.byKey(
+          const ValueKey('search-suggestion-11111111'),
+        );
+        final Finder breadRow = find.byKey(
+          const ValueKey('search-suggestion-22222222'),
+        );
+        expect(teaRow, findsOneWidget);
+        expect(breadRow, findsOneWidget);
+        expect(photoUrlIn(tester, teaRow), contains('id=tea-photo'));
+        expect(placeholderIn(breadRow), isTrue);
+        expect(photoUrlIn(tester, breadRow), isNull);
+
+        for (final String code in ['11111111', '22222222', '33333333']) {
+          final Finder row = find.byKey(ValueKey('search-suggestion-$code'));
+          final Finder thumb = find.byKey(
+            ValueKey('suggestion-thumbnail-$code'),
+          );
+          expect(tester.getSize(thumb), const Size(36, 36));
+          final Rect r = tester.getRect(row);
+          final Rect t = tester.getRect(thumb);
+          expect(r.contains(t.center), isTrue);
+          expect(r.right, lessThanOrEqualTo(size.width));
+          // The name, then price and stock, sit right of the photo.
+          final Finder name = find.descendant(
+            of: row,
+            matching: find.byType(Text),
+          );
+          expect(tester.getRect(name.first).left, greaterThan(t.right));
+          expect(
+            find.descendant(of: row, matching: find.textContaining('stock 5')),
+            findsOneWidget,
+          );
+        }
+
+        // A tap still adds it (same rules as a scan).
+        await tester.tap(breadRow);
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(
+          Cart.cart.any((c) => c is Map && c['barcode'] == '22222222'),
+          isTrue,
+        );
+        expect(find.byKey(const ValueKey('search-suggestions')), findsNothing);
+        await tester.pump(const Duration(seconds: 5));
+      });
+
+      testWidgets('$label: quick keys show the Drive photo or a placeholder '
+          'above the name and price, and still sell', (tester) async {
+        await till(tester, size);
+        expect(tester.takeException(), isNull);
+
+        final Finder teaKey = find.byKey(const Key('quick-key-11111111'));
+        final Finder breadKey = find.byKey(const Key('quick-key-22222222'));
+        expect(photoUrlIn(tester, teaKey), contains('id=tea-photo'));
+        expect(placeholderIn(breadKey), isTrue);
+        expect(photoUrlIn(tester, breadKey), isNull);
+
+        for (final String code in ['11111111', '22222222', '33333333']) {
+          final Finder key = find.byKey(Key('quick-key-$code'));
+          final Finder thumb = find.byKey(Key('quick-key-thumbnail-$code'));
+          final Rect k = tester.getRect(key);
+          final Rect t = tester.getRect(thumb);
+          expect(t.width, moreOrLessEquals(32, epsilon: 0.01));
+          expect(t.height, moreOrLessEquals(32, epsilon: 0.01));
+          expect(k.height, QuickKeyGrid.tileHeight);
+          expect(k.top, lessThanOrEqualTo(t.top));
+          expect(k.right, lessThanOrEqualTo(size.width));
+          // Name and price under the photo, inside the key.
+          final Finder price = find.descendant(
+            of: key,
+            matching: find.textContaining('2.50'),
+          );
+          expect(price, findsOneWidget);
+          expect(tester.getRect(price).top, greaterThan(t.bottom));
+          expect(tester.getRect(price).bottom, lessThanOrEqualTo(k.bottom));
+        }
+
+        await tester.tap(find.byKey(const Key('quick-key-11111111')));
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.text('Green Tea (x1)'), findsOneWidget);
+        await tester.pump(const Duration(seconds: 5));
+      });
+    }
+
+    testWidgets('an out-of-stock quick key keeps its photo, dimmed, and '
+        'says so', (tester) async {
+      final Map<String, dynamic> tea = item('Green Tea', '11111111')
+        ..[QuickKeys.key] = true
+        ..['stock'] = 0;
+      ProductImages.set(
+        tea,
+        const DriveImageRef(id: 'tea-photo', name: '11111111.jpg'),
+      );
+      Products.products.add(tea);
+      await pumpPage(
+        tester,
+        const HomeScreen(),
+        size: const Size(600, 1400),
+        settle: false,
+      );
+      final Finder key = find.byKey(const Key('quick-key-11111111'));
+      expect(photoUrlIn(tester, key), contains('id=tea-photo'));
+      expect(
+        tester
+            .widget<Opacity>(
+              find.ancestor(
+                of: find.byKey(const Key('quick-key-thumbnail-11111111')),
+                matching: find.byType(Opacity),
+              ),
+            )
+            .opacity,
+        0.5,
+      );
+      expect(
+        find.descendant(of: key, matching: find.text('Out of stock')),
+        findsOneWidget,
+      );
+      await tester.pump(const Duration(seconds: 5));
     });
   });
 

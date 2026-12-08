@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:shopkeeper/products/product_image_widgets.dart';
 import 'package:shopkeeper/theme/app_theme.dart';
 import 'package:shopkeeper/utils/currencies.dart';
 import 'package:shopkeeper/utils/lists.dart';
@@ -31,7 +32,9 @@ class QuickKeys {
     final List<Map> keys =
         (list ?? Products.products)
             .whereType<Map>()
-            .where((p) => isQuickKey(p) && !ProductPricingHelper.isDiscountRow(p))
+            .where(
+              (p) => isQuickKey(p) && !ProductPricingHelper.isDiscountRow(p),
+            )
             .toList()
           ..sort(
             (a, b) => '${a['name']}'.toLowerCase().compareTo(
@@ -49,6 +52,12 @@ class QuickKeyGrid extends StatelessWidget {
   /// A key was tapped (the till adds the product with its usual rules).
   final void Function(Map product) onTap;
 
+  /// The photo on each key.
+  static const double thumbnailSize = 32;
+
+  /// Each key's height: photo, up to two lines of name and the price.
+  static const double tileHeight = 100;
+
   @override
   Widget build(BuildContext context) {
     final List<Map> keys = QuickKeys.products();
@@ -64,14 +73,18 @@ class QuickKeyGrid extends StatelessWidget {
               : c.maxWidth >= 480
               ? 4
               : 3;
-          return GridView.count(
+          return GridView(
             key: const Key('quick-keys'),
-            crossAxisCount: columns,
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
-            mainAxisSpacing: 8,
-            crossAxisSpacing: 8,
-            childAspectRatio: 1.7,
+            // A fixed height fits the photo, two lines of name and the price
+            // on every width.
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: columns,
+              mainAxisSpacing: 8,
+              crossAxisSpacing: 8,
+              mainAxisExtent: tileHeight,
+            ),
             children: [
               for (final Map product in keys)
                 Builder(
@@ -90,6 +103,17 @@ class QuickKeyGrid extends StatelessWidget {
                           child: Column(
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
+                              Opacity(
+                                opacity: out ? 0.5 : 1,
+                                child: ProductThumbnail(
+                                  key: Key(
+                                    'quick-key-thumbnail-${product['barcode']}',
+                                  ),
+                                  product: product,
+                                  size: thumbnailSize,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
                               Text(
                                 '${product['name']}',
                                 maxLines: 2,

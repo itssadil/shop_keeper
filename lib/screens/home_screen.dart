@@ -5,6 +5,7 @@ import 'package:shopkeeper/members/barcode_numbers.dart';
 import 'package:shopkeeper/members/members_screen.dart';
 import 'package:shopkeeper/members/membership.dart';
 import 'package:shopkeeper/printing/printer_settings.dart';
+import 'package:shopkeeper/products/product_image_widgets.dart';
 import 'package:shopkeeper/theme/app_theme.dart';
 import 'package:shopkeeper/printing/receipt_printer.dart';
 import 'package:shopkeeper/services/local_store.dart';
@@ -257,8 +258,16 @@ class _HomeScreenState extends State<HomeScreen> {
             ListTile(
               key: ValueKey('search-suggestion-${found[i]['barcode']}'),
               dense: true,
+              minLeadingWidth: 36,
+              leading: ProductThumbnail(
+                key: ValueKey('suggestion-thumbnail-${found[i]['barcode']}'),
+                product: found[i],
+                size: 36,
+              ),
               title: Text(
                 found[i]['name']?.toString() ?? '',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: const TextStyle(fontWeight: FontWeight.w700),
               ),
               subtitle: Text(
