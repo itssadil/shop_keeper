@@ -138,6 +138,32 @@ class DriveImages {
     return DriveImageRef(id: id, name: name);
   }
 
+  /// Deletes file [id] for good (Drive's `files.delete`: not the Bin).
+  /// False when it was already gone (404). Throws [DriveImageException].
+  Future<bool> delete(String id) async {
+    final String auth = await token();
+    try {
+      await _json(
+        () => _client.delete(
+          Uri.parse('$_api/files/${Uri.encodeComponent(id)}'),
+          headers: _headers(auth),
+        ),
+      );
+      return true;
+    } on DriveImageException catch (e) {
+      if (e.status == 404) return false;
+      rethrow;
+    }
+  }
+
+  /// The ID of `<barcode>.jpg` in the photos folder, or null (no folder or
+  /// no such file; nothing is created).
+  Future<String?> findByName(String name) async {
+    final String auth = await token();
+    final String? folder = await _findFolder(auth);
+    return folder == null ? null : _find(auth, folder, name);
+  }
+
   /// The account's storage use.
   Future<DriveQuota> quota() async {
     final String auth = await token();
@@ -166,6 +192,19 @@ class DriveImages {
 
   /// The photos folder, found or made once.
   Future<String> _folder(String auth) async {
+    final String? found = await _findFolder(auth);
+    if (found != null) return found;
+    final Map<String, dynamic> made = await _json(
+      () => _client.post(
+        Uri.parse('$_api/files?fields=id'),
+        headers: {..._headers(auth), 'Content-Type': 'application/json'},
+        body: jsonEncode({'name': folderName, 'mimeType': _folderMime}),
+      ),
+    );
+    return _folderId = '${made['id']}';
+  }
+
+  Future<String?> _findFolder(String auth) async {
     final String? known = _folderId;
     if (known != null) return known;
     final Map<String, dynamic> found = await _json(
@@ -186,14 +225,7 @@ class DriveImages {
     if (files.isNotEmpty && files.first is Map) {
       return _folderId = '${(files.first as Map)['id']}';
     }
-    final Map<String, dynamic> made = await _json(
-      () => _client.post(
-        Uri.parse('$_api/files?fields=id'),
-        headers: {..._headers(auth), 'Content-Type': 'application/json'},
-        body: jsonEncode({'name': folderName, 'mimeType': _folderMime}),
-      ),
-    );
-    return _folderId = '${made['id']}';
+    return null;
   }
 
   Future<String?> _find(String auth, String folder, String name) async {

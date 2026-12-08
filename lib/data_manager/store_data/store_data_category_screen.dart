@@ -35,7 +35,16 @@ class _StoreDataCategoryScreenState extends State<StoreDataCategoryScreen> {
     final String base = r.removed == 0
         ? 'Nothing to delete.'
         : 'Deleted ${r.removed} · about $freed freed.';
-    _say(r.cloudError == null ? base : '$base ${r.cloudError}');
+    _say(
+      [
+        base,
+        if (r.photosDeleted > 0)
+          '${r.photosDeleted} photo${r.photosDeleted == 1 ? '' : 's'} '
+              'deleted from Google Drive.',
+        ?r.cloudError,
+        ?r.photoWarning,
+      ].join(' '),
+    );
   }
 
   Future<void> _run(Future<CleanupResult> Function() action) async {

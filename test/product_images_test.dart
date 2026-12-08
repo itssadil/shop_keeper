@@ -7,6 +7,8 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:image/image.dart' as img;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shopkeeper/data_manager/data_cleanup.dart';
+import 'package:shopkeeper/data_manager/storage_usage.dart';
 import 'package:shopkeeper/products/drive_images.dart';
 import 'package:shopkeeper/products/image_storage_card.dart';
 import 'package:shopkeeper/products/product_categories.dart';
@@ -60,6 +62,8 @@ class FakeDrive {
   String? folder;
   int _next = 0;
   int? failWith; // every upload answers with this status
+  int? failDelete; // every delete answers with this status
+  final List<String> deleted = []; // permanently deleted IDs
   bool expired = false; // the next request answers 401
   int limit = 15 * 1024 * 1024 * 1024;
   int usage = 4 * 1024 * 1024 * 1024;
@@ -114,6 +118,28 @@ class FakeDrive {
     if (path == '/drive/v3/files' && r.method == 'POST') {
       folder = 'folder-1';
       return http.Response(jsonEncode({'id': folder}), 200);
+    }
+    if (r.method == 'DELETE' && path.startsWith('/drive/v3/files/')) {
+      final String id = path.split('/').last;
+      if (failDelete != null) {
+        return http.Response(
+          jsonEncode({
+            'error': {'code': failDelete, 'message': 'Not allowed'},
+          }),
+          failDelete!,
+        );
+      }
+      if (names.remove(id) == null) {
+        return http.Response(
+          jsonEncode({
+            'error': {'code': 404, 'message': 'File not found: $id.'},
+          }),
+          404,
+        );
+      }
+      content.remove(id);
+      deleted.add(id);
+      return http.Response('', 204);
     }
     if (path.endsWith('/permissions')) {
       final Map body = jsonDecode(r.body) as Map;
@@ -815,6 +841,278 @@ void main() {
       await pumpPage(tester, const ImageStorageCard());
       expect(find.byKey(const Key('image-storage-bar')), findsNothing);
       expect(find.textContaining('Sign in'), findsOneWidget);
+    });
+  });
+
+  group('Deleting a product deletes its photo from Drive for good', () {
+    /// A product whose photo is already in the fake Drive.
+    Future<Map<String, dynamic>> withPhoto(String name, String barcode) async {
+      final DriveImageRef ref = await drive.images().upload(
+        barcode: barcode,
+        bytes: small,
+      );
+      drive.calls.clear();
+      return item(name, barcode)..addAll({
+        ProductImages.idKey: ref.id,
+        ProductImages.nameKey: ref.name,
+        ProductImages.versionKey: 1,
+      });
+    }
+
+    test(
+      'the file is deleted with files.delete, not moved to the Bin',
+      () async {
+        final Map<String, dynamic> tea = await withPhoto('Tea', '890100');
+        final String id = tea['imageId'] as String;
+        final ImageDeleteResult r = await ProductImages.deleteImageOf(
+          tea,
+          remaining: const [],
+        );
+        expect(r.kind, ImageDeleteKind.deleted);
+        expect(r.name, '890100.jpg');
+        expect(drive.calls, ['DELETE /drive/v3/files/$id']);
+        expect(drive.deleted, [id]);
+        expect(drive.names, isEmpty);
+      },
+    );
+
+    test('a product without a photo makes no Drive request', () async {
+      final ImageDeleteResult r = await ProductImages.deleteImageOf(
+        item('Bread', '600'),
+        remaining: const [],
+      );
+      expect(r.kind, ImageDeleteKind.none);
+      expect(drive.calls, isEmpty);
+    });
+
+    test('already missing in Drive (404) counts as removed', () async {
+      final Map<String, dynamic> tea = item('Tea', '1')
+        ..[ProductImages.idKey] = 'gone-already'
+        ..[ProductImages.nameKey] = '1.jpg';
+      final ImageDeleteResult r = await ProductImages.deleteImageOf(
+        tea,
+        remaining: const [],
+      );
+      expect(r.kind, ImageDeleteKind.alreadyGone);
+      expect(r.isFailure, isFalse);
+      expect(r.removed, isTrue);
+    });
+
+    test('only the name stored: <barcode>.jpg is found in the folder and '
+        'deleted; no folder means nothing to delete (none is made)', () async {
+      final Map<String, dynamic> tea = await withPhoto('Tea', '890100');
+      tea.remove(ProductImages.idKey);
+      final ImageDeleteResult r = await ProductImages.deleteImageOf(
+        tea,
+        remaining: const [],
+      );
+      expect(r.kind, ImageDeleteKind.deleted);
+      expect(drive.names, isEmpty);
+
+      final FakeDrive empty = FakeDrive();
+      ProductImages.debugDrive = empty.images();
+      final ImageDeleteResult none = await ProductImages.deleteImageOf({
+        'name': 'X',
+        'barcode': '9',
+        ProductImages.nameKey: '9.jpg',
+      }, remaining: const []);
+      expect(none.kind, ImageDeleteKind.alreadyGone);
+      expect(empty.calls.where((c) => c.startsWith('POST')), isEmpty);
+    });
+
+    test('a file another product still uses is kept', () async {
+      final Map<String, dynamic> tea = await withPhoto('Tea', '890100');
+      final Map<String, dynamic> copy = Map<String, dynamic>.from(tea);
+      final ImageDeleteResult r = await ProductImages.deleteImageOf(
+        tea,
+        remaining: [copy],
+      );
+      expect(r.kind, ImageDeleteKind.kept);
+      expect(drive.calls, isEmpty);
+    });
+
+    test('offline: a failure with a message, never an exception', () async {
+      ProductImages.debugDrive = DriveImages(
+        token: () async => 'good-token',
+        client: MockClient((_) async => throw http.ClientException('offline')),
+      );
+      final ImageDeleteResult r = await ProductImages.deleteImageOf(
+        item('Tea', '1')..[ProductImages.idKey] = 'abc',
+        remaining: const [],
+      );
+      expect(r.kind, ImageDeleteKind.failed);
+      expect(r.name, '1.jpg');
+      expect(r.error, contains('Could not reach Google Drive'));
+    });
+
+    test('signed out / Drive not allowed: a failure with the reason', () async {
+      ProductImages.debugDrive = DriveImages(
+        token: () async => throw const DriveImageException(
+          'Sign in to your store to use '
+          'Google Drive.',
+        ),
+        client: drive.client,
+      );
+      final ImageDeleteResult r = await ProductImages.deleteImageOf(
+        item('Tea', '1')..[ProductImages.idKey] = 'abc',
+        remaining: const [],
+      );
+      expect(r.kind, ImageDeleteKind.failed);
+      expect(r.error, contains('Sign in'));
+      expect(drive.calls, isEmpty);
+    });
+
+    test('refused by Drive (403): a failure; an expired token is renewed '
+        'once and the delete retried', () async {
+      final Map<String, dynamic> tea = await withPhoto('Tea', '890100');
+      drive.failDelete = 403;
+      final ImageDeleteResult refused = await ProductImages.deleteImageOf(
+        tea,
+        remaining: const [],
+      );
+      expect(refused.kind, ImageDeleteKind.failed);
+      expect(refused.error, contains('Not allowed'));
+
+      drive.failDelete = null;
+      int asked = 0;
+      AuthService.instance.debugDriveToken = ({required interactive}) async {
+        asked++;
+        return 'good-token';
+      };
+      ProductImages.debugDrive = DriveImages(
+        token: () async => (await AuthService.instance.driveAccessToken())!,
+        client: drive.client,
+      );
+      drive.expired = true;
+      final ImageDeleteResult ok = await ProductImages.deleteImageOf(
+        tea,
+        remaining: const [],
+      );
+      expect(ok.kind, ImageDeleteKind.deleted);
+      expect(asked, 2);
+      expect(drive.names, isEmpty);
+    });
+
+    test('the warning names the photos left in Drive', () {
+      expect(
+        ProductImages.warningFor([
+          ImageDeleteResult.none,
+          const ImageDeleteResult.deleted('1.jpg'),
+        ]),
+        isNull,
+      );
+      expect(
+        ProductImages.warningFor([
+          const ImageDeleteResult.failed('2.jpg', 'Offline.'),
+        ]),
+        'Its photo 2.jpg is still in Google Drive: Offline.',
+      );
+      expect(
+        ProductImages.warningFor([
+          const ImageDeleteResult.failed('2.jpg', 'Offline.'),
+          const ImageDeleteResult.failed('3.jpg', 'Offline.'),
+        ]),
+        '2 photos are still in Google Drive (2.jpg, 3.jpg): Offline.',
+      );
+    });
+
+    Future<void> deleteInEdit(WidgetTester tester) async {
+      await openEdit(tester);
+      await tester.tap(find.byKey(const Key('edit-product-delete')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Delete'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('Edit Product → Delete: product gone, photo deleted, and '
+        'the owner is told', (tester) async {
+      final Map<String, dynamic> tea = await tester.runAsync(
+        () => withPhoto('Tea', '890100'),
+      ) as Map<String, dynamic>;
+      Products.products.addAll([tea, item('Bread', '600')]);
+      await deleteInEdit(tester);
+      expect(Products.products.map((p) => p['name']), ['Bread']);
+      expect(drive.deleted, [tea['imageId']]);
+      expect(
+        find.byKey(const Key('product-photo-delete-deleted')),
+        findsOneWidget,
+      );
+      expect(
+        find.text('Deleted "Tea" and its photo 890100.jpg.'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('Edit Product → Delete offline: the product is still '
+        'deleted, with a warning that the photo stayed', (tester) async {
+      ProductImages.debugDrive = DriveImages(
+        token: () async => 'good-token',
+        client: MockClient((_) async => throw http.ClientException('offline')),
+      );
+      Products.products.add(
+        item('Tea', '890100')
+          ..[ProductImages.idKey] = 'abc'
+          ..[ProductImages.nameKey] = '890100.jpg',
+      );
+      await deleteInEdit(tester);
+      expect(Products.products, isEmpty);
+      expect(
+        find.byKey(const Key('product-photo-delete-failed')),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining(
+          '"Tea" was deleted, but its photo 890100.jpg is '
+          'still in Google Drive',
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('Edit Product → Delete without a photo: no Drive request, '
+        'no extra message', (tester) async {
+      Products.products.add(item('Bread', '600'));
+      await deleteInEdit(tester);
+      expect(Products.products, isEmpty);
+      expect(drive.calls, isEmpty);
+      expect(find.byType(SnackBar), findsNothing);
+    });
+
+    test('Store data → delete products: photos deleted, a warning for any '
+        'left in Drive, none asked about without a photo', () async {
+      final Map<String, dynamic> tea = await withPhoto('Tea', '890100');
+      final Map<String, dynamic> jam = item('Jam', '700')
+        ..[ProductImages.idKey] = 'missing'
+        ..[ProductImages.nameKey] = '700.jpg';
+      final Map<String, dynamic> bread = item('Bread', '600');
+      final Map<String, dynamic> rice = item('Rice', '800');
+      Products.products.addAll([tea, jam, bread, rice]);
+
+      final CleanupResult r = await DataCleanup.deleteCatalogue(
+        DataCategory.products,
+        [tea, jam, bread],
+      );
+      expect(r.removed, 3);
+      expect(Products.products.map((p) => p['name']), ['Rice']);
+      expect(r.photosDeleted, 2, reason: 'deleted + already missing');
+      expect(r.photoWarning, isNull);
+      expect(drive.calls, [
+        'DELETE /drive/v3/files/${tea['imageId']}',
+        'DELETE /drive/v3/files/missing',
+      ]);
+
+      drive.failDelete = 500;
+      final Map<String, dynamic> cola = item('Cola', '900')
+        ..[ProductImages.idKey] = 'cola-id'
+        ..[ProductImages.nameKey] = '900.jpg';
+      Products.products.add(cola);
+      final CleanupResult failed = await DataCleanup.deleteCatalogue(
+        DataCategory.products,
+        [cola],
+      );
+      expect(failed.removed, 1);
+      expect(Products.products.map((p) => p['name']), ['Rice']);
+      expect(failed.photoWarning, contains('900.jpg is still in Google Drive'));
     });
   });
 }

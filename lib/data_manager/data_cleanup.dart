@@ -3,6 +3,7 @@ import 'package:shopkeeper/cashbook/cash_entry.dart';
 import 'package:shopkeeper/cashbook/cashbook_math.dart';
 import 'package:shopkeeper/data_manager/storage_usage.dart';
 import 'package:shopkeeper/members/membership.dart';
+import 'package:shopkeeper/products/product_images.dart';
 import 'package:shopkeeper/services/app_data.dart';
 import 'package:shopkeeper/services/cloud_sync.dart';
 import 'package:shopkeeper/sync/cleanup_marks.dart';
@@ -16,6 +17,8 @@ class CleanupResult {
     required this.removed,
     required this.bytesFreed,
     this.cloudError,
+    this.photoWarning,
+    this.photosDeleted = 0,
   });
 
   final int removed;
@@ -26,6 +29,20 @@ class CleanupResult {
   /// Set when the store database couldn't be updated yet (e.g. offline);
   /// the rest happens on a later sync.
   final String? cloudError;
+
+  /// Deleted products' photos that are still in Google Drive, and why.
+  final String? photoWarning;
+
+  /// Deleted products' photos removed from Google Drive.
+  final int photosDeleted;
+
+  CleanupResult withPhotos(List<ImageDeleteResult> photos) => CleanupResult(
+    removed: removed,
+    bytesFreed: bytesFreed,
+    cloudError: cloudError,
+    photoWarning: ProductImages.warningFor(photos),
+    photosDeleted: photos.where((r) => r.removed).length,
+  );
 }
 
 /// Deletes store data the owner no longer needs, on this device and in the
@@ -295,7 +312,22 @@ class DataCleanup {
     final Set<Map> wanted = Set<Map>.identity()..addAll(rows);
     final int before = _usage(category);
     final int count = list.length;
+    final List<Map> deleted = [
+      for (final dynamic r in list)
+        if (r is Map && wanted.contains(r)) r,
+    ];
     list.removeWhere((r) => r is Map && wanted.contains(r));
-    return _finish(category, before, count - list.length, null);
+    final CleanupResult result = await _finish(
+      category,
+      before,
+      count - list.length,
+      null,
+    );
+    if (category != DataCategory.products) return result;
+    // The products are deleted and saved; their photos in Google Drive
+    // follow (none asked about when they had no photo).
+    return result.withPhotos(
+      await ProductImages.deleteImagesOf(deleted, remaining: list),
+    );
   }
 }

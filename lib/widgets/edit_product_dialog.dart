@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:shopkeeper/cart/quick_keys.dart';
 import 'package:shopkeeper/products/category_widgets.dart';
@@ -738,16 +740,41 @@ class _EditProductDialogState extends State<EditProductDialog> {
       actions: [
         if (product['name'] != 'Additional Discount')
           TextButton(
-            onPressed: () async {
-              if (!await _confirmDelete()) return;
-              if (!mounted) return;
-              if (widget.index >= 0 && widget.index < widget.products.length) {
-                widget.products.removeAt(widget.index);
-              }
-              widget.onStateChanged();
-              AppData.instance.saveSoon();
-              if (mounted) Navigator.pop(this.context);
-            },
+            key: const Key('edit-product-delete'),
+            onPressed: uploading
+                ? null
+                : () async {
+                    if (!await _confirmDelete()) return;
+                    if (!mounted) return;
+                    final Map deleted =
+                        widget.index >= 0 &&
+                            widget.index < widget.products.length &&
+                            widget.products[widget.index] is Map
+                        ? widget.products[widget.index] as Map
+                        : product;
+                    if (widget.index >= 0 &&
+                        widget.index < widget.products.length) {
+                      widget.products.removeAt(widget.index);
+                    }
+                    widget.onStateChanged();
+                    AppData.instance.saveSoon();
+                    // The product is gone first; its photo in Drive follows
+                    // (never holding the delete up), with a note either way.
+                    final ScaffoldMessengerState? messenger =
+                        ScaffoldMessenger.maybeOf(this.context);
+                    final String name = product['name']?.toString() ?? '';
+                    final List remaining = widget.products;
+                    Navigator.pop(this.context);
+                    if (ProductPricingHelper.isDiscountRow(deleted)) return;
+                    unawaited(
+                      deleteProductPhoto(
+                        deleted,
+                        remaining: remaining,
+                        productName: name,
+                        messenger: messenger,
+                      ),
+                    );
+                  },
             child: Text('Delete', style: TextStyle(color: p.danger)),
           ),
         TextButton(
@@ -825,4 +852,39 @@ class _EditProductDialogState extends State<EditProductDialog> {
     remainingUsesController.dispose();
     super.dispose();
   }
+}
+
+/// After a product is deleted: deletes its photo from Google Drive for good
+/// and tells the owner how it went (nothing at all when it had no photo).
+Future<ImageDeleteResult> deleteProductPhoto(
+  Map deleted, {
+  required Iterable remaining,
+  required String productName,
+  ScaffoldMessengerState? messenger,
+}) async {
+  final ImageDeleteResult result = await ProductImages.deleteImageOf(
+    deleted,
+    remaining: remaining,
+  );
+  final String who = productName.isEmpty ? 'The product' : '"$productName"';
+  final String? text = switch (result.kind) {
+    ImageDeleteKind.deleted ||
+    ImageDeleteKind.alreadyGone => 'Deleted $who and its photo ${result.name}.',
+    ImageDeleteKind.failed =>
+      '$who was deleted, but its photo ${result.name} is still in Google '
+          'Drive: ${result.error}',
+    ImageDeleteKind.none || ImageDeleteKind.kept => null,
+  };
+  if (text != null && messenger != null && messenger.mounted) {
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          key: Key('product-photo-delete-${result.kind.name}'),
+          content: Text(text),
+          duration: Duration(seconds: result.isFailure ? 8 : 3),
+        ),
+      );
+  }
+  return result;
 }

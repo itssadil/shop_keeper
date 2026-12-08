@@ -3,6 +3,7 @@ import 'package:shopkeeper/products/drive_images.dart';
 import 'package:shopkeeper/products/product_image_file.dart';
 import 'package:shopkeeper/services/app_data.dart';
 import 'package:shopkeeper/services/auth_service.dart';
+import 'package:shopkeeper/utils/lists.dart';
 
 /// A product's photo, kept in the store Google account's Drive.
 ///
@@ -124,6 +125,83 @@ class ProductImages {
     }
   }
 
+  /// Deletes a deleted product's photo from Drive for good (not the Bin).
+  ///
+  /// Call it after the product is gone from [remaining] (the catalogue):
+  /// - no photo on the product: nothing to do, no Drive request;
+  /// - the same Drive file still used by a product in [remaining]: kept;
+  /// - already missing in Drive (404): fine, counts as removed;
+  /// - offline, signed out or refused: [ImageDeleteResult.failed] with a
+  ///   message. It never throws, so deleting products never depends on it.
+  static Future<ImageDeleteResult> deleteImageOf(
+    Map product, {
+    Iterable? remaining,
+  }) async {
+    final String id = idOf(product);
+    final String storedName = product[nameKey]?.toString().trim() ?? '';
+    if (id.isEmpty && storedName.isEmpty) return ImageDeleteResult.none;
+    final String name = nameOf(product);
+    for (final dynamic other in remaining ?? Products.products) {
+      if (other is Map && !identical(other, product)) {
+        if (id.isNotEmpty && idOf(other) == id) return ImageDeleteResult.kept;
+        if (id.isEmpty && (other[nameKey]?.toString().trim() ?? '') == name) {
+          return ImageDeleteResult.kept;
+        }
+      }
+    }
+    final DriveImages drive = _uploads;
+    Future<ImageDeleteResult> attempt() async {
+      final String? target = id.isNotEmpty ? id : await drive.findByName(name);
+      if (target == null) return ImageDeleteResult.alreadyGone(name);
+      return await drive.delete(target)
+          ? ImageDeleteResult.deleted(name)
+          : ImageDeleteResult.alreadyGone(name);
+    }
+
+    try {
+      try {
+        return await attempt();
+      } on DriveImageException catch (e) {
+        if (!e.authExpired) rethrow;
+        // An old token: forget it and try once more with a new one.
+        AuthService.instance.clearDriveToken();
+        return await attempt();
+      }
+    } on DriveImageException catch (e) {
+      return ImageDeleteResult.failed(name, e.message);
+    } catch (e) {
+      return ImageDeleteResult.failed(
+        name,
+        'Google Drive could not be reached ($e).',
+      );
+    } finally {
+      quotaChanged.value++;
+    }
+  }
+
+  /// [deleteImageOf] for several deleted products, one after another.
+  static Future<List<ImageDeleteResult>> deleteImagesOf(
+    Iterable<Map> products, {
+    Iterable? remaining,
+  }) async => [
+    for (final Map p in products) await deleteImageOf(p, remaining: remaining),
+  ];
+
+  /// One line for the owner when some photos stayed in Drive, else null.
+  static String? warningFor(Iterable<ImageDeleteResult> results) {
+    final List<ImageDeleteResult> failed = [
+      for (final ImageDeleteResult r in results)
+        if (r.isFailure) r,
+    ];
+    if (failed.isEmpty) return null;
+    if (failed.length == 1) {
+      return 'Its photo ${failed.single.name} is still in Google Drive: '
+          '${failed.single.error}';
+    }
+    return '${failed.length} photos are still in Google Drive '
+        '(${failed.map((r) => r.name).join(', ')}): ${failed.first.error}';
+  }
+
   /// Bumped after uploads, so Profile → Image storage refreshes.
   static final ValueNotifier<int> quotaChanged = ValueNotifier<int>(0);
 
@@ -136,3 +214,44 @@ class ProductImages {
     return drive.quota();
   }
 }
+
+/// What happened to a deleted product's photo in Google Drive.
+@immutable
+class ImageDeleteResult {
+  const ImageDeleteResult._(this.kind, {this.name = '', this.error = ''});
+
+  /// The product had no photo: Drive wasn't asked.
+  static const ImageDeleteResult none = ImageDeleteResult._(
+    ImageDeleteKind.none,
+  );
+
+  /// Another product still shows the same Drive file: kept.
+  static const ImageDeleteResult kept = ImageDeleteResult._(
+    ImageDeleteKind.kept,
+  );
+
+  const ImageDeleteResult.deleted(String name)
+    : this._(ImageDeleteKind.deleted, name: name);
+
+  const ImageDeleteResult.alreadyGone(String name)
+    : this._(ImageDeleteKind.alreadyGone, name: name);
+
+  const ImageDeleteResult.failed(String name, String error)
+    : this._(ImageDeleteKind.failed, name: name, error: error);
+
+  final ImageDeleteKind kind;
+
+  /// `<barcode>.jpg`.
+  final String name;
+
+  /// Why it couldn't be deleted (offline, signed out, refused).
+  final String error;
+
+  bool get isFailure => kind == ImageDeleteKind.failed;
+
+  /// Not in Drive any more (deleted now, or already missing).
+  bool get removed =>
+      kind == ImageDeleteKind.deleted || kind == ImageDeleteKind.alreadyGone;
+}
+
+enum ImageDeleteKind { none, kept, deleted, alreadyGone, failed }
