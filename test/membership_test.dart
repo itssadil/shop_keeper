@@ -121,7 +121,9 @@ void main() {
     History.historyNotifier.value = [];
     Cart.cart.clear();
     Cart.member = null;
-    Membership.policy.value = const MembershipPolicy(membershipOn: true);
+    Membership.policy.value =
+        // No activity rule: these tests aren't about auto-freezing.
+        const MembershipPolicy(membershipOn: true, minSpend: 0);
     BarcodeNumbers.random = Random.secure();
     sender = _FakeSender();
     MemberCodes.sender = sender;
@@ -408,11 +410,127 @@ void main() {
     final DateTime now = DateTime(2026, 12, 1);
     const MembershipPolicy rule = MembershipPolicy(minSpend: 1500, months: 3);
 
-    test('defaults: no minimum, 3 months, nobody auto-frozen', () {
+    test('defaults: 1000 minimum spend over 3 months, the rule on', () {
       const MembershipPolicy d = MembershipPolicy();
-      expect(d.minSpend, 0);
+      expect(d.minSpend, 1000);
       expect(d.months, 3);
-      expect(Membership.statusOf(member(), now: now), MemberStatus.active);
+      expect(d.autoFreezeOn, isTrue);
+      expect(MembershipPolicy.defaultMinSpend, 1000);
+      expect(MembershipPolicy.defaultMonths, 3);
+      // A missing or broken saved policy also starts from the defaults.
+      final MembershipPolicy fromEmpty = MembershipPolicy.fromJson(const {});
+      expect(fromEmpty.minSpend, 1000);
+      expect(fromEmpty.months, 3);
+      // The 0 "rule off" still turns it off.
+      expect(const MembershipPolicy(minSpend: 0).autoFreezeOn, isFalse);
+    });
+
+    test('periods: 1 to 12 months, labelled', () {
+      expect(MembershipPolicy.periods, [for (int m = 1; m <= 12; m++) m]);
+      expect(MembershipPolicy.periodLabel(1), '1 month');
+      expect(MembershipPolicy.periodLabel(3), '3 months');
+      expect(MembershipPolicy.periodLabel(12), '12 months');
+    });
+
+    test('the default rule judges Blue, Bronze and Gold cards alike: '
+        'under 1000 in 3 months freezes, 1000 or more keeps it active', () {
+      Membership.policy.value = const MembershipPolicy(membershipOn: true);
+      for (final MemberTier tier in MemberTier.values) {
+        final Map<String, dynamic> m = member(barcode: 'm-${tier.name}')
+          ..['tier'] = tier.name;
+        final String id = m[Membership.idKey];
+        expect(
+          Membership.statusOf(
+            m,
+            sales: [sale(id, 999.99, DateTime(2026, 10, 1))],
+            now: now,
+          ),
+          MemberStatus.autoFrozen,
+          reason: '${tier.name} under 1000',
+        );
+        expect(
+          Membership.statusOf(
+            m,
+            sales: [
+              sale(id, 600, DateTime(2026, 10, 1)),
+              sale(id, 400, DateTime(2026, 11, 20)),
+            ],
+            now: now,
+          ),
+          MemberStatus.active,
+          reason: '${tier.name} 1000 in 3 months',
+        );
+        // Spend older than 3 months doesn't count.
+        expect(
+          Membership.statusOf(
+            m,
+            sales: [sale(id, 5000, DateTime(2026, 8, 1))],
+            now: now,
+          ),
+          MemberStatus.autoFrozen,
+          reason: '${tier.name} spend too old',
+        );
+      }
+    });
+
+    for (final int months in [1, 2, 7, 12]) {
+      test('a $months-month period counts exactly $months months', () {
+        final MembershipPolicy p = MembershipPolicy(
+          minSpend: 100,
+          months: months,
+        );
+        final Map<String, dynamic> m = member(joined: DateTime(2020));
+        final String id = m[Membership.idKey];
+        // Just inside the window, then just outside it.
+        final DateTime inside = DateTime(2026, 12 - months, 2);
+        final DateTime outside = DateTime(
+          2026,
+          12 - months,
+          1,
+        ).subtract(const Duration(days: 1));
+        expect(
+          Membership.statusOf(
+            m,
+            rule: p,
+            sales: [sale(id, 100, inside)],
+            now: now,
+          ),
+          MemberStatus.active,
+        );
+        expect(
+          Membership.statusOf(
+            m,
+            rule: p,
+            sales: [sale(id, 100, outside)],
+            now: now,
+          ),
+          MemberStatus.autoFrozen,
+        );
+      });
+    }
+
+    test('saved policies load as saved (any 1–12 period, 0 = off)', () {
+      for (final int months in MembershipPolicy.periods) {
+        final MembershipPolicy p = MembershipPolicy.fromJson({
+          'minSpend': 250,
+          'months': months,
+        });
+        expect(p.months, months);
+        expect(p.minSpend, 250);
+      }
+      final MembershipPolicy off = MembershipPolicy.fromJson({
+        'minSpend': 0,
+        'months': 6,
+      });
+      expect(off.minSpend, 0, reason: 'an owner who turned it off');
+      expect(off.autoFreezeOn, isFalse);
+      // Out of range: the default period.
+      for (final dynamic bad in [0, 13, -1, 'x']) {
+        expect(
+          MembershipPolicy.fromJson({'minSpend': 1, 'months': bad}).months,
+          3,
+        );
+      }
     });
 
     test('low spend over the period freezes the card automatically', () {
@@ -489,11 +607,19 @@ void main() {
         Membership.policy.value.updatedAt.isAfter(saved.updatedAt),
         isTrue,
       );
-      Membership.setPolicy(minSpend: 10, months: 9);
-      expect(Membership.policy.value.months, 3, reason: 'only 3 or 6');
+      for (final int months in MembershipPolicy.periods) {
+        Membership.setPolicy(minSpend: 10, months: months);
+        expect(Membership.policy.value.months, months);
+        expect(
+          MembershipPolicy.decode(Membership.policy.value.encode())!.months,
+          months,
+        );
+      }
+      Membership.setPolicy(minSpend: 10, months: 13);
+      expect(Membership.policy.value.months, 3, reason: 'only 1 to 12');
     });
 
-    testWidgets('policy dialog saves minimum spend and period', (tester) async {
+    Future<void> openPolicy(WidgetTester tester) async {
       await pumpHost(
         tester,
         (context) => ElevatedButton(
@@ -503,13 +629,108 @@ void main() {
       );
       await tester.tap(find.text('open'));
       await tester.pumpAndSettle();
-      await tester.enterText(find.byKey(const Key('policy-min-spend')), '1500');
-      await tester.tap(find.text('6 months'));
-      await tester.pump();
+    }
+
+    Future<void> pickPeriod(WidgetTester tester, int months) async {
+      await tester.tap(find.byType(DropdownButton<int>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(MembershipPolicy.periodLabel(months)).last);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('a new store\'s policy dialog starts at 1000 and 3 months, '
+        'and the period dropdown offers 1 to 12 months', (tester) async {
+      Membership.policy.value = const MembershipPolicy(membershipOn: true);
+      await openPolicy(tester);
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const Key('policy-min-spend')))
+            .controller!
+            .text,
+        '1000',
+      );
+      final DropdownButton<int> period = tester.widget<DropdownButton<int>>(
+        find.descendant(
+          of: find.byKey(const Key('policy-period')),
+          matching: find.byType(DropdownButton<int>),
+        ),
+      );
+      expect(period.value, 3);
+      expect(period.items!.map((i) => i.value), [
+        for (int m = 1; m <= 12; m++) m,
+      ]);
+      expect(find.text('3 months'), findsOneWidget);
+
+      // All twelve, labelled, in the open menu.
+      await tester.tap(find.byType(DropdownButton<int>));
+      await tester.pumpAndSettle();
+      for (final int m in MembershipPolicy.periods) {
+        expect(
+          find.text(MembershipPolicy.periodLabel(m)),
+          findsWidgets,
+          reason: MembershipPolicy.periodLabel(m),
+        );
+      }
+      expect(find.text('1 month'), findsWidgets);
+      await tester.tap(find.text('3 months').last);
+      await tester.pumpAndSettle();
+
+      // Saving untouched keeps the defaults.
       await tester.tap(find.byKey(const Key('policy-save')));
       await tester.pumpAndSettle();
-      expect(Membership.policy.value.minSpend, 1500);
-      expect(Membership.policy.value.months, 6);
+      expect(Membership.policy.value.minSpend, 1000);
+      expect(Membership.policy.value.months, 3);
+    });
+
+    testWidgets('policy dialog saves minimum spend and any 1–12 period', (
+      tester,
+    ) async {
+      for (final (double min, int months) in [(1500.0, 1), (250.0, 12)]) {
+        await openPolicy(tester);
+        await tester.enterText(
+          find.byKey(const Key('policy-min-spend')),
+          min.toStringAsFixed(0),
+        );
+        await pickPeriod(tester, months);
+        await tester.tap(find.byKey(const Key('policy-save')));
+        await tester.pumpAndSettle();
+        expect(Membership.policy.value.minSpend, min);
+        expect(Membership.policy.value.months, months);
+      }
+    });
+
+    testWidgets('an existing policy opens with its own values, not the '
+        'defaults', (tester) async {
+      Membership.policy.value = const MembershipPolicy(
+        membershipOn: true,
+        minSpend: 0,
+        months: 7,
+      );
+      await openPolicy(tester);
+      expect(
+        tester
+            .widget<DropdownButton<int>>(
+              find.descendant(
+                of: find.byKey(const Key('policy-period')),
+                matching: find.byType(DropdownButton<int>),
+              ),
+            )
+            .value,
+        7,
+      );
+      expect(find.text('7 months'), findsOneWidget);
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const Key('policy-min-spend')))
+            .controller!
+            .text,
+        '',
+        reason: '0 (rule off) shows empty, as before',
+      );
+      await tester.tap(find.byKey(const Key('policy-save')));
+      await tester.pumpAndSettle();
+      expect(Membership.policy.value.minSpend, 0);
+      expect(Membership.policy.value.months, 7);
     });
   });
 

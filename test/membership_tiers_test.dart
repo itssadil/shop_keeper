@@ -23,6 +23,7 @@ class _FakeSender implements MemberCodeSender {
 }
 
 const MembershipPolicy tiers = MembershipPolicy(
+  minSpend: 0, // no activity rule here
   membershipOn: true,
   bronzeOn: true,
   bronzePrice: 10,
@@ -185,7 +186,10 @@ void main() {
         expect(line['memberExtraPercent'], 10);
         expect(sale['memberTier'], 'gold');
         Membership.detachFromCart();
-        Membership.policy.value = const MembershipPolicy(membershipOn: true);
+        Membership.policy.value = const MembershipPolicy(
+          membershipOn: true,
+          minSpend: 0,
+        );
         expect(ProductPricingHelper.lineDiscountAmount(line), 20);
       },
     );
@@ -339,7 +343,10 @@ void main() {
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
-      Membership.policy.value = const MembershipPolicy(membershipOn: true);
+      Membership.policy.value = const MembershipPolicy(
+        membershipOn: true,
+        minSpend: 0,
+      );
       await tester.pumpWidget(
         MaterialApp(
           theme: AppTheme.light(),

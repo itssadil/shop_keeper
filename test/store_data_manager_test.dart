@@ -6,6 +6,7 @@ import 'package:firebase_auth_mocks/firebase_auth_mocks.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shopkeeper/members/membership.dart';
 import 'package:shopkeeper/cashbook/cash_book.dart';
 import 'package:shopkeeper/cashbook/cash_entry.dart';
 import 'package:shopkeeper/data_manager/data_cleanup.dart';
@@ -337,6 +338,7 @@ void main() {
         {'type': 'discount', 'name': 'Off', 'barcode': 'D1', 'isActive': false},
         {'type': 'discount', 'name': 'On', 'barcode': 'D2', 'isActive': true},
       ]);
+      Membership.policy.value = const MembershipPolicy(minSpend: 0);
       Members.members.addAll([
         {'name': 'Ann', 'barcode': 'm-1', 'frozen': true},
         {'name': 'Bob', 'barcode': 'm-2', 'frozen': false},

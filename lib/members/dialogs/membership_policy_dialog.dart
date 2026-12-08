@@ -1,6 +1,6 @@
 part of '../members_screen.dart';
 
-/// "Membership policy": minimum spend over 3 or 6 months.
+/// "Membership policy": minimum spend over 1 to 12 months, for all cards.
 Future<void> showMembershipPolicyDialog(BuildContext context) async {
   final bool? saved = await showDialog<bool>(
     context: context,
@@ -165,14 +165,21 @@ class _PolicyDialogState extends State<_PolicyDialog> {
             ),
             _number('policy-min-spend', _min, 'Minimum spend ($cur)'),
             const SizedBox(height: 10),
-            SegmentedButton<int>(
+            DropdownButtonFormField<int>(
               key: const Key('policy-period'),
-              segments: [
+              initialValue: _months,
+              decoration: const InputDecoration(labelText: 'Period'),
+              items: [
                 for (final int m in MembershipPolicy.periods)
-                  ButtonSegment(value: m, label: Text('$m months')),
+                  DropdownMenuItem(
+                    key: Key('policy-period-$m'),
+                    value: m,
+                    child: Text(MembershipPolicy.periodLabel(m)),
+                  ),
               ],
-              selected: {_months},
-              onSelectionChanged: (s) => setState(() => _months = s.first),
+              onChanged: (m) {
+                if (m != null) setState(() => _months = m);
+              },
             ),
             const Divider(height: 28),
             Text(

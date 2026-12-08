@@ -329,7 +329,7 @@ extension _ProfileStoreSettings on _ProfileScreenState {
                   [
                     rule.autoFreezeOn
                         ? 'Freeze under ${Currencies.selectedSymbol}'
-                              '${rule.minSpend.toStringAsFixed(0)} in ${rule.months} months'
+                              '${rule.minSpend.toStringAsFixed(0)} in ${MembershipPolicy.periodLabel(rule.months)}'
                         : 'No minimum spend',
                     if (rule.bronzeOn)
                       'Bronze +${rule.bronzeExtra.toStringAsFixed(0)}%',

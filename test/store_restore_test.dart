@@ -84,7 +84,7 @@ void main() {
     CashBook.instance.openShift(50);
     PaymentMethods.add('bKash');
     expect(
-      Membership.setPolicy(membershipOn: true, minSpend: 600, months: 6),
+      Membership.setPolicy(membershipOn: true, minSpend: 600, months: 9),
       isNull,
     );
     await sync.push();
@@ -126,7 +126,7 @@ void main() {
     expect(PaymentMethods.methods, contains('bKash'));
     expect(Membership.policy.value.membershipOn, isTrue);
     expect(Membership.policy.value.minSpend, 600);
-    expect(Membership.policy.value.months, 6);
+    expect(Membership.policy.value.months, 9);
   });
 
   test('sales made on two offline tills both reach both tills', () async {

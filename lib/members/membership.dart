@@ -64,8 +64,8 @@ enum MemberTier {
 class MembershipPolicy {
   const MembershipPolicy({
     this.membershipOn = false,
-    this.minSpend = 0,
-    this.months = 3,
+    this.minSpend = defaultMinSpend,
+    this.months = defaultMonths,
     this.bronzeOn = false,
     this.bronzePrice = 0,
     this.bronzeExtra = 0,
@@ -83,8 +83,19 @@ class MembershipPolicy {
   /// otherwise.
   static const int defaultCardDays = 365;
 
-  /// The periods offered to the owner.
-  static const List<int> periods = [3, 6];
+  /// The periods offered to the owner: 1 to 12 months.
+  static const List<int> periods = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+
+  /// A new store's minimum spend over the period (the same for Blue,
+  /// Bronze and Gold cards).
+  static const double defaultMinSpend = 1000;
+
+  /// A new store's period, in months.
+  static const int defaultMonths = 3;
+
+  /// "1 month", "3 months".
+  static String periodLabel(int months) =>
+      months == 1 ? '1 month' : '$months months';
 
   final bool membershipOn;
   final double minSpend;
@@ -213,7 +224,10 @@ class MembershipPolicy {
   };
 
   static MembershipPolicy fromJson(Map data) {
-    final int months = ProductPricingHelper.toInt(data['months'], 3);
+    final int months = ProductPricingHelper.toInt(
+      data['months'],
+      defaultMonths,
+    );
     double pos(String key) {
       final double v = ProductPricingHelper.toDouble(data[key]);
       return v < 0 ? 0 : v;
@@ -228,8 +242,11 @@ class MembershipPolicy {
     final bool bronzeOn = data['bronzeOn'] == true;
     return MembershipPolicy(
       membershipOn: data['membershipOn'] == true,
-      minSpend: pos('minSpend'),
-      months: periods.contains(months) ? months : 3,
+      // A saved minimum (0 = rule off) is kept; missing: the default.
+      minSpend: data.containsKey('minSpend')
+          ? pos('minSpend')
+          : defaultMinSpend,
+      months: periods.contains(months) ? months : defaultMonths,
       bronzeOn: bronzeOn,
       bronzePrice: pos('bronzePrice'),
       bronzeExtra: pos('bronzeExtra'),
@@ -330,7 +347,9 @@ class Membership {
       minSpend: minSpend == null ? null : (minSpend < 0 ? 0 : minSpend),
       months: months == null
           ? null
-          : (MembershipPolicy.periods.contains(months) ? months : 3),
+          : (MembershipPolicy.periods.contains(months)
+                ? months
+                : MembershipPolicy.defaultMonths),
       bronzeOn: bronzeOn,
       bronzePrice: bronzePrice,
       bronzeExtra: bronzeExtra,
@@ -737,9 +756,8 @@ class Membership {
   /// The lowest card tier that gets [line]'s members-only discount. Only
   /// a Free Product offer has one; a percentage or amount discount is for
   /// every member (Blue and up).
-  static MemberTier minTierOf(Map line) => isFreeOffer(line)
-      ? MemberTier.parse(line[minTierKey])
-      : MemberTier.blue;
+  static MemberTier minTierOf(Map line) =>
+      isFreeOffer(line) ? MemberTier.parse(line[minTierKey]) : MemberTier.blue;
 
   /// A "buy X get Y free" product.
   static bool isFreeOffer(Map line) {

@@ -106,7 +106,8 @@ class _MembersScreenState extends State<MembersScreen> {
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 child: Text(
                   'Cards spending under $currency${rule.minSpend.toStringAsFixed(0)} '
-                  'in ${rule.months} months are frozen automatically.',
+                  'in ${MembershipPolicy.periodLabel(rule.months)} are frozen '
+                  'automatically.',
                   style: TextStyle(fontSize: 12, color: p.textMuted),
                 ),
               ),
@@ -186,7 +187,7 @@ class _MembersScreenState extends State<MembersScreen> {
                     ),
                   Text(
                     'Spent $currency${spend.toStringAsFixed(2)} in the last '
-                    '${Membership.policy.value.months} months',
+                    '${MembershipPolicy.periodLabel(Membership.policy.value.months)}',
                     style: TextStyle(fontSize: 12, color: p.textMuted),
                   ),
                 ],
