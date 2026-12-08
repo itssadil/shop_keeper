@@ -14,10 +14,23 @@ class ProductThumbnail extends StatelessWidget {
     required this.product,
     this.size = 48,
     this.pending,
-  });
+  }) : fill = false;
+
+  /// The photo filling its parent (cropped to cover), e.g. a till quick
+  /// key's background. [size] is the width it's fetched at; the placeholder
+  /// icon sits near the top so text can go along the bottom.
+  const ProductThumbnail.background({
+    super.key,
+    required this.product,
+    this.size = 200,
+  }) : pending = null,
+       fill = true;
 
   final Map product;
   final double size;
+
+  /// Fill the parent instead of a [size] square.
+  final bool fill;
 
   /// A photo picked but not uploaded yet (shown instead of the saved one).
   final Uint8List? pending;
@@ -30,8 +43,8 @@ class ProductThumbnail extends StatelessWidget {
     Widget placeholder(IconData icon, Key key) => Container(
       key: key,
       color: p.surfaceAlt,
-      alignment: Alignment.center,
-      child: Icon(icon, size: size * 0.45, color: p.textMuted),
+      alignment: fill ? const Alignment(0, -0.55) : Alignment.center,
+      child: Icon(icon, size: fill ? 26 : size * 0.45, color: p.textMuted),
     );
 
     final Widget child;
@@ -80,11 +93,13 @@ class ProductThumbnail extends StatelessWidget {
       label: url == null && bytes == null
           ? 'No product photo'
           : 'Product photo',
-      child: ClipRRect(
-        key: const Key('product-thumbnail'),
-        borderRadius: BorderRadius.circular(size * 0.22),
-        child: SizedBox(width: size, height: size, child: child),
-      ),
+      child: fill
+          ? SizedBox.expand(key: const Key('product-thumbnail'), child: child)
+          : ClipRRect(
+              key: const Key('product-thumbnail'),
+              borderRadius: BorderRadius.circular(size * 0.22),
+              child: SizedBox(width: size, height: size, child: child),
+            ),
     );
   }
 }

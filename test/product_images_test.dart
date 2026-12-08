@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -1012,46 +1013,142 @@ void main() {
         await tester.pump(const Duration(seconds: 5));
       });
 
-      testWidgets('$label: quick keys show the Drive photo or a placeholder '
-          'above the name and price, and still sell', (tester) async {
+      testWidgets('$label: quick keys use the Drive photo (or the '
+          'placeholder) as a full-bleed background under legible text, and '
+          'still sell', (tester) async {
         await till(tester, size);
         expect(tester.takeException(), isNull);
 
-        final Finder teaKey = find.byKey(const Key('quick-key-11111111'));
-        final Finder breadKey = find.byKey(const Key('quick-key-22222222'));
-        expect(photoUrlIn(tester, teaKey), contains('id=tea-photo'));
-        expect(placeholderIn(breadKey), isTrue);
-        expect(photoUrlIn(tester, breadKey), isNull);
+        final Finder teaTile = find.byKey(const Key('quick-key-tile-11111111'));
+        final Finder breadTile = find.byKey(
+          const Key('quick-key-tile-22222222'),
+        );
+        expect(photoUrlIn(tester, teaTile), contains('id=tea-photo'));
+        final Image teaPhoto = tester.widget<Image>(
+          find.descendant(
+            of: teaTile,
+            matching: find.byKey(const Key('product-image-network')),
+          ),
+        );
+        expect(teaPhoto.fit, BoxFit.cover);
+        expect(placeholderIn(breadTile), isTrue);
+        expect(photoUrlIn(tester, breadTile), isNull);
 
         for (final String code in ['11111111', '22222222', '33333333']) {
-          final Finder key = find.byKey(Key('quick-key-$code'));
-          final Finder thumb = find.byKey(Key('quick-key-thumbnail-$code'));
-          final Rect k = tester.getRect(key);
-          final Rect t = tester.getRect(thumb);
-          expect(t.width, moreOrLessEquals(32, epsilon: 0.01));
-          expect(t.height, moreOrLessEquals(32, epsilon: 0.01));
-          expect(k.height, QuickKeyGrid.tileHeight);
-          expect(k.top, lessThanOrEqualTo(t.top));
-          expect(k.right, lessThanOrEqualTo(size.width));
-          // Name and price under the photo, inside the key.
-          final Finder price = find.descendant(
-            of: key,
-            matching: find.textContaining('2.50'),
+          final Rect tile = tester.getRect(
+            find.byKey(Key('quick-key-tile-$code')),
           );
-          expect(price, findsOneWidget);
-          expect(tester.getRect(price).top, greaterThan(t.bottom));
-          expect(tester.getRect(price).bottom, lessThanOrEqualTo(k.bottom));
+          final Rect photo = tester.getRect(
+            find.byKey(Key('quick-key-thumbnail-$code')),
+          );
+          final Rect scrim = tester.getRect(
+            find.byKey(Key('quick-key-scrim-$code')),
+          );
+          final Rect tap = tester.getRect(find.byKey(Key('quick-key-$code')));
+          // Photo, scrim and tap area all cover the whole key.
+          expect(photo, tile);
+          expect(scrim, tile);
+          expect(tap, tile);
+          expect(tile.height, QuickKeyGrid.tileHeight);
+          expect(tile.right, lessThanOrEqualTo(size.width));
+
+          // Name and price in the lower half, inside the key, white with a
+          // shadow.
+          for (final Finder text in [
+            find.byKey(Key('quick-key-name-$code')),
+            find.byKey(Key('quick-key-price-$code')),
+          ]) {
+            final Rect r = tester.getRect(text);
+            expect(r.top, greaterThanOrEqualTo(tile.top + tile.height * 0.4));
+            expect(r.bottom, lessThanOrEqualTo(tile.bottom));
+            expect(r.left, greaterThanOrEqualTo(tile.left));
+            expect(r.right, lessThanOrEqualTo(tile.right));
+            final TextStyle style = tester.widget<Text>(text).style!;
+            expect(style.color, Colors.white);
+            expect(style.shadows, isNotEmpty);
+          }
+          expect(
+            tester.widget<Text>(find.byKey(Key('quick-key-price-$code'))).data,
+            contains('2.50'),
+          );
         }
 
         await tester.tap(find.byKey(const Key('quick-key-11111111')));
         await tester.pump(const Duration(milliseconds: 300));
         expect(find.text('Green Tea (x1)'), findsOneWidget);
+        await tester.tap(find.byKey(const Key('quick-key-22222222')));
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.text('Bread (x1)'), findsOneWidget);
         await tester.pump(const Duration(seconds: 5));
       });
     }
 
-    testWidgets('an out-of-stock quick key keeps its photo, dimmed, and '
-        'says so', (tester) async {
+    /// The scrim's darkness (0–1) at [t] down the key (0 top, 1 bottom).
+    double scrimAlphaAt(double t) {
+      const LinearGradient g = QuickKeyGrid.scrim;
+      final List<double> stops = g.stops!;
+      for (int i = 1; i < stops.length; i++) {
+        if (t <= stops[i]) {
+          final double f = (t - stops[i - 1]) / (stops[i] - stops[i - 1]);
+          return g.colors[i - 1].a +
+              (g.colors[i].a - g.colors[i - 1].a) * f.clamp(0, 1);
+        }
+      }
+      return g.colors.last.a;
+    }
+
+    double luminance(double r, double g, double b) {
+      double lin(double c) => c <= 0.03928
+          ? c / 12.92
+          : math.pow((c + 0.055) / 1.055, 2.4).toDouble();
+      return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+    }
+
+    testWidgets('white name and price keep WCAG AA contrast (4.5:1) over '
+        'light, dark and colourful photos', (tester) async {
+      await till(tester, const Size(360, 1400));
+      // The long name wraps to two lines, so its top is the highest text.
+      const String code = '33333333';
+      final Rect tile = tester.getRect(
+        find.byKey(const Key('quick-key-tile-$code')),
+      );
+      final Rect name = tester.getRect(
+        find.byKey(const Key('quick-key-name-$code')),
+      );
+      expect(name.height, greaterThan(20), reason: 'two lines of name');
+      final double top = (name.top - tile.top) / tile.height;
+      final double a = scrimAlphaAt(top);
+
+      const Map<String, List<double>> photos = {
+        'white': [1, 1, 1],
+        'yellow': [1, 0.92, 0.23],
+        'sky blue': [0.53, 0.81, 0.98],
+        'light grey': [0.85, 0.85, 0.85],
+        'red': [0.9, 0.1, 0.1],
+        'black': [0, 0, 0],
+      };
+      for (final MapEntry<String, List<double>> photo in photos.entries) {
+        final List<double> c = [
+          for (final double v in photo.value) v * (1 - a),
+        ];
+        final double ratio = 1.05 / (luminance(c[0], c[1], c[2]) + 0.05);
+        expect(
+          ratio,
+          greaterThanOrEqualTo(4.5),
+          reason:
+              'white text over a ${photo.key} photo: '
+              '${ratio.toStringAsFixed(1)}:1',
+        );
+      }
+      // The top of the key stays light so the photo shows.
+      expect(scrimAlphaAt(0.1), lessThan(0.25));
+      await tester.pump(const Duration(seconds: 5));
+    });
+
+    testWidgets('an out-of-stock quick key keeps its photo, greyed and '
+        'faded, with a red "Out of stock" label instead of the price', (
+      tester,
+    ) async {
       final Map<String, dynamic> tea = item('Green Tea', '11111111')
         ..[QuickKeys.key] = true
         ..['stock'] = 0;
@@ -1066,22 +1163,40 @@ void main() {
         size: const Size(600, 1400),
         settle: false,
       );
-      final Finder key = find.byKey(const Key('quick-key-11111111'));
-      expect(photoUrlIn(tester, key), contains('id=tea-photo'));
+      final Finder tile = find.byKey(const Key('quick-key-tile-11111111'));
+      expect(photoUrlIn(tester, tile), contains('id=tea-photo'));
+      final Finder photo = find.byKey(
+        const Key('quick-key-thumbnail-11111111'),
+      );
       expect(
         tester
             .widget<Opacity>(
-              find.ancestor(
-                of: find.byKey(const Key('quick-key-thumbnail-11111111')),
-                matching: find.byType(Opacity),
-              ),
+              find.ancestor(of: photo, matching: find.byType(Opacity)).first,
             )
             .opacity,
-        0.5,
+        0.55,
       );
       expect(
-        find.descendant(of: key, matching: find.text('Out of stock')),
+        find.ancestor(of: photo, matching: find.byType(ColorFiltered)),
         findsOneWidget,
+      );
+      final Finder label = find.byKey(const Key('quick-key-out-11111111'));
+      expect(
+        find.descendant(of: label, matching: find.text('Out of stock')),
+        findsOneWidget,
+      );
+      final BoxDecoration pill =
+          tester.widget<Container>(label).decoration! as BoxDecoration;
+      final BuildContext ctx = tester.element(tile);
+      expect(pill.color, ctx.pal.danger);
+      expect(find.byKey(const Key('quick-key-price-11111111')), findsNothing);
+      // Only the photo is greyed: the name stays crisp white over it.
+      expect(
+        find.ancestor(
+          of: find.byKey(const Key('quick-key-name-11111111')),
+          matching: find.byType(ColorFiltered),
+        ),
+        findsNothing,
       );
       await tester.pump(const Duration(seconds: 5));
     });
