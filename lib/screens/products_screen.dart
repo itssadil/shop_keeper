@@ -41,6 +41,18 @@ class _ProductsScreenState extends State<ProductsScreen> {
     }
   }
 
+  // Categories or products changed here or on another device.
+  late final Listenable _changes = Listenable.merge([
+    ProductCategories.changed,
+    AppData.instance.remoteChanges,
+  ]);
+
+  @override
+  void initState() {
+    super.initState();
+    _changes.addListener(_refreshScreen);
+  }
+
   bool _isPresetDiscount(dynamic item) {
     if (item is! Map) return false;
     final String barcode = (item['barcode']?.toString() ?? '')
@@ -506,6 +518,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
 
   @override
   void dispose() {
+    _changes.removeListener(_refreshScreen);
     _addProductTEController.dispose();
     _barcodeTEController.dispose();
     _discountTEController.dispose();

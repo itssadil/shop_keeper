@@ -66,9 +66,8 @@ final Finder openPicker = find.descendant(
 );
 
 void setCategories(List<String> list) {
-  StoreProfileState.notifier.value = StoreProfileState.current.copyWith(
-    productCategories: list,
-  );
+  ProductCategories.load(null);
+  ProductCategories.adoptLegacy(list); // in this order
 }
 
 /// Ticks [names] in the open category checklist and presses Done.
@@ -95,6 +94,7 @@ void main() {
     Cart.cart.clear();
     Discounts.discounts.clear();
     StoreProfileState.notifier.value = const StoreProfile();
+    ProductCategories.load(null);
   });
 
   group('Product categories data', () {
@@ -109,8 +109,8 @@ void main() {
       expect(ProductCategories.of({'category': 'Snacks'}), ['Snacks']);
     });
 
-    test('the store list round-trips through the profile; older profiles '
-        'have none', () {
+    test('older store profiles read with no categories; the records '
+        'save and load on the device', () {
       expect(StoreProfile.fromJson(const {}).productCategories, isEmpty);
       final StoreProfile s = const StoreProfile().copyWith(
         productCategories: ['Drinks', 'Snacks'],
@@ -119,6 +119,12 @@ void main() {
         'Drinks',
         'Snacks',
       ]);
+      setCategories(['Drinks', 'Snacks']);
+      final String saved = ProductCategories.encode();
+      ProductCategories.load(null);
+      expect(ProductCategories.all, isEmpty);
+      ProductCategories.load(saved);
+      expect(ProductCategories.all, ['Drinks', 'Snacks']);
     });
 
     test('add, rename and delete update the products too', () async {

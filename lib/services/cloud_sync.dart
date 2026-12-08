@@ -7,6 +7,7 @@ import 'package:shopkeeper/cashbook/cash_book.dart';
 import 'package:shopkeeper/cashbook/cash_entry.dart';
 import 'package:shopkeeper/members/membership.dart';
 import 'package:shopkeeper/payments/payment_methods.dart';
+import 'package:shopkeeper/products/product_categories.dart';
 import 'package:shopkeeper/services/app_data.dart';
 import 'package:shopkeeper/services/error_reporter.dart';
 import 'package:shopkeeper/services/firebase_service.dart';
@@ -28,6 +29,7 @@ class SyncState {
   final Map<String, String> productFp = {};
   final Map<String, String> discountFp = {};
   final Map<String, String> memberFp = {};
+  final Map<String, String> categoryFp = {};
 
   /// Highest sale revision uploaded or downloaded, per sale id.
   final Map<String, int> saleRev = {};
@@ -62,6 +64,7 @@ class SyncState {
     'productFp': productFp,
     'discountFp': discountFp,
     'memberFp': memberFp,
+    'categoryFp': categoryFp,
     'saleRev': saleRev,
     'cashIds': cashIds.toList(),
     'paymentMethodsFp': paymentMethodsFp,
@@ -99,6 +102,7 @@ class SyncState {
     strings('productFp', s.productFp);
     strings('discountFp', s.discountFp);
     strings('memberFp', s.memberFp);
+    strings('categoryFp', s.categoryFp);
     ints('saleRev', s.saleRev);
     final dynamic ids = json['cashIds'];
     if (ids is List) s.cashIds.addAll(ids.map((e) => e.toString()));
@@ -132,6 +136,7 @@ class SyncState {
 ///     saleRevisions/{id}         append-only: each later version of a sale
 ///     cashEntries/{entryId}      append-only cash book entries
 ///     members/{memberId}         one per membership card (m-… barcode)
+///     productCategories/{id}    one per product category (id from the name)
 ///     settings/paymentMethods    the payment methods (whole list, newest wins)
 ///     settings/membershipPolicy  minimum spend / period (newest wins)
 ///
@@ -149,6 +154,7 @@ class CloudSync {
     'products',
     'discounts',
     'members',
+    'productCategories',
     'sales',
     'saleRevisions',
     'cashEntries',
@@ -424,6 +430,18 @@ class CloudSync {
             id: doc.id,
             data: data,
           );
+        case 'productCategories':
+          final bool here = _applyCatalogRow(
+            list: ProductCategories.records,
+            idKey: ProductCategories.idKey,
+            counterKey: _noCounter,
+            base: <String, int>{},
+            fps: _state.categoryFp,
+            id: doc.id,
+            data: data,
+          );
+          if (here) ProductCategories.changed.value++;
+          changed |= here;
         case 'sales':
         case 'saleRevisions':
           final dynamic sale = _decode(data['json']);
@@ -640,6 +658,16 @@ class CloudSync {
           counterKey: _noCounter,
           base: <String, int>{},
           fps: _state.memberFp,
+          now: now,
+        );
+        _queueCatalog(
+          writes: writes,
+          col: _col(db, uid, 'productCategories'),
+          list: ProductCategories.records,
+          idKey: ProductCategories.idKey,
+          counterKey: _noCounter,
+          base: <String, int>{},
+          fps: _state.categoryFp,
           now: now,
         );
         _queueCatalog(

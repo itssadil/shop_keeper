@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:shopkeeper/products/product_categories.dart';
-import 'package:shopkeeper/services/store_profile.dart';
+import 'package:shopkeeper/services/app_data.dart';
 import 'package:shopkeeper/theme/app_theme.dart';
 import 'package:shopkeeper/utils/lists.dart';
 
@@ -332,10 +332,14 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
     final AppPalette p = context.pal;
     return Scaffold(
       appBar: AppBar(title: const Text('Categories')),
-      body: ValueListenableBuilder<StoreProfile>(
-        valueListenable: StoreProfileState.notifier,
-        builder: (context, profile, _) {
-          final List<String> cats = profile.productCategories;
+      // Also when another device changes the categories or products.
+      body: ListenableBuilder(
+        listenable: Listenable.merge([
+          ProductCategories.changed,
+          AppData.instance.remoteChanges,
+        ]),
+        builder: (context, _) {
+          final List<String> cats = ProductCategories.all;
           return ListView(
             padding: const EdgeInsets.all(16),
             children: [

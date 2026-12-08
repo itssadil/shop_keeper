@@ -5,6 +5,7 @@ import 'package:shopkeeper/cart/parked_carts.dart';
 import 'package:shopkeeper/cashbook/cash_book.dart';
 import 'package:shopkeeper/members/membership.dart';
 import 'package:shopkeeper/payments/payment_methods.dart';
+import 'package:shopkeeper/products/product_categories.dart';
 import 'package:shopkeeper/services/data_schema.dart';
 import 'package:shopkeeper/services/json_codec.dart';
 import 'package:shopkeeper/services/local_store.dart';
@@ -59,6 +60,10 @@ class AppData with WidgetsBindingObserver {
   /// Where the store's membership policy is kept on this device.
   static const String membershipPolicyMetaKey = 'membershipPolicy';
 
+  /// The product category records (synced on their own; see
+  /// ProductCategories).
+  static const String productCategoriesMetaKey = 'productCategories';
+
   /// Demo data is never written to the database, preferences or cloud.
   bool get _persistent => _namespace != demoNamespace;
 
@@ -83,6 +88,7 @@ class AppData with WidgetsBindingObserver {
     History.historyNotifier.value = demo.sales;
     Members.members.clear();
     Membership.policy.value = const MembershipPolicy();
+    ProductCategories.load(null);
     Cart.member = null;
     CashBook.instance.load(const []);
     Cart.cart.clear();
@@ -112,9 +118,9 @@ class AppData with WidgetsBindingObserver {
     _savedSaleObjects.clear();
     _savedMeta.clear();
   }
+
   bool _saveAgain = false;
   DateTime? _updatedAt;
-
 
   SnapshotListener? onSnapshotSaved;
   ProfileListener? onProfileSaved;
@@ -238,6 +244,7 @@ class AppData with WidgetsBindingObserver {
     _accountLoaded = true;
     // Bronze / Gold cards past their expiry go back to Blue.
     Membership.expireDue();
+    await _adoptLegacyCategories();
     await saveNow(force: !stored);
     if (legacy != null && await ShopStore.instance.hasData(namespace)) {
       await LocalStore.instance.removeShopData(namespace);
@@ -288,6 +295,7 @@ class AppData with WidgetsBindingObserver {
     Membership.policy.value =
         MembershipPolicy.decode(meta[membershipPolicyMetaKey]) ??
         const MembershipPolicy();
+    ProductCategories.load(meta[productCategoriesMetaKey]);
 
     DateTime soldAt(Map s) {
       final dynamic v = s['completedAt'] ?? s['originalDate'];
@@ -312,7 +320,10 @@ class AppData with WidgetsBindingObserver {
     if (methods != null) {
       PaymentMethods.load(methods.$1, methods.$2);
     } else {
-      PaymentMethods.load(_paymentMethodsFromSales(), PaymentMethods.unsetStamp);
+      PaymentMethods.load(
+        _paymentMethodsFromSales(),
+        PaymentMethods.unsetStamp,
+      );
     }
 
     _savedMeta.addAll(meta);
@@ -405,6 +416,10 @@ class AppData with WidgetsBindingObserver {
       final String policy = Membership.policy.value.encode();
       if (_savedMeta[membershipPolicyMetaKey] != policy) {
         changes.meta[membershipPolicyMetaKey] = policy;
+      }
+      final String categories = ProductCategories.encode();
+      if (_savedMeta[productCategoriesMetaKey] != categories) {
+        changes.meta[productCategoriesMetaKey] = categories;
       }
       if (changes.isEmpty && !force) return;
 
@@ -516,7 +531,20 @@ class AppData with WidgetsBindingObserver {
     'history': _deepCopyList(History.historyNotifier.value),
     'currencyCode': Currencies.selectedCode,
     'cashEntries': CashBook.instance.toJsonList(),
+    productCategoriesMetaKey: ProductCategories.encode(),
   };
+
+  /// Categories kept in the store profile by an earlier version: moved
+  /// into the synced category records once, then cleared from the profile
+  /// (so a category deleted later never comes back from it).
+  Future<void> _adoptLegacyCategories() async {
+    final List<String> legacy = StoreProfileState.current.productCategories;
+    if (legacy.isEmpty) return;
+    ProductCategories.adoptLegacy(legacy);
+    await saveStoreProfile(
+      StoreProfileState.current.copyWith(productCategories: const []),
+    );
+  }
 
   /// Replaces the in-memory data with [data] (from local storage or cloud).
   void applySnapshot(Map<String, dynamic> raw) {
@@ -559,6 +587,9 @@ class AppData with WidgetsBindingObserver {
     if (currency != null) Currencies.selectByCode(currency);
     if (data.containsKey('cashEntries')) {
       CashBook.instance.load(data['cashEntries']);
+    }
+    if (data.containsKey(productCategoriesMetaKey)) {
+      ProductCategories.load(data[productCategoriesMetaKey]?.toString());
     }
 
     _updatedAt = DateTime.tryParse(data['updatedAt']?.toString() ?? '');
@@ -636,6 +667,8 @@ class AppData with WidgetsBindingObserver {
   /// Applies a profile that came from the cloud, keeping a local copy.
   Future<void> applyRemoteProfile(StoreProfile profile) async {
     _setProfile(profile);
+    // From a device on an older version (categories in the profile).
+    if (ProductCategories.adoptLegacy(profile.productCategories)) saveSoon();
     if (!_persistent) return;
     await LocalStore.instance.writeStoreProfile(_namespace, profile.toJson());
   }
@@ -660,6 +693,7 @@ class AppData with WidgetsBindingObserver {
     ParkedCarts.load(const []);
     Members.members.clear();
     Membership.policy.value = const MembershipPolicy();
+    ProductCategories.load(null);
     _updatedAt = null;
   }
 
@@ -668,7 +702,9 @@ class AppData with WidgetsBindingObserver {
     final bool exists = Discounts.discounts.any(
       (d) => d is Map && d['barcode'] == Discounts.additionalDiscountBarcode,
     );
-    if (!exists) Discounts.discounts.insert(0, Discounts.additionalDiscountRow());
+    if (!exists) {
+      Discounts.discounts.insert(0, Discounts.additionalDiscountRow());
+    }
   }
 
   /// Payment methods for a store saved before they were kept with the
@@ -722,12 +758,8 @@ class _PendingCache {
   Map<String, int> sort(String table) => _sort.putIfAbsent(table, () => {});
 
   void commitTo(AppData data, StoreChanges changes) {
-    _json.forEach(
-      (t, m) => data._savedJson.putIfAbsent(t, () => {}).addAll(m),
-    );
-    _sort.forEach(
-      (t, m) => data._savedSort.putIfAbsent(t, () => {}).addAll(m),
-    );
+    _json.forEach((t, m) => data._savedJson.putIfAbsent(t, () => {}).addAll(m));
+    _sort.forEach((t, m) => data._savedSort.putIfAbsent(t, () => {}).addAll(m));
     data._savedSaleObjects.addAll(saleObjects);
     changes.deletes.forEach((table, ids) {
       for (final String id in ids) {
