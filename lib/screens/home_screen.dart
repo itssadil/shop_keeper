@@ -184,6 +184,9 @@ class _HomeScreenState extends State<HomeScreen> {
         Products.products.any(matches) ||
         Discounts.discounts.any(matches) ||
         Members.members.any(matches);
+    // A name search: the cashier taps the product in the suggestions;
+    // Enter never adds one on its own.
+    if (!known && _nameSuggestions().isNotEmpty) return;
     final bool looksLikeBarcode =
         RegExp(r'^[0-9A-Za-z-]{6,}$').hasMatch(code) &&
         RegExp(r'[0-9]').hasMatch(code);
@@ -206,9 +209,77 @@ class _HomeScreenState extends State<HomeScreen> {
     _scan(code);
   }
 
+  /// The most suggestions shown under the search bar.
+  static const int maxSuggestions = 8;
+
+  /// Products whose name has the search text (names starting with it
+  /// first), for the cashier to tap.
+  List<Map> _nameSuggestions() {
+    final String q = _searchQuery;
+    if (q.isEmpty) return const [];
+    final List<Map> starts = [];
+    final List<Map> contains = [];
+    for (final dynamic p in Products.products) {
+      if (p is! Map) continue;
+      final String name = (p['name']?.toString() ?? '').toLowerCase();
+      if (name.startsWith(q)) {
+        starts.add(p);
+      } else if (name.contains(q)) {
+        contains.add(p);
+      }
+    }
+    int byName(Map a, Map b) => (a['name']?.toString() ?? '')
+        .toLowerCase()
+        .compareTo((b['name']?.toString() ?? '').toLowerCase());
+    starts.sort(byName);
+    contains.sort(byName);
+    return [...starts, ...contains].take(maxSuggestions).toList();
+  }
+
+  /// A suggestion tapped: into the cart (same rules as a scan: stock).
+  void _addSuggestion(Map product) {
+    _searchController.clear();
+    setState(() => _searchQuery = '');
+    _scan(product['barcode']?.toString() ?? '');
+  }
+
+  Widget _suggestions(List<Map> found) {
+    final AppPalette p = context.pal;
+    final String currency = Currencies.selectedSymbol;
+    return Card(
+      key: const ValueKey('search-suggestions'),
+      margin: const EdgeInsets.only(top: 6),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        children: [
+          for (int i = 0; i < found.length; i++) ...[
+            if (i > 0) Divider(height: 1, color: p.border),
+            ListTile(
+              key: ValueKey('search-suggestion-${found[i]['barcode']}'),
+              dense: true,
+              title: Text(
+                found[i]['name']?.toString() ?? '',
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+              subtitle: Text(
+                [
+                  '$currency${ProductPricingHelper.toDouble(found[i]['price'], 0).toStringAsFixed(2)}',
+                  if (found[i]['stock'] != null) 'stock ${found[i]['stock']}',
+                ].join(' · '),
+              ),
+              trailing: Icon(Icons.add_shopping_cart, color: p.primary),
+              onTap: () => _addSuggestion(found[i]),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final bool camera = ScannerSettings.cameraEnabled;
+    final List<Map> suggestions = _nameSuggestions();
     return PosScannerListener(
       onScan: _scan,
       child: Padding(
@@ -225,6 +296,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   ? () => setState(() => _isScanningCart = !_isScanningCart)
                   : null,
             ),
+            if (suggestions.isNotEmpty) _suggestions(suggestions),
             if (Cart.member != null) _memberBanner(),
             if (Membership.policy.value.purchasableTiers.isNotEmpty)
               _cardChips(),

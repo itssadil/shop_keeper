@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:shopkeeper/products/category_widgets.dart';
+import 'package:shopkeeper/products/product_categories.dart';
 import 'package:shopkeeper/reports/reports_screen.dart';
 import 'package:shopkeeper/services/app_data.dart';
 import 'package:shopkeeper/stock/stock_screen.dart';
@@ -23,9 +25,9 @@ class ProductsScreen extends StatefulWidget {
 class _ProductsScreenState extends State<ProductsScreen> {
   final TextEditingController _addProductTEController = TextEditingController();
   final TextEditingController _productCategoryTEController =
-  TextEditingController();
+      TextEditingController();
   final TextEditingController _productStockTEController =
-  TextEditingController();
+      TextEditingController();
   final TextEditingController _barcodeTEController = TextEditingController();
   final TextEditingController _ogPriceTEController = TextEditingController();
   final TextEditingController _sellPriceTEController = TextEditingController();
@@ -41,8 +43,9 @@ class _ProductsScreenState extends State<ProductsScreen> {
 
   bool _isPresetDiscount(dynamic item) {
     if (item is! Map) return false;
-    final String barcode =
-    (item['barcode']?.toString() ?? '').trim().toLowerCase();
+    final String barcode = (item['barcode']?.toString() ?? '')
+        .trim()
+        .toLowerCase();
     final String name = (item['name']?.toString() ?? '').trim().toLowerCase();
     return barcode != Discounts.additionalDiscountBarcode &&
         barcode != 'discount' &&
@@ -55,22 +58,23 @@ class _ProductsScreenState extends State<ProductsScreen> {
       isScrollControlled: true,
       showDragHandle: true,
       builder: (_) => AddDiscountSheet(
-        onAddDiscount: ({
-          required String name,
-          required String barcode,
-          required double minSpend,
-          required String discountType,
-          required double discountValue,
-        }) {
-          _addDiscountItem(
-            name: name,
-            barcode: barcode,
-            minSpend: minSpend,
-            discountType: discountType,
-            discountValue: discountValue,
-          );
-          onDiscountAdded?.call();
-        },
+        onAddDiscount:
+            ({
+              required String name,
+              required String barcode,
+              required double minSpend,
+              required String discountType,
+              required double discountValue,
+            }) {
+              _addDiscountItem(
+                name: name,
+                barcode: barcode,
+                minSpend: minSpend,
+                discountType: discountType,
+                discountValue: discountValue,
+              );
+              onDiscountAdded?.call();
+            },
       ),
     );
   }
@@ -112,7 +116,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
 
     final List sortedProducts = List.from(Products.products)
       ..sort(
-            (a, b) => (a['name']?.toString() ?? '').toLowerCase().compareTo(
+        (a, b) => (a['name']?.toString() ?? '').toLowerCase().compareTo(
           (b['name']?.toString() ?? '').toLowerCase(),
         ),
       );
@@ -126,17 +130,67 @@ class _ProductsScreenState extends State<ProductsScreen> {
           const SizedBox(height: 12),
           rowItems(),
           const SizedBox(height: 16),
-          ShowProducts(
-            title: 'Products',
-            isForCart: false,
-            subTitle: 'Tap to Edit',
-            filteredCondition: (product) => true,
-            products: sortedProducts,
-            onProductEdited: _refreshScreen,
-          ),
+          _productsWithCategories(sortedProducts),
           const SizedBox(height: 10),
         ],
       ),
+    );
+  }
+
+  /// The chosen category filter; null is "All".
+  String? _category;
+
+  /// From this width the category list sits in a column on the left.
+  static const double _categoryColumnWidth = 600;
+
+  /// The product list with the category filter: "All", then the store's
+  /// categories, in a column on the left (wide) or a row of chips above
+  /// the list (narrow).
+  Widget _productsWithCategories(List sortedProducts) {
+    final String? chosen = _category;
+    // A category deleted or renamed meanwhile: back to "All".
+    if (chosen != null &&
+        !ProductCategories.all.any(
+          (c) => c.toLowerCase() == chosen.toLowerCase(),
+        )) {
+      _category = null;
+    }
+    final Widget list = ShowProducts(
+      key: ValueKey('products-list-${_category ?? ''}'),
+      title: _category ?? 'Products',
+      isForCart: false,
+      subTitle: 'Tap to Edit',
+      filteredCondition: (product) =>
+          ProductCategories.matches(product, _category),
+      products: sortedProducts,
+      onProductEdited: _refreshScreen,
+    );
+    void choose(String? c) => setState(() => _category = c);
+    final bool wide = MediaQuery.sizeOf(context).width >= _categoryColumnWidth;
+    if (!wide) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          CategoryFilter(
+            selected: _category,
+            onSelected: choose,
+            vertical: false,
+          ),
+          const SizedBox(height: 8),
+          list,
+        ],
+      );
+    }
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          width: 180,
+          child: CategoryFilter(selected: _category, onSelected: choose),
+        ),
+        const SizedBox(width: 12),
+        Expanded(child: list),
+      ],
     );
   }
 
@@ -152,6 +206,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
         [Icons.inventory_rounded, 'Stock Control', 4],
         [Icons.playlist_add_check_rounded, 'Reorder', 5],
         [Icons.insights_rounded, 'Reports', 6],
+        [Icons.label_outline_rounded, 'Categories', 7],
       ],
     ];
     return Column(
@@ -178,9 +233,8 @@ class _ProductsScreenState extends State<ProductsScreen> {
   }
 
   Future<void> _open(Widget screen) async {
-    await Navigator.of(
-      context,
-    ).push(MaterialPageRoute<void>(builder: (_) => screen));
+    await Navigator.of(context)
+        .push(MaterialPageRoute<void>(builder: (_) => screen));
     _refreshScreen();
   }
 
@@ -214,6 +268,8 @@ class _ProductsScreenState extends State<ProductsScreen> {
             _open(const StockScreen());
           case 6:
             _open(const ReportsScreen());
+          case 7:
+            _open(const CategoriesScreen());
         }
       },
       child: Column(

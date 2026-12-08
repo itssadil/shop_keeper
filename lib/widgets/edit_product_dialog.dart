@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:shopkeeper/cart/quick_keys.dart';
+import 'package:shopkeeper/products/category_widgets.dart';
+import 'package:shopkeeper/products/product_categories.dart';
 import 'package:shopkeeper/tills/till_stamp.dart';
 import 'package:shopkeeper/services/app_data.dart';
 import 'package:shopkeeper/utils/currencies.dart';
@@ -54,6 +56,9 @@ class _EditProductDialogState extends State<EditProductDialog> {
   /// The product's discount only applies with a verified member card.
   late bool membersOnly;
   late bool quickKey;
+
+  /// Optional: none, one or more.
+  late List<String> categories = ProductCategories.of(product);
 
   /// The lowest card tier that gets the members-only discount (older
   /// products without one: Blue).
@@ -260,6 +265,8 @@ class _EditProductDialogState extends State<EditProductDialog> {
       product['stock'] = int.tryParse(stockController.text.trim()) ?? 0;
       product['membersOnly'] = membersOnly;
       QuickKeys.set(product, quickKey);
+      product.remove('category');
+      ProductCategories.set(product, categories);
       // Only a Free Product offer has a minimum card.
       product[Membership.minTierKey] = _isFreeItemType(discountType)
           ? minTier.name
@@ -586,11 +593,17 @@ class _EditProductDialogState extends State<EditProductDialog> {
                 onIncrement: () => _stepCounter(activeCtrl, 1),
                 onDecrement: () => _stepCounter(activeCtrl, -1),
               ),
-              if (!widget.isForCart)
+              if (!widget.isForCart) ...[
+                const SizedBox(height: 10),
+                ProductCategoryPicker(
+                  selected: categories,
+                  onChanged: (v) => setState(() => categories = v),
+                ),
                 ProductTillOptions(
                   quickKey: quickKey,
                   onQuickKeyChanged: (v) => setState(() => quickKey = v),
                 ),
+              ],
               const SizedBox(height: 10),
               CustomTexts.subTitleText(title: 'Discounts'),
               const SizedBox(height: 8),

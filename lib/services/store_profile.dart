@@ -22,6 +22,7 @@ class StoreProfile {
     this.tills = const [],
     this.googlePhotoUrl = '',
     this.customLogoUrl = '',
+    this.productCategories = const [],
   });
 
   final String name;
@@ -55,6 +56,11 @@ class StoreProfile {
   /// A logo the owner chose instead (an image address). Empty: use
   /// [googlePhotoUrl].
   final String customLogoUrl;
+
+  /// The product categories the owner made (Products → Categories), in
+  /// their order. Kept in the profile so every device of the shop sees the
+  /// same list; a product lists its own under `categories`.
+  final List<String> productCategories;
 
   /// The store logo: the owner's own choice, else their Google photo.
   /// Empty when there is neither.
@@ -121,6 +127,7 @@ class StoreProfile {
     List<Till>? tills,
     String? googlePhotoUrl,
     String? customLogoUrl,
+    List<String>? productCategories,
   }) {
     return StoreProfile(
       name: name ?? this.name,
@@ -139,6 +146,7 @@ class StoreProfile {
       tills: tills ?? this.tills,
       googlePhotoUrl: googlePhotoUrl ?? this.googlePhotoUrl,
       customLogoUrl: customLogoUrl ?? this.customLogoUrl,
+      productCategories: productCategories ?? this.productCategories,
     );
   }
 
@@ -158,6 +166,7 @@ class StoreProfile {
     'tills': [for (final Till t in tills) t.toJson()],
     'googlePhotoUrl': googlePhotoUrl,
     'customLogoUrl': customLogoUrl,
+    'productCategories': productCategories,
   };
 
   factory StoreProfile.fromJson(Map<String, dynamic> json) {
@@ -209,6 +218,14 @@ class StoreProfile {
       ],
       googlePhotoUrl: str('googlePhotoUrl', d.googlePhotoUrl),
       customLogoUrl: str('customLogoUrl', d.customLogoUrl),
+      // Stores saved before categories existed: none.
+      productCategories: [
+        for (final dynamic c
+            in (json['productCategories'] is List
+                ? json['productCategories'] as List
+                : const []))
+          if (c != null && c.toString().trim().isNotEmpty) c.toString().trim(),
+      ],
     );
   }
 }

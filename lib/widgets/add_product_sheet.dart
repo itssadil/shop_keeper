@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:shopkeeper/cart/quick_keys.dart';
+import 'package:shopkeeper/products/category_widgets.dart';
+import 'package:shopkeeper/products/product_categories.dart';
 import 'package:shopkeeper/tills/till_stamp.dart';
 import 'package:shopkeeper/utils/currencies.dart';
 import 'package:shopkeeper/utils/custom_texts.dart';
@@ -57,6 +59,9 @@ class _AddProductSheetState extends State<AddProductSheet> {
   MemberTier _minTier = MemberTier.blue;
   bool _showScanner = false;
   String? _errorMessage;
+
+  /// Optional: none, one or more.
+  List<String> _categories = const [];
 
   List<String> get _options => ['%', Currencies.selectedSymbol, 'Free Item'];
 
@@ -293,6 +298,7 @@ class _AddProductSheetState extends State<AddProductSheet> {
       'isSelected': false,
     };
     QuickKeys.set(newProduct, _quickKey);
+    ProductCategories.set(newProduct, _categories);
     TillStamp.stampProduct(newProduct, created: true);
 
     widget.onAddProduct(newProduct);
@@ -436,6 +442,13 @@ class _AddProductSheetState extends State<AddProductSheet> {
               ],
             ),
             const SizedBox(height: 10),
+            if (!restock) ...[
+              ProductCategoryPicker(
+                selected: _categories,
+                onChanged: (v) => setState(() => _categories = v),
+              ),
+              const SizedBox(height: 10),
+            ],
             if (restock)
               Padding(
                 key: const ValueKey('restock-note'),
