@@ -1052,25 +1052,46 @@ void main() {
           expect(tile.height, QuickKeyGrid.tileHeight);
           expect(tile.right, lessThanOrEqualTo(size.width));
 
-          // Name and price in the lower half, inside the key, white with a
-          // shadow.
-          for (final Finder text in [
-            find.byKey(Key('quick-key-name-$code')),
-            find.byKey(Key('quick-key-price-$code')),
-          ]) {
-            final Rect r = tester.getRect(text);
-            expect(r.top, greaterThanOrEqualTo(tile.top + tile.height * 0.4));
-            expect(r.bottom, lessThanOrEqualTo(tile.bottom));
-            expect(r.left, greaterThanOrEqualTo(tile.left));
-            expect(r.right, lessThanOrEqualTo(tile.right));
-            final TextStyle style = tester.widget<Text>(text).style!;
-            expect(style.color, Colors.white);
-            expect(style.shadows, isNotEmpty);
-          }
-          expect(
-            tester.widget<Text>(find.byKey(Key('quick-key-price-$code'))).data,
-            contains('2.50'),
+          // The name: bold white with a shadow, bottom-left, in the lower
+          // half of the key.
+          final Finder name = find.byKey(Key('quick-key-name-$code'));
+          final Rect n = tester.getRect(name);
+          expect(n.top, greaterThanOrEqualTo(tile.top + tile.height * 0.4));
+          expect(n.bottom, lessThanOrEqualTo(tile.bottom));
+          expect(n.left, moreOrLessEquals(tile.left + 8, epsilon: 0.5));
+          expect(n.right, lessThanOrEqualTo(tile.right));
+          final Text nameText = tester.widget<Text>(name);
+          expect(nameText.textAlign, TextAlign.left);
+          expect(nameText.style!.color, Colors.white);
+          expect(nameText.style!.shadows, isNotEmpty);
+
+          // The price: a floating pill in the top-right corner, dark text
+          // on near-white.
+          final Finder pill = find.byKey(Key('quick-key-price-$code'));
+          final Rect pr = tester.getRect(pill);
+          expect(pr.top, moreOrLessEquals(tile.top + 6, epsilon: 0.5));
+          expect(pr.right, moreOrLessEquals(tile.right - 6, epsilon: 0.5));
+          expect(pr.bottom, lessThan(n.top), reason: 'clear of the name');
+          final Text price = tester.widget<Text>(
+            find.descendant(of: pill, matching: find.byType(Text)),
           );
+          expect(price.data, contains('2.50'));
+          expect(price.style!.color, QuickKeyGrid.pricePillTextColor);
+          expect(
+            (tester.widget<Container>(pill).decoration! as BoxDecoration).color,
+            QuickKeyGrid.pricePillColor,
+          );
+
+          // A 1px translucent inner edge over the whole key.
+          final Finder edge = find.byKey(Key('quick-key-edge-$code'));
+          expect(tester.getRect(edge), tile);
+          final Border b =
+              (tester.widget<DecoratedBox>(edge).decoration as BoxDecoration)
+                      .border!
+                  as Border;
+          expect(b.top.width, 1);
+          expect(b.top.color, QuickKeyGrid.innerEdgeColor);
+          expect(b.top.color.a, lessThan(0.5), reason: 'translucent');
         }
 
         await tester.tap(find.byKey(const Key('quick-key-11111111')));
@@ -1138,6 +1159,23 @@ void main() {
           reason:
               'white text over a ${photo.key} photo: '
               '${ratio.toStringAsFixed(1)}:1',
+        );
+      }
+      // The price pill: dark text on the (almost opaque) white pill, over
+      // the darkest and lightest photos.
+      final Color pill = QuickKeyGrid.pricePillColor;
+      final Color ink = QuickKeyGrid.pricePillTextColor;
+      for (final double photo in [0.0, 1.0]) {
+        double over(double c) => c * pill.a + photo * (1 - pill.a);
+        final double bg = luminance(over(pill.r), over(pill.g), over(pill.b));
+        final double fg = luminance(ink.r, ink.g, ink.b);
+        final double ratio = (bg + 0.05) / (fg + 0.05);
+        expect(
+          ratio,
+          greaterThanOrEqualTo(4.5),
+          reason:
+              'price pill over a ${photo == 0 ? 'black' : 'white'} '
+              'photo: ${ratio.toStringAsFixed(1)}:1',
         );
       }
       // The top of the key stays light so the photo shows.

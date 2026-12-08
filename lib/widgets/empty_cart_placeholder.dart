@@ -8,7 +8,7 @@ class EmptyCartPlaceholder extends StatelessWidget {
 
   const EmptyCartPlaceholder({
     super.key,
-    this.message = 'Add items to active cart.',
+    this.message = 'Scan a barcode, search above, or tap a quick key',
   });
 
   @override

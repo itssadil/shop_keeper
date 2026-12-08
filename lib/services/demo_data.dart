@@ -33,7 +33,8 @@ class DemoStore {
   final List discounts;
   final List<Map<String, dynamic>> sales;
 
-  /// The demo's sample catalogue. Every call returns fresh copies, so the
+  /// The demo's sample catalogue (all quick keys, so the till shows them).
+  /// Every call returns fresh copies, so the
   /// demo always starts from the same original data.
   static List<Map<String, dynamic>> sampleProducts() => [
       {
@@ -50,6 +51,7 @@ class DemoStore {
         'freeProductQty': 0,
         'stock': 5,
         'isSelected': false,
+        'quickKey': true,
       },
       {
         'type': 'product',
@@ -65,6 +67,7 @@ class DemoStore {
         'freeProductQty': 0,
         'stock': 10,
         'isSelected': false,
+        'quickKey': true,
       },
       {
         'type': 'product',
@@ -80,6 +83,7 @@ class DemoStore {
         'freeProductQty': 0,
         'stock': 1,
         'isSelected': false,
+        'quickKey': true,
       },
       {
         'type': 'product',
@@ -95,6 +99,7 @@ class DemoStore {
         'freeProductQty': 1,
         'stock': 5,
         'isSelected': false,
+        'quickKey': true,
       },
       {
         'type': 'product',
@@ -110,6 +115,7 @@ class DemoStore {
         'freeProductQty': 0,
         'stock': 5,
         'isSelected': false,
+        'quickKey': true,
       },
       {
         'type': 'product',
@@ -125,6 +131,7 @@ class DemoStore {
         'freeProductQty': 0,
         'stock': 0,
         'isSelected': false,
+        'quickKey': true,
       },
   ];
 

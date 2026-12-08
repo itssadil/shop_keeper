@@ -8,6 +8,7 @@ import 'package:shopkeeper/payments/payment_methods.dart';
 import 'package:shopkeeper/payments/split_payment.dart';
 import 'package:shopkeeper/payments/split_payment_dialog.dart';
 import 'package:shopkeeper/utils/lists.dart';
+import 'package:shopkeeper/widgets/checkout_footer.dart';
 import 'package:shopkeeper/utils/product_pricing_helper.dart';
 import 'package:shopkeeper/theme/app_theme.dart';
 
@@ -25,6 +26,14 @@ class CartSummaryCard extends StatefulWidget {
   /// Pays with several tenders.
   final void Function(List<TenderPart> tenders)? onCompleteSplitSale;
 
+  /// The wide Sell screen's cart panel: [header] (the cart lines) and the
+  /// payment details scroll, while subtotal, total and Charge stay pinned
+  /// at the bottom ([CheckoutFooter]). Needs a bounded height.
+  final bool panel;
+
+  /// Scrolls above the details in [panel] mode.
+  final Widget? header;
+
   const CartSummaryCard({
     super.key,
     required this.subtotal,
@@ -34,6 +43,8 @@ class CartSummaryCard extends StatefulWidget {
     this.onCartUpdated,
     required this.onCompleteSale,
     this.onCompleteSplitSale,
+    this.panel = false,
+    this.header,
   });
 
   @override
@@ -309,147 +320,181 @@ class _CartSummaryCardState extends State<CartSummaryCard> {
         ? (parsedTendered - widget.grandTotal)
         : 0.0;
 
+    final List<Widget> details = [
+      CustomTexts.titleText(
+        title: 'Order Summary',
+        fontSize: 15,
+        isLightColor: false,
+      ),
+      const SizedBox(height: 10),
+      Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: p.surfaceAlt,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: p.border),
+        ),
+        child: Column(
+          children: [
+            // In the panel the pinned footer shows subtotal and total.
+            if (!widget.panel)
+              _buildAmountRow(
+                label: 'Subtotal',
+                value: '$currency${widget.subtotal.toStringAsFixed(2)}',
+              ),
+            _buildAmountRow(
+              label: 'Discounts',
+              value:
+                  '${widget.discounts > 0 ? '-' : ''}'
+                  '$currency${widget.discounts.toStringAsFixed(2)}',
+              valueColor: widget.discounts > 0 ? p.success : null,
+            ),
+            ..._memberDiscountRows(currency),
+            _buildAmountRow(
+              label: ProductPricingHelper.taxLineLabel(
+                Amounts.defaultTax,
+                included: Amounts.taxIncluded,
+                word: 'Tax',
+              ),
+              value: '$currency${widget.tax.toStringAsFixed(2)}',
+            ),
+            if (!widget.panel) ...[
+              const Divider(height: 14),
+              _buildAmountRow(
+                label: 'GRAND TOTAL',
+                value: '$currency${widget.grandTotal.toStringAsFixed(2)}',
+                isBold: true,
+                fontSize: 16,
+              ),
+            ],
+          ],
+        ),
+      ),
+      if (ineligibleMsgs.isNotEmpty) ...[
+        const SizedBox(height: 8),
+        ...ineligibleMsgs.map(
+          (msg) => Padding(
+            padding: const EdgeInsets.only(bottom: 4),
+            child: Text(
+              msg,
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: p.warning,
+              ),
+            ),
+          ),
+        ),
+      ],
+      const SizedBox(height: 12),
+      _additionalDiscountPanel(currency),
+      const SizedBox(height: 14),
+      Text(
+        'Payment Method',
+        style: TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+          color: p.textMuted,
+        ),
+      ),
+      const SizedBox(height: 8),
+      Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: availableMethods.map((method) {
+          final bool selected = method == activeMethod;
+          return ChoiceChip(
+            selected: selected,
+            showCheckmark: false,
+            avatar: Icon(
+              PaymentMethods.iconFor(method),
+              size: 16,
+              color: selected ? p.onPrimary : p.primary,
+            ),
+            label: Text(method),
+            labelStyle: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: selected ? p.onPrimary : p.textPrimary,
+            ),
+            selectedColor: p.primary,
+            backgroundColor: p.surfaceAlt,
+            side: BorderSide(color: selected ? p.primary : p.border),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(8),
+            ),
+            onSelected: (_) {
+              setState(() {
+                _selectedPaymentMethod = method;
+                if (method.toLowerCase() == 'cash' && !_userEditedTendered) {
+                  _tenderedController.text = widget.grandTotal.toStringAsFixed(
+                    2,
+                  );
+                }
+              });
+            },
+          );
+        }).toList(),
+      ),
+      if (isCash) ...[
+        const SizedBox(height: 14),
+        _cashTenderedPanel(
+          currency,
+          isShortCash: isShortCash,
+          changeDue: changeDue,
+        ),
+      ],
+      if (widget.onCompleteSplitSale != null) ...[
+        const SizedBox(height: 10),
+        OutlinedButton.icon(
+          key: const Key('split-payment'),
+          onPressed: widget.grandTotal <= 0 ? null : openSplit,
+          icon: const Icon(Icons.call_split_rounded, size: 18),
+          label: const Text('Split payment'),
+        ),
+      ],
+    ];
+    // Short cash can't complete the sale.
+    final VoidCallback? complete = isShortCash
+        ? null
+        : () => widget.onCompleteSale(effectiveTendered, activeMethod);
+
+    if (widget.panel) {
+      return Column(
+        key: const Key('cart-summary-panel'),
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            child: ListView(
+              key: const Key('cart-panel-scroll'),
+              padding: const EdgeInsets.fromLTRB(14, 12, 14, 16),
+              children: [
+                ?widget.header,
+                const SizedBox(height: 12),
+                ...details,
+              ],
+            ),
+          ),
+          CheckoutFooter(
+            subtotal: widget.subtotal,
+            total: widget.grandTotal,
+            onCharge: complete,
+          ),
+        ],
+      );
+    }
+
     return SurfaceCard(
       padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          CustomTexts.titleText(
-            title: 'Order Summary',
-            fontSize: 15,
-            isLightColor: false,
-          ),
-          const SizedBox(height: 10),
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: p.surfaceAlt,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: p.border),
-            ),
-            child: Column(
-              children: [
-                _buildAmountRow(
-                  label: 'Subtotal',
-                  value: '$currency${widget.subtotal.toStringAsFixed(2)}',
-                ),
-                _buildAmountRow(
-                  label: 'Discounts',
-                  value:
-                      '${widget.discounts > 0 ? '-' : ''}'
-                      '$currency${widget.discounts.toStringAsFixed(2)}',
-                  valueColor: widget.discounts > 0 ? p.success : null,
-                ),
-                ..._memberDiscountRows(currency),
-                _buildAmountRow(
-                  label: ProductPricingHelper.taxLineLabel(
-                    Amounts.defaultTax,
-                    included: Amounts.taxIncluded,
-                    word: 'Tax',
-                  ),
-                  value: '$currency${widget.tax.toStringAsFixed(2)}',
-                ),
-                const Divider(height: 14),
-                _buildAmountRow(
-                  label: 'GRAND TOTAL',
-                  value: '$currency${widget.grandTotal.toStringAsFixed(2)}',
-                  isBold: true,
-                  fontSize: 16,
-                ),
-              ],
-            ),
-          ),
-          if (ineligibleMsgs.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            ...ineligibleMsgs.map(
-              (msg) => Padding(
-                padding: const EdgeInsets.only(bottom: 4),
-                child: Text(
-                  msg,
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                    color: p.warning,
-                  ),
-                ),
-              ),
-            ),
-          ],
-          const SizedBox(height: 12),
-          _additionalDiscountPanel(currency),
-          const SizedBox(height: 14),
-          Text(
-            'Payment Method',
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: p.textMuted,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: availableMethods.map((method) {
-              final bool selected = method == activeMethod;
-              return ChoiceChip(
-                selected: selected,
-                showCheckmark: false,
-                avatar: Icon(
-                  PaymentMethods.iconFor(method),
-                  size: 16,
-                  color: selected ? p.onPrimary : p.primary,
-                ),
-                label: Text(method),
-                labelStyle: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: selected ? p.onPrimary : p.textPrimary,
-                ),
-                selectedColor: p.primary,
-                backgroundColor: p.surfaceAlt,
-                side: BorderSide(color: selected ? p.primary : p.border),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                onSelected: (_) {
-                  setState(() {
-                    _selectedPaymentMethod = method;
-                    if (method.toLowerCase() == 'cash' &&
-                        !_userEditedTendered) {
-                      _tenderedController.text = widget.grandTotal
-                          .toStringAsFixed(2);
-                    }
-                  });
-                },
-              );
-            }).toList(),
-          ),
-          if (isCash) ...[
-            const SizedBox(height: 14),
-            _cashTenderedPanel(
-              currency,
-              isShortCash: isShortCash,
-              changeDue: changeDue,
-            ),
-          ],
-          if (widget.onCompleteSplitSale != null) ...[
-            const SizedBox(height: 10),
-            OutlinedButton.icon(
-              key: const Key('split-payment'),
-              onPressed: widget.grandTotal <= 0 ? null : openSplit,
-              icon: const Icon(Icons.call_split_rounded, size: 18),
-              label: const Text('Split payment'),
-            ),
-          ],
+          ...details,
           const SizedBox(height: 14),
           SizedBox(
             height: 46,
             child: ElevatedButton.icon(
-              onPressed: isShortCash
-                  ? null
-                  : () =>
-                        widget.onCompleteSale(effectiveTendered, activeMethod),
+              onPressed: complete,
               icon: const Icon(Icons.receipt_long),
               label: const Text('Print Receipt & Complete Sale'),
             ),

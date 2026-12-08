@@ -22,6 +22,7 @@ import 'package:shopkeeper/utils/stock_helper.dart';
 import 'package:shopkeeper/services/app_data.dart';
 import 'package:shopkeeper/widgets/cart_search_bar.dart';
 import 'package:shopkeeper/widgets/cart_summary_card.dart';
+import 'package:shopkeeper/widgets/checkout_footer.dart';
 import 'package:shopkeeper/widgets/empty_cart_placeholder.dart';
 import 'package:shopkeeper/tills/till_service.dart';
 import 'package:shopkeeper/tills/till_stamp.dart';
@@ -31,6 +32,8 @@ import 'package:shopkeeper/widgets/inline_barcode_scanner_box.dart';
 import 'package:shopkeeper/widgets/parked_carts_bar.dart';
 import 'package:shopkeeper/widgets/pos_scanner_listener.dart';
 import 'package:shopkeeper/widgets/print_receipt_widget.dart';
+import 'package:shopkeeper/widgets/responsive_nav.dart'
+    show cartPanelShare, wideLayoutFrom;
 import 'package:shopkeeper/widgets/show_products.dart';
 
 part 'home/home_checkout.dart';
@@ -285,91 +288,178 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  void _toggleCameraScanner() =>
+      setState(() => _isScanningCart = !_isScanningCart);
+
+  /// Search, member banner, card chips, camera scanner, quick keys and
+  /// parked sales: the catalogue side of the till.
+  List<Widget> _catalogue({required bool camera, bool wide = false}) {
+    final List<Map> suggestions = _nameSuggestions();
+    return [
+      CartSearchBar(
+        controller: _searchController,
+        onChanged: (value) =>
+            setState(() => _searchQuery = value.trim().toLowerCase()),
+        onSubmitted: _onSearchSubmitted,
+        onCleared: () => setState(() => _searchQuery = ''),
+        // The camera button only when this device uses the camera.
+        onScanPressed: camera ? _toggleCameraScanner : null,
+      ),
+      if (suggestions.isNotEmpty) _suggestions(suggestions),
+      if (Cart.member != null) _memberBanner(),
+      if (Membership.policy.value.purchasableTiers.isNotEmpty) _cardChips(),
+      if (_isScanningCart && camera) ...[
+        const SizedBox(height: 10),
+        InlineBarcodeScannerBox(
+          height: 220,
+          onClose: () => setState(() => _isScanningCart = false),
+          onBarcodeDetected: _scan,
+        ),
+      ],
+      // One-tap products (same rules as a scan: stock).
+      QuickKeyGrid(
+        onTap: (product) => _scan('${product['barcode'] ?? ''}'),
+        emptyHint: wide,
+      ),
+      ParkedCartsBar(
+        onCartChanged: () => setState(() {
+          _resetItems(Products.products);
+          _resetItems(Discounts.discounts);
+          _recomputeCartTotals();
+        }),
+      ),
+    ];
+  }
+
+  /// "Active Cart (N)", Select Discount and the cart lines.
+  Widget _cartLines() => ShowProducts(
+    products: Cart.cart,
+    title: 'Active Cart',
+    isForCart: true,
+    filteredCondition: _matchesCartItem,
+    onProductEdited: () => setState(() {
+      _recomputeCartTotals();
+    }),
+    onTotalsChanged: (totals) {
+      if (!mounted) return;
+      setState(() {
+        _subtotal = totals['subtotal'] ?? 0.0;
+        _discounts = totals['discounts'] ?? 0.0;
+        _tax = totals['tax'] ?? 0.0;
+        _grandTotal = totals['grandTotal'] ?? 0.0;
+        _activeCart = _countActiveCartItems();
+      });
+    },
+  );
+
+  /// Payment and completion (only with something in the cart). In [panel]
+  /// mode the cart lines scroll above it and the totals and Charge stay
+  /// pinned at the bottom.
+  Widget _summary({bool panel = false, Widget? header}) => CartSummaryCard(
+    subtotal: _subtotal,
+    discounts: _discounts,
+    tax: _tax,
+    grandTotal: _grandTotal,
+    panel: panel,
+    header: header,
+    onCartUpdated: () => setState(() {
+      _recomputeCartTotals();
+    }),
+    onCompleteSale: _completeSale,
+    onCompleteSplitSale: (parts) =>
+        _completeSale(_grandTotal, SalePayments.label(parts), tenders: parts),
+  );
+
+  /// Phones and narrow windows: everything in one scrolling column.
+  Widget _stacked({required bool camera}) => Padding(
+    key: const Key('sell-stacked'),
+    padding: const EdgeInsets.symmetric(horizontal: 16),
+    child: ListView(
+      children: [
+        ..._catalogue(camera: camera),
+        const SizedBox(height: 10),
+        _cartLines(),
+        const SizedBox(height: 10),
+        if (_activeCart > 0) _summary() else const EmptyCartPlaceholder(),
+        const SizedBox(height: 10),
+      ],
+    ),
+  );
+
+  /// Wide screens: the catalogue on the left, the cart and checkout in
+  /// their own panel on the right with the total and Charge always in
+  /// view.
+  Widget _split({required bool camera}) {
+    final p = context.pal;
+    return Row(
+      key: const Key('sell-split'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(
+          flex: ((1 - cartPanelShare) * 100).round(),
+          child: ListView(
+            key: const Key('sell-catalog-pane'),
+            padding: const EdgeInsets.fromLTRB(20, 16, 8, 20),
+            children: _catalogue(camera: camera, wide: true),
+          ),
+        ),
+        Expanded(
+          flex: (cartPanelShare * 100).round(),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(8, 16, 20, 16),
+            child: Container(
+              key: const Key('sell-cart-panel'),
+              clipBehavior: Clip.antiAlias,
+              decoration: BoxDecoration(
+                color: p.surface,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: p.border),
+                boxShadow: [
+                  BoxShadow(
+                    color: p.shadow,
+                    blurRadius: 24,
+                    offset: const Offset(0, 8),
+                  ),
+                ],
+              ),
+              child: _activeCart > 0
+                  ? _summary(panel: true, header: _cartLines())
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(
+                          child: ListView(
+                            key: const Key('cart-panel-scroll'),
+                            padding: const EdgeInsets.fromLTRB(14, 12, 14, 16),
+                            children: [
+                              _cartLines(),
+                              const EmptyCartPlaceholder(),
+                            ],
+                          ),
+                        ),
+                        const CheckoutFooter(
+                          subtotal: 0,
+                          total: 0,
+                          onCharge: null,
+                        ),
+                      ],
+                    ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final bool camera = ScannerSettings.cameraEnabled;
-    final List<Map> suggestions = _nameSuggestions();
     return PosScannerListener(
       onScan: _scan,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        child: ListView(
-          children: [
-            CartSearchBar(
-              controller: _searchController,
-              onChanged: (value) =>
-                  setState(() => _searchQuery = value.trim().toLowerCase()),
-              onSubmitted: _onSearchSubmitted,
-              // The camera button only when this device uses the camera.
-              onScanPressed: camera
-                  ? () => setState(() => _isScanningCart = !_isScanningCart)
-                  : null,
-            ),
-            if (suggestions.isNotEmpty) _suggestions(suggestions),
-            if (Cart.member != null) _memberBanner(),
-            if (Membership.policy.value.purchasableTiers.isNotEmpty)
-              _cardChips(),
-            if (_isScanningCart && camera) ...[
-              const SizedBox(height: 10),
-              InlineBarcodeScannerBox(
-                height: 220,
-                onClose: () => setState(() => _isScanningCart = false),
-                onBarcodeDetected: _scan,
-              ),
-            ],
-            // One-tap products (same rules as a scan: stock).
-            QuickKeyGrid(
-              onTap: (product) => _scan('${product['barcode'] ?? ''}'),
-            ),
-            ParkedCartsBar(
-              onCartChanged: () => setState(() {
-                _resetItems(Products.products);
-                _resetItems(Discounts.discounts);
-                _recomputeCartTotals();
-              }),
-            ),
-            const SizedBox(height: 10),
-            ShowProducts(
-              products: Cart.cart,
-              title: 'Active Cart',
-              isForCart: true,
-              filteredCondition: _matchesCartItem,
-              onProductEdited: () => setState(() {
-                _recomputeCartTotals();
-              }),
-              onTotalsChanged: (totals) {
-                if (!mounted) return;
-                setState(() {
-                  _subtotal = totals['subtotal'] ?? 0.0;
-                  _discounts = totals['discounts'] ?? 0.0;
-                  _tax = totals['tax'] ?? 0.0;
-                  _grandTotal = totals['grandTotal'] ?? 0.0;
-                  _activeCart = _countActiveCartItems();
-                });
-              },
-            ),
-            const SizedBox(height: 10),
-            if (_activeCart > 0)
-              CartSummaryCard(
-                subtotal: _subtotal,
-                discounts: _discounts,
-                tax: _tax,
-                grandTotal: _grandTotal,
-                onCartUpdated: () => setState(() {
-                  _recomputeCartTotals();
-                }),
-                onCompleteSale: _completeSale,
-                onCompleteSplitSale: (parts) => _completeSale(
-                  _grandTotal,
-                  SalePayments.label(parts),
-                  tenders: parts,
-                ),
-              )
-            else
-              const EmptyCartPlaceholder(),
-            const SizedBox(height: 10),
-          ],
-        ),
+      child: LayoutBuilder(
+        builder: (context, c) => c.maxWidth >= wideLayoutFrom
+            ? _split(camera: camera)
+            : _stacked(camera: camera),
       ),
     );
   }

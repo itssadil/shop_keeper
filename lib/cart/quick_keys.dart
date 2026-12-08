@@ -45,19 +45,23 @@ class QuickKeys {
   }
 }
 
-/// The grid of quick keys on the till. Hidden when there are none.
+/// The grid of quick keys on the till. With none: nothing, or with
+/// [emptyHint] a short note on how to add them (the wide till's catalogue
+/// side would otherwise be blank).
 class QuickKeyGrid extends StatelessWidget {
-  const QuickKeyGrid({super.key, required this.onTap});
+  const QuickKeyGrid({super.key, required this.onTap, this.emptyHint = false});
 
   /// A key was tapped (the till adds the product with its usual rules).
   final void Function(Map product) onTap;
+
+  final bool emptyHint;
 
   /// Each key's height: room for the photo and two lines of name and price.
   static const double tileHeight = 100;
 
   /// Over each key's photo: light at the top (the photo shows), dark from
-  /// the middle down where the name and price sit, so white text keeps
-  /// WCAG AA contrast even over a white photo.
+  /// the middle down where the name sits, so white text keeps WCAG AA
+  /// contrast even over a white photo.
   static const LinearGradient scrim = LinearGradient(
     begin: Alignment.topCenter,
     end: Alignment.bottomCenter,
@@ -70,10 +74,20 @@ class QuickKeyGrid extends StatelessWidget {
     ],
   );
 
+  /// The price pill: near-opaque white with near-black text, so it reads
+  /// the same over any photo.
+  static const Color pricePillColor = Color(0xF7FFFFFF);
+  static const Color pricePillTextColor = Color(0xFF111827);
+
+  /// The key's 1px inner edge.
+  static const Color innerEdgeColor = Color(0x33FFFFFF);
+
   @override
   Widget build(BuildContext context) {
     final List<Map> keys = QuickKeys.products();
-    if (keys.isEmpty) return const SizedBox.shrink();
+    if (keys.isEmpty) {
+      return emptyHint ? const _NoQuickKeys() : const SizedBox.shrink();
+    }
     final String cur = Currencies.selectedSymbol;
     return Padding(
       padding: const EdgeInsets.only(top: 10),
@@ -111,9 +125,65 @@ class QuickKeyGrid extends StatelessWidget {
   }
 }
 
+/// No quick keys yet: where to add them.
+class _NoQuickKeys extends StatelessWidget {
+  const _NoQuickKeys();
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.pal;
+    return Padding(
+      padding: const EdgeInsets.only(top: 14),
+      child: Container(
+        key: const Key('quick-keys-empty'),
+        padding: const EdgeInsets.all(18),
+        decoration: BoxDecoration(
+          color: p.surface,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: p.border),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 44,
+              height: 44,
+              decoration: BoxDecoration(
+                color: p.primarySoft,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Icon(Icons.grid_view_rounded, color: p.primary),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'No quick keys yet',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      color: p.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    'In Products, edit an item and turn on "Quick key on the '
+                    'till" to sell it here with one tap.',
+                    style: TextStyle(fontSize: 12.5, color: p.textMuted),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 /// One quick key: the product photo (or the placeholder) fills the tile,
-/// with a dark scrim along the bottom so the white name and price read
-/// over any photo, light, dark or busy.
+/// with a dark scrim along the bottom so the white name reads over any
+/// photo; the price floats in a white pill at the top-right.
 class _QuickKeyTile extends StatelessWidget {
   const _QuickKeyTile({
     required this.product,
@@ -157,8 +227,11 @@ class _QuickKeyTile extends StatelessWidget {
     return Material(
       key: Key('quick-key-tile-$code'),
       color: out ? p.surfaceAlt : p.primarySoft,
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: BorderRadius.circular(radius),
       clipBehavior: Clip.antiAlias,
+      // Soft lift so the keys feel like buttons.
+      elevation: 2,
+      shadowColor: Colors.black.withValues(alpha: 0.35),
       child: Stack(
         fit: StackFit.expand,
         children: [
@@ -167,58 +240,53 @@ class _QuickKeyTile extends StatelessWidget {
             key: Key('quick-key-scrim-$code'),
             decoration: const BoxDecoration(gradient: QuickKeyGrid.scrim),
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(6, 6, 6, 6),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                Text(
-                  '${product['name']}',
-                  key: Key('quick-key-name-$code'),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    fontSize: 12,
-                    height: 1.2,
-                    fontWeight: FontWeight.w800,
-                    color: Colors.white,
-                    shadows: _textShadow,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                if (out)
-                  Container(
+          // The name, bold white along the bottom-left.
+          Positioned(
+            left: 8,
+            right: 8,
+            bottom: 7,
+            child: Text(
+              '${product['name']}',
+              key: Key('quick-key-name-$code'),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.left,
+              style: const TextStyle(
+                fontSize: 12.5,
+                height: 1.2,
+                fontWeight: FontWeight.w800,
+                color: Colors.white,
+                shadows: _textShadow,
+              ),
+            ),
+          ),
+          // The price (or "Out of stock") as a floating pill, top-right.
+          Positioned(
+            top: 6,
+            right: 6,
+            child: out
+                ? _pill(
                     key: Key('quick-key-out-$code'),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 6,
-                      vertical: 1,
-                    ),
-                    decoration: BoxDecoration(
-                      color: p.danger,
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: const Text(
-                      'Out of stock',
-                      style: TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w700,
-                        color: Colors.white,
-                      ),
-                    ),
+                    text: 'Out of stock',
+                    background: p.danger,
+                    foreground: Colors.white,
                   )
-                else
-                  Text(
-                    '$currency${ProductPricingHelper.toDouble(product['price']).toStringAsFixed(2)}',
+                : _pill(
                     key: Key('quick-key-price-$code'),
-                    style: const TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w700,
-                      color: Colors.white,
-                      shadows: _textShadow,
-                    ),
+                    text:
+                        '$currency${ProductPricingHelper.toDouble(product['price']).toStringAsFixed(2)}',
+                    background: QuickKeyGrid.pricePillColor,
+                    foreground: QuickKeyGrid.pricePillTextColor,
                   ),
-              ],
+          ),
+          // A 1px translucent inner edge, crisp over any photo.
+          IgnorePointer(
+            child: DecoratedBox(
+              key: Key('quick-key-edge-$code'),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(radius),
+                border: Border.all(color: QuickKeyGrid.innerEdgeColor),
+              ),
             ),
           ),
           // On top, so the tap ripple shows over the photo.
@@ -230,6 +298,38 @@ class _QuickKeyTile extends StatelessWidget {
       ),
     );
   }
+
+  static const double radius = 12;
+
+  static Widget _pill({
+    required Key key,
+    required String text,
+    required Color background,
+    required Color foreground,
+  }) => Container(
+    key: key,
+    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+    decoration: BoxDecoration(
+      color: background,
+      borderRadius: BorderRadius.circular(10),
+      boxShadow: const [
+        BoxShadow(
+          color: Color(0x40000000),
+          blurRadius: 4,
+          offset: Offset(0, 1),
+        ),
+      ],
+    ),
+    child: Text(
+      text,
+      maxLines: 1,
+      style: TextStyle(
+        fontSize: 11,
+        fontWeight: FontWeight.w800,
+        color: foreground,
+      ),
+    ),
+  );
 }
 
 /// The "Quick key" switch for the product forms.

@@ -11,6 +11,8 @@ import 'package:shopkeeper/services/store_profile.dart';
 import 'package:shopkeeper/theme/app_theme.dart';
 import 'package:shopkeeper/tills/till_dialogs.dart';
 import 'package:shopkeeper/tills/till_service.dart';
+import 'package:shopkeeper/widgets/header_status_pills.dart';
+import 'package:shopkeeper/widgets/responsive_nav.dart';
 import 'package:shopkeeper/widgets/stock_alerts_button.dart';
 import 'package:shopkeeper/widgets/store_logo.dart';
 
@@ -81,7 +83,9 @@ class _BottomNavBarState extends State<BottomNavBar> {
   @override
   Widget build(BuildContext context) {
     final p = context.pal;
-    return Scaffold(
+    return ResponsiveNavScaffold(
+      selectedIndex: _selectedIndex,
+      onSelect: _onItemTapped,
       appBar: AppBar(
         titleSpacing: 16,
         title: Row(
@@ -112,6 +116,9 @@ class _BottomNavBarState extends State<BottomNavBar> {
           ],
         ),
         actions: [
+          // This device's till and the cloud sync state.
+          const HeaderStatusPills(),
+          const SizedBox(width: 4),
           // Out-of-stock and low-stock products, from any tab.
           StockAlertsButton(onOpenProducts: () => _onItemTapped(3)),
           const SizedBox(width: 4),
@@ -125,37 +132,6 @@ class _BottomNavBarState extends State<BottomNavBar> {
               ],
             )
           : _buildCurrentScreen(),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _selectedIndex,
-        onDestinationSelected: _onItemTapped,
-        destinations: const <NavigationDestination>[
-          NavigationDestination(
-            icon: Icon(Icons.point_of_sale_outlined),
-            selectedIcon: Icon(Icons.point_of_sale_rounded),
-            label: 'Sell',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.receipt_long_outlined),
-            selectedIcon: Icon(Icons.receipt_long_rounded),
-            label: 'History',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.account_balance_wallet_outlined),
-            selectedIcon: Icon(Icons.account_balance_wallet_rounded),
-            label: 'Cash',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.inventory_2_outlined),
-            selectedIcon: Icon(Icons.inventory_2_rounded),
-            label: 'Products',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.person_outline_rounded),
-            selectedIcon: Icon(Icons.person_rounded),
-            label: 'Profile',
-          ),
-        ],
-      ),
     );
   }
 }
