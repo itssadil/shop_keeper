@@ -50,6 +50,21 @@ class ProductImages {
     );
   }
 
+  /// Where a cart line's photo comes from: the catalogue product with the
+  /// same barcode (its current photo, even if it changed after the item was
+  /// put in the cart), else the line itself (it was copied from the
+  /// product, so it carries the photo it had then).
+  static Map photoSourceFor(Map line, {Iterable? catalogue}) {
+    final String barcode = line['barcode']?.toString().trim() ?? '';
+    if (barcode.isEmpty) return line;
+    for (final dynamic p in catalogue ?? Products.products) {
+      if (p is Map && (p['barcode']?.toString().trim() ?? '') == barcode) {
+        return p;
+      }
+    }
+    return line;
+  }
+
   /// Records an uploaded photo on [product].
   static void set(Map product, DriveImageRef ref, {DateTime? at}) {
     product[idKey] = ref.id;

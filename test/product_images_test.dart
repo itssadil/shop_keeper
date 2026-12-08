@@ -9,12 +9,14 @@ import 'package:image/image.dart' as img;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shopkeeper/data_manager/data_cleanup.dart';
 import 'package:shopkeeper/data_manager/storage_usage.dart';
+import 'package:shopkeeper/members/membership.dart';
 import 'package:shopkeeper/products/drive_images.dart';
 import 'package:shopkeeper/products/image_storage_card.dart';
 import 'package:shopkeeper/products/product_categories.dart';
 import 'package:shopkeeper/products/product_image_file.dart';
 import 'package:shopkeeper/products/product_image_widgets.dart';
 import 'package:shopkeeper/products/product_images.dart';
+import 'package:shopkeeper/screens/home_screen.dart';
 import 'package:shopkeeper/services/auth_service.dart';
 import 'package:shopkeeper/services/local_store.dart';
 import 'package:shopkeeper/services/store_profile.dart';
@@ -209,6 +211,7 @@ Future<void> pumpPage(
   WidgetTester tester,
   Widget child, {
   Size size = const Size(600, 1600),
+  bool settle = true,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1.0;
@@ -220,7 +223,11 @@ Future<void> pumpPage(
       home: Scaffold(body: child),
     ),
   );
-  await tester.pumpAndSettle();
+  if (settle) {
+    await tester.pumpAndSettle();
+  } else {
+    await tester.pump(const Duration(milliseconds: 300));
+  }
 }
 
 Finder field(String labelStart) => find.byWidgetPredicate(
@@ -748,12 +755,13 @@ void main() {
       expect(find.byKey(const Key('product-image-error')), findsOneWidget);
     });
 
-    testWidgets('no thumbnail on discount rows or cart lines', (tester) async {
+    testWidgets('no thumbnail on discount rows or membership card lines', (
+      tester,
+    ) async {
       await pumpPage(
         tester,
         Column(
           children: [
-            card(item('Tea', '1'), cart: true),
             card({
               'type': 'discount',
               'name': '10% off',
@@ -761,11 +769,151 @@ void main() {
               'discountType': 'percentages',
               'discountValue': 10,
             }, discount: true),
+            card(Membership.cardLine(MemberTier.gold), cart: true),
           ],
         ),
         size: const Size(360, 600),
       );
       expect(find.byKey(const Key('product-thumbnail')), findsNothing);
+    });
+  });
+
+  group('Sell screen: photos on cart lines', () {
+    final Finder search = find.byKey(const ValueKey('cart-search'));
+
+    /// Scans [barcode] into the cart like a scanner (text + Enter).
+    Future<void> scan(WidgetTester tester, String barcode) async {
+      await tester.enterText(search, barcode);
+      await tester.pump();
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump(const Duration(milliseconds: 300));
+    }
+
+    Finder lineOf(String name) => find.ancestor(
+      of: find.textContaining(name),
+      matching: find.byType(ProductListTileCard),
+    );
+
+    String? photoUrlIn(WidgetTester tester, Finder line) {
+      final Finder net = find.descendant(
+        of: line,
+        matching: find.byKey(const Key('product-image-network')),
+      );
+      if (net.evaluate().isEmpty) return null;
+      final Image image = tester.widget<Image>(net);
+      return ((image.image as ResizeImage).imageProvider as NetworkImage).url;
+    }
+
+    Future<void> sell(WidgetTester tester, Size size) async {
+      final Map<String, dynamic> tea = item('Green Tea', '11111111')
+        ..['discountValue'] = 10;
+      ProductImages.set(
+        tea,
+        const DriveImageRef(id: 'tea-photo', name: '11111111.jpg'),
+      );
+      Products.products.addAll([tea, item('Bread', '22222222')]);
+      await pumpPage(tester, const HomeScreen(), size: size, settle: false);
+      await scan(tester, '11111111');
+      await scan(tester, '22222222');
+    }
+
+    for (final (String label, Size size) in const [
+      ('mobile', Size(360, 1400)),
+      ('tablet', Size(768, 1400)),
+      ('desktop', Size(1280, 1400)),
+    ]) {
+      testWidgets('$label: a carted product shows its Drive photo, one '
+          'without a photo a placeholder, both compact', (tester) async {
+        await sell(tester, size);
+        expect(tester.takeException(), isNull);
+
+        final Finder tea = lineOf('Green Tea');
+        final Finder bread = lineOf('Bread');
+        expect(tea, findsOneWidget);
+        expect(bread, findsOneWidget);
+        expect(photoUrlIn(tester, tea), contains('id=tea-photo'));
+        expect(
+          find.descendant(
+            of: bread,
+            matching: find.byKey(const Key('product-image-none')),
+          ),
+          findsOneWidget,
+        );
+
+        // 40 px, left of the name; the price and cart button still fit.
+        for (final Finder line in [tea, bread]) {
+          final Finder thumb = find.descendant(
+            of: line,
+            matching: find.byKey(const Key('cart-line-thumbnail')),
+          );
+          expect(thumb, findsOneWidget);
+          expect(tester.getSize(thumb), const Size(40, 40));
+          final Rect card = tester.getRect(line);
+          expect(tester.getRect(thumb).top, greaterThan(card.top));
+          expect(tester.getRect(thumb).bottom, lessThan(card.bottom));
+          expect(card.right, lessThanOrEqualTo(size.width));
+        }
+        final Rect thumb = tester.getRect(
+          find.descendant(
+            of: tea,
+            matching: find.byKey(const Key('cart-line-thumbnail')),
+          ),
+        );
+        expect(
+          thumb.right,
+          lessThan(tester.getRect(find.text('Green Tea (x1)')).left),
+        );
+        // The discount line is still shown on the photo's row.
+        expect(
+          find.descendant(of: tea, matching: find.textContaining('10% OFF')),
+          findsOneWidget,
+        );
+        await tester.pump(const Duration(seconds: 5));
+      });
+    }
+
+    testWidgets('the cart shows the product\'s current photo (changed '
+        'after it was carted); quantities still work', (tester) async {
+      await sell(tester, const Size(600, 1400));
+      expect(photoUrlIn(tester, lineOf('Green Tea')), contains('id=tea-photo'));
+
+      // A new photo on another device / in Edit Product.
+      ProductImages.set(
+        Products.products.first as Map,
+        const DriveImageRef(id: 'new-photo', name: '11111111.jpg'),
+      );
+      await scan(tester, '11111111'); // quantity 2, cart rebuilds
+      expect(photoUrlIn(tester, lineOf('Green Tea')), contains('id=new-photo'));
+      expect(find.text('Green Tea (x2)'), findsOneWidget);
+      // The cart line itself is unchanged apart from the quantity.
+      final Map line = Cart.cart.firstWhere(
+        (c) => c is Map && c['barcode'] == '11111111',
+      ) as Map;
+      expect(line['quantity'], 2);
+      await tester.pump(const Duration(seconds: 5));
+    });
+
+    test('photo source: the catalogue product by barcode, else the line', () {
+      final Map<String, dynamic> withPhoto = item('Tea', '1')
+        ..[ProductImages.idKey] = 'cat';
+      final Map<String, dynamic> line = item('Tea', '1')
+        ..[ProductImages.idKey] = 'old';
+      expect(
+        ProductImages.idOf(
+          ProductImages.photoSourceFor(line, catalogue: [withPhoto]),
+        ),
+        'cat',
+      );
+      // Deleted from the catalogue: the line's own (copied) photo.
+      expect(
+        ProductImages.idOf(ProductImages.photoSourceFor(line, catalogue: [])),
+        'old',
+      );
+      final Map<String, dynamic> manual = {'name': 'Misc', 'price': 1};
+      expect(
+        ProductImages.photoSourceFor(manual, catalogue: [withPhoto]),
+        same(manual),
+      );
     });
   });
 

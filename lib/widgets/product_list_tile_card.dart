@@ -1,6 +1,7 @@
 import 'package:shopkeeper/members/membership.dart';
 import 'package:flutter/material.dart';
 import 'package:shopkeeper/products/product_image_widgets.dart';
+import 'package:shopkeeper/products/product_images.dart';
 import 'package:shopkeeper/theme/app_widgets.dart';
 import 'package:shopkeeper/utils/currencies.dart';
 import 'package:shopkeeper/utils/custom_texts.dart';
@@ -202,11 +203,20 @@ class ProductListTileCard extends StatelessWidget {
         onTap: onTap,
         child: Row(
           children: [
-            // The product photo (Products list / search), a placeholder
-            // when there is none. Not on discounts or cart lines.
+            // The product photo, a placeholder when there is none. Products
+            // list / search: 48 px. Sell cart: a smaller 40 px (the line's
+            // current catalogue photo), so quantity and discount lines stay
+            // roomy. Not on discounts or membership card lines.
             if (!isDiscount && !isForCart) ...[
               ProductThumbnail(product: item as Map, size: 48),
               const SizedBox(width: 12),
+            ] else if (!isDiscount && !Membership.isCardLine(item)) ...[
+              ProductThumbnail(
+                key: const Key('cart-line-thumbnail'),
+                product: ProductImages.photoSourceFor(item as Map),
+                size: 40,
+              ),
+              const SizedBox(width: 10),
             ],
             Expanded(
               child: Column(
