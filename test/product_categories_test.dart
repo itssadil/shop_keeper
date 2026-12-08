@@ -317,7 +317,7 @@ void main() {
         );
         final Finder icon = find.descendant(
           of: tile,
-          matching: find.byIcon(Icons.category_outlined),
+          matching: find.byIcon(Icons.label_rounded),
         );
         expect(icon, findsOneWidget);
         expect(tester.getSize(icon).width, greaterThan(0));
@@ -343,6 +343,31 @@ void main() {
         expect(row.last.right, lessThanOrEqualTo(size.width));
       });
     }
+
+    testWidgets('its icon is a plain Material glyph from the built-in font, '
+        'like the tiles beside it', (tester) async {
+      await pumpPage(
+        tester,
+        const ProductsScreen(),
+        size: const Size(1280, 1400),
+      );
+      Icon iconOf(int i) => tester.widget<Icon>(
+        find.descendant(
+          of: find.byKey(Key('products-action-$i')),
+          matching: find.byType(Icon),
+        ),
+      );
+      final IconData categories = iconOf(7).icon!;
+      expect(categories, Icons.label_rounded);
+      for (final int i in [4, 5, 6]) {
+        final IconData other = iconOf(i).icon!;
+        expect(categories.fontFamily, other.fontFamily);
+        expect(categories.fontPackage, other.fontPackage);
+      }
+      expect(categories.fontFamily, 'MaterialIcons');
+      expect(categories.fontPackage, isNull);
+      expect(categories.codePoint, isNonZero);
+    });
   });
 
   group('Categories sorted A–Z (ignoring case)', () {
