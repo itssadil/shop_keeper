@@ -200,6 +200,12 @@ class _MembersScreenState extends State<MembersScreen> {
               onPressed: () => showMemberCardSheet(context, m),
             ),
             IconButton(
+              key: Key('member-barcode-${m['barcode']}'),
+              tooltip: 'Print barcode',
+              icon: const Icon(Icons.qr_code_2_rounded),
+              onPressed: () => showMemberBarcodeSheet(context, m),
+            ),
+            IconButton(
               key: Key('freeze-${m['barcode']}'),
               tooltip: status.isFrozen ? 'Unfreeze' : 'Freeze',
               icon: Icon(

@@ -50,6 +50,21 @@ Future<void> showMemberCardSheet(BuildContext context, Map member) {
   );
 }
 
+/// Opens Print barcode for [member]: a plain label with the member's name
+/// and `m-` card barcode (with its number, no price), printed like a
+/// product's label on this device's printer. [printer] replaces the
+/// printer in tests.
+Future<void> showMemberBarcodeSheet(
+  BuildContext context,
+  Map member, {
+  LabelPrinter? printer,
+}) => showPrintBarcodeSheet(
+  context,
+  name: member['name']?.toString() ?? '',
+  barcode: member['barcode']?.toString() ?? '',
+  printer: printer,
+);
+
 /// A membership card on screen, always in credit-card proportions
 /// (ISO/IEC 7810 ID-1, 85.6 × 54 mm) on phones and laptops alike, at most
 /// [maxWidth] wide and centred:
