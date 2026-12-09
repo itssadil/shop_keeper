@@ -78,7 +78,6 @@ body {
 .label { break-inside: avoid; page-break-inside: avoid; text-align: center;
   padding: 2mm 0 4mm; }
 .label .name { font-weight: bold; font-size: 10pt; }
-.label .caption { font-size: 9pt; }
 .card { break-inside: avoid; page-break-inside: avoid; margin: 0 0 6mm; }
 .card img { display: block; width: 85.6mm; max-width: 100%; height: auto; }
 ''';
@@ -194,11 +193,10 @@ body {
     return _page('Receipt', paper, b.toString(), copies: copies);
   }
 
-  /// [copies] plain barcode labels: name, caption, barcode with its number.
+  /// [copies] plain barcode labels: name, then the barcode with its number.
   static String labels(BarcodeLabel label, int copies, PaperWidth paper) {
     final String one =
         '<div class="label"><div class="name">${esc(label.name)}</div>'
-        '${label.caption.isEmpty ? '' : '<div class="caption">${esc(label.caption)}</div>'}'
         '<div class="code">${barcodeSvg(label.barcode)}</div></div>';
     final int n = copies.clamp(1, BarcodeLabel.maxCopies);
     return _page('Barcode ${label.barcode}', paper, one * n);

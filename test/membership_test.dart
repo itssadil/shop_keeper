@@ -272,6 +272,16 @@ void main() {
       await tester.tap(find.byKey(const Key('print-barcode-button')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('print-barcode-sheet')), findsOneWidget);
+      // Name and barcode only: the price is not on the label.
+      final Finder sheet = find.byKey(const Key('print-barcode-sheet'));
+      expect(
+        find.descendant(of: sheet, matching: find.text('Soap')),
+        findsWidgets,
+      );
+      expect(
+        find.descendant(of: sheet, matching: find.textContaining('10')),
+        findsNothing,
+      );
       expect(
         tester
             .widget<TextField>(find.byKey(const Key('print-count')))

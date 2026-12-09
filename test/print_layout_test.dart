@@ -63,7 +63,6 @@ ReceiptData receipt({int items = 3}) => ReceiptData(
 const BarcodeLabel banana = BarcodeLabel(
   name: 'Banana',
   barcode: '8901000000123',
-  caption: '£0.30',
 );
 
 /// Each page's MediaBox [width, height] in points, in order.
@@ -494,7 +493,7 @@ void main() {
       expect(RegExp('class="label"').allMatches(html), hasLength(3));
       expect(RegExp('<svg viewBox=').allMatches(html), hasLength(3));
       expect(html, contains('Banana'));
-      expect(html, contains('£0.30'));
+      expect(html, isNot(contains('£')));
       expect(html, contains('8901000000123'));
       expect(html, isNot(contains('rotate')));
       expect(html, contains('break-inside: avoid'));

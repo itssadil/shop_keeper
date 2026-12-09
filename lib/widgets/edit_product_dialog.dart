@@ -579,9 +579,6 @@ class _EditProductDialogState extends State<EditProductDialog> {
                     context,
                     name: nameController.text.trim(),
                     barcode: product['barcode'].toString(),
-                    caption: isDiscount
-                        ? ''
-                        : '${Currencies.selectedSymbol}${priceController.text.trim()}',
                   ),
                   icon: const Icon(Icons.qr_code_2_rounded, size: 18),
                   label: Text('Print barcode (${product['barcode']})'),

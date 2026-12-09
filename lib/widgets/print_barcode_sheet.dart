@@ -18,7 +18,6 @@ Future<void> showPrintBarcodeSheet(
   BuildContext context, {
   required String name,
   required String barcode,
-  String caption = '',
   MemberCardInfo? card,
   LabelPrinter? printer,
 }) {
@@ -29,7 +28,6 @@ Future<void> showPrintBarcodeSheet(
       label: BarcodeLabel(
         name: name,
         barcode: barcode,
-        caption: caption,
         card: card,
       ),
       printer: printer,
@@ -135,11 +133,6 @@ class _PrintBarcodeSheetState extends State<PrintBarcodeSheet> {
                       fontWeight: FontWeight.w700,
                     ),
                   ),
-                  if (widget.label.caption.isNotEmpty)
-                    Text(
-                      widget.label.caption,
-                      style: const TextStyle(color: Colors.black87),
-                    ),
                   const SizedBox(height: 6),
                   if (hasCode)
                     BarcodeWidget(

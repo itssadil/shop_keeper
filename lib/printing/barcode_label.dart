@@ -109,22 +109,18 @@ class MemberCardInfo {
 }
 
 /// A barcode label: a product, discount or membership card's barcode with
-/// its name (and price, for products) above it. With [card] set it prints
+/// its name above it (no price). With [card] set it prints
 /// as a membership card instead.
 @immutable
 class BarcodeLabel {
   const BarcodeLabel({
     required this.name,
     required this.barcode,
-    this.caption = '',
     this.card,
   });
 
   final String name;
   final String barcode;
-
-  /// Extra line under the name (e.g. the price).
-  final String caption;
 
   /// Membership card details, when this label is a member's card.
   final MemberCardInfo? card;
@@ -340,7 +336,7 @@ pw.Widget _pdfMemberCard(MemberCardInfo c, pw.Font? brandFont) {
 /// Height of a plain label's barcode bars.
 const double labelBarcodeHeight = 14 * PdfPageFormat.mm;
 
-/// A plain label, [width] wide: the name, the caption, then the barcode at
+/// A plain label, [width] wide: the name, then the barcode at
 /// [barcodeWidth] (upright, never wider than the label) with its number.
 pw.Widget _pdfLabel(
   BarcodeLabel label, {
@@ -357,12 +353,6 @@ pw.Widget _pdfLabel(
         textAlign: pw.TextAlign.center,
         style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold),
       ),
-      if (label.caption.isNotEmpty)
-        pw.Text(
-          _pdfSafe(label.caption),
-          textAlign: pw.TextAlign.center,
-          style: const pw.TextStyle(fontSize: 9),
-        ),
       pw.SizedBox(height: 4),
       pw.BarcodeWidget(
         barcode: pw.Barcode.code128(),
@@ -515,7 +505,6 @@ Uint8List buildEscPosLabels(
       p.bold(true);
       p.text(label.name);
       p.bold(false);
-      if (label.caption.isNotEmpty) p.text(label.caption);
       p.barcode128(label.barcode);
     }
     p.cut();
