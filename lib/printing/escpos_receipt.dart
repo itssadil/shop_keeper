@@ -1,18 +1,23 @@
+import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:barcode/barcode.dart';
 import 'package:flutter/foundation.dart';
 
 import 'package:shopkeeper/printing/receipt_data.dart';
 
 /// Paper roll width for thermal printers.
 enum PaperWidth {
-  mm58(32),
-  mm80(48);
+  mm58(32, 384),
+  mm80(48, 576);
 
-  const PaperWidth(this.columns);
+  const PaperWidth(this.columns, this.dots);
 
   /// Characters per line in the printer's normal font.
   final int columns;
+
+  /// Dots across the print head at 203 dpi (48 mm / 72 mm printable).
+  final int dots;
 }
 
 /// Small ESC/POS command builder. Works with the common Epson-compatible
@@ -58,74 +63,141 @@ class EscPosBuilder {
 
   void feed([int lines = 1]) => _out.add([_esc, 0x64, lines]);
 
-  /// CODE128 data for GS k 73, with code-set selectors ("{B" text, "{C"
-  /// two digits per symbol). Every run of digits worth packing goes in set
-  /// C: 4+ digits at the start or end, 6+ in the middle (where switching in
-  /// and out costs two symbols); an odd run leaves one digit in set B.
-  /// That roughly halves the width of numbers, so receipt barcodes like
-  /// `0912261405K7Q20003`, product codes like `P-26120914053207` and
-  /// `d-`/`m-` codes all fit a 58 mm head (384 dots) at a scannable module
-  /// width.
+  /// Dots per CODE128 module (0.25 mm at 203 dpi) and bar height.
+  static const int moduleDots = 2;
+  static const int barcodeHeightDots = 60;
+
+  /// GS k 73 (CODE128) data in ONE code set: "{C" for an even number of
+  /// digits only, otherwise "{B" (a literal "{" is sent as "{{").
+  ///
+  /// The ESC/POS spec allows switching sets inside the data ("{C" … "{B"),
+  /// but shop printers such as the Goojprt PT-210 drop the switch symbol
+  /// from the bars: `261209XFSQ004` scanned as `26120956382149161620`
+  /// (the set-B letters read back as set-C digit pairs). One code set,
+  /// chosen up front, is what every printer gets right.
   @visibleForTesting
   static List<int> code128Payload(String data) {
-    final int n = data.length;
-    // Set C ranges [from, to), each an even number of digits.
-    final List<(int, int)> packed = [];
-    int i = 0;
-    while (i < n) {
-      if (!_isDigit(data.codeUnitAt(i))) {
-        i++;
-        continue;
-      }
-      final int s = i;
-      while (i < n && _isDigit(data.codeUnitAt(i))) {
-        i++;
-      }
-      final int e = i;
-      final bool atStart = s == 0, atEnd = e == n;
-      if (e - s < (atStart || atEnd ? 4 : 6)) continue;
-      if ((e - s).isOdd) {
-        // Keep the odd digit in set B next to the text it sits beside.
-        packed.add(atStart && !atEnd ? (s, e - 1) : (s + 1, e));
-      } else {
-        packed.add((s, e));
-      }
+    if (data.isNotEmpty &&
+        data.length.isEven &&
+        data.codeUnits.every(_isDigit)) {
+      return [
+        0x7B, 0x43, // {C
+        for (int j = 0; j < data.length; j += 2)
+          int.parse(data.substring(j, j + 2)),
+      ];
     }
-    final List<int> out = [];
-    int at = 0;
-    void text(int to) {
-      if (to <= at) return;
-      out
-        ..addAll([0x7B, 0x42]) // {B
-        ..addAll(encode(data.substring(at, to)));
-      at = to;
-    }
+    return [
+      0x7B, 0x42, // {B
+      for (final int c in encode(data)) ...(c == 0x7B ? [0x7B, 0x7B] : [c]),
+    ];
+  }
 
-    for (final (int from, int to) in packed) {
-      text(from);
-      out.addAll([0x7B, 0x43]); // {C
-      for (int j = from; j < to; j += 2) {
-        out.add(int.parse(data.substring(j, j + 2)));
-      }
-      at = to;
+  /// Modules the printer draws for [payload]: start, one symbol per set-B
+  /// character or set-C pair, check (11 modules each), stop (13).
+  @visibleForTesting
+  static int code128PayloadModules(List<int> payload) {
+    int symbols = 0;
+    for (int i = 2; i < payload.length; i++) {
+      if (payload[i] == 0x7B) i++; // "{{" is one "{"
+      symbols++;
     }
-    text(n);
-    return out;
+    return (symbols + 2) * 11 + 13;
+  }
+
+  /// Set B holds printable ASCII only.
+  static bool _nativeOk(List<int> payload) =>
+      payload[1] == 0x43 || payload.skip(2).every((c) => c >= 0x20 && c < 0x7F);
+
+  /// How [data] prints on a head [maxDots] wide: with the printer's own
+  /// CODE128 (one code set) when that fits, else as an image of the bars
+  /// drawn by the same encoder as the PDF, web and on-screen barcodes
+  /// (which packs digits two to a bar, so `P-` codes fit 58 mm).
+  /// [dots] is the barcode's printed width; 0 when it can't be drawn.
+  @visibleForTesting
+  static ({bool native, int dots}) barcodePlan(String data, int maxDots) {
+    final List<int> payload = code128Payload(data);
+    final int nativeDots = code128PayloadModules(payload) * moduleDots;
+    if (_nativeOk(payload) && payload.length <= 255 && nativeDots <= maxDots) {
+      return (native: true, dots: nativeDots);
+    }
+    final List<bool>? bars = code128Bars(data);
+    if (bars == null) return (native: false, dots: 0);
+    final int per = (maxDots ~/ bars.length).clamp(1, moduleDots);
+    return (native: false, dots: bars.length * per);
+  }
+
+  /// The CODE128 modules of [data] (true = black), from the barcode
+  /// package's shortest encoding; null if [data] can't be encoded.
+  @visibleForTesting
+  static List<bool>? code128Bars(String data) {
+    try {
+      final List<BarcodeBar> runs = Barcode.code128()
+          .make(data, width: 1, height: 1, drawText: false)
+          .whereType<BarcodeBar>()
+          .toList();
+      if (runs.isEmpty) return null;
+      // The narrowest run is one module wide (the stop pattern has one).
+      final int m = (1 / runs.map((r) => r.width).reduce(min)).round();
+      final List<bool> out = List<bool>.filled(m, false);
+      for (final BarcodeBar r in runs.where((r) => r.black)) {
+        final int from = (r.left * m).round();
+        final int to = ((r.left + r.width) * m).round();
+        for (int i = from; i < to && i < m; i++) {
+          out[i] = true;
+        }
+      }
+      return out;
+    } on BarcodeException {
+      return null;
+    }
   }
 
   static bool _isDigit(int c) => c >= 0x30 && c <= 0x39;
 
-  /// A CODE128 barcode, centred by the caller, with its text below.
-  void barcode128(String data) {
+  /// A CODE128 barcode with its text below, for a head [maxDots] wide
+  /// (384 on 58 mm, 576 on 80 mm). See [barcodePlan].
+  void barcode128(String data, {int maxDots = 384}) {
     if (data.isEmpty) return;
-    final List<int> payload = code128Payload(data);
-    if (payload.length > 250) return;
-    _out.add([_gs, 0x68, 60]); // height
-    _out.add([_gs, 0x77, 2]); // module width
-    _out.add([_gs, 0x48, 2]); // text below
-    // GS k m=73 (CODE128), length, data (with its code set selectors).
-    _out.add([_gs, 0x6B, 73, payload.length, ...payload]);
-    _out.addByte(0x0A);
+    final ({bool native, int dots}) plan = barcodePlan(data, maxDots);
+    if (plan.native) {
+      final List<int> payload = code128Payload(data);
+      _out.add([_gs, 0x68, barcodeHeightDots]); // height
+      _out.add([_gs, 0x77, moduleDots]); // module width
+      _out.add([_gs, 0x48, 2]); // text below
+      _out.add([_gs, 0x6B, 73, payload.length, ...payload]);
+      _out.addByte(0x0A);
+      return;
+    }
+    final List<bool>? bars = code128Bars(data);
+    if (bars != null) _out.add(rasterBarcode(bars, maxDots));
+    text(data); // the number under the bars
+  }
+
+  /// GS v 0: [bars] as an image the full head wide, centred, each module
+  /// [moduleDots] dots (fewer only if it would not fit).
+  @visibleForTesting
+  static Uint8List rasterBarcode(List<bool> bars, int maxDots) {
+    final int per = (maxDots ~/ bars.length).clamp(1, moduleDots);
+    final int widthBytes = (maxDots + 7) ~/ 8;
+    final Uint8List row = Uint8List(widthBytes);
+    final int left = (widthBytes * 8 - bars.length * per) ~/ 2;
+    for (int i = 0; i < bars.length; i++) {
+      if (!bars[i]) continue;
+      for (int d = 0; d < per; d++) {
+        final int x = left + i * per + d;
+        row[x >> 3] |= 0x80 >> (x & 7);
+      }
+    }
+    final BytesBuilder b = BytesBuilder()
+      ..add([
+        _gs, 0x76, 0x30, 0, // GS v 0, normal size
+        widthBytes & 0xFF, widthBytes >> 8,
+        barcodeHeightDots & 0xFF, barcodeHeightDots >> 8,
+      ]);
+    for (int y = 0; y < barcodeHeightDots; y++) {
+      b.add(row);
+    }
+    return b.toBytes();
   }
 
   /// Feed and partial cut (ignored by printers without a cutter).
@@ -330,7 +402,7 @@ Uint8List buildEscPosReceipt(ReceiptData r, PaperWidth paper) {
   }
   if (r.barcode.isNotEmpty) {
     p.feed();
-    p.barcode128(r.barcode);
+    p.barcode128(r.barcode, maxDots: paper.dots);
   }
   p.cut();
   return p.build();

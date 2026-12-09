@@ -81,13 +81,13 @@ void main() {
     for (final String l in lines) {
       expect(ticket, contains(l));
     }
-    // Its barcode (the printer prints the number under the bars).
+    // Its barcode: 16 characters are too wide for the printer's own CODE128
+    // on 58 mm, so the bars print as an image with the number below.
     expect(
       ticket,
-      contains(
-        String.fromCharCodes(EscPosBuilder.code128Payload('m-84920878320947')),
-      ),
+      contains(String.fromCharCodes([0x1D, 0x76, 0x30, 0, 48, 0])),
     );
+    expect(ticket, contains('m-84920878320947\n'));
   });
 
   test('PDF card: one credit-card-size page per copy', () async {

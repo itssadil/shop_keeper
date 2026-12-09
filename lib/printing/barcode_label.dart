@@ -113,11 +113,7 @@ class MemberCardInfo {
 /// as a membership card instead.
 @immutable
 class BarcodeLabel {
-  const BarcodeLabel({
-    required this.name,
-    required this.barcode,
-    this.card,
-  });
+  const BarcodeLabel({required this.name, required this.barcode, this.card});
 
   final String name;
   final String barcode;
@@ -497,7 +493,7 @@ Uint8List buildEscPosLabels(
         p.text(l);
       }
       p.alignCenter();
-      p.barcode128(card.cardNumber); // with the number printed below it
+      p.barcode128(card.cardNumber, maxDots: paper.dots); // number below
       p.alignLeft();
       p.text('=' * paper.columns);
     } else {
@@ -505,7 +501,7 @@ Uint8List buildEscPosLabels(
       p.bold(true);
       p.text(label.name);
       p.bold(false);
-      p.barcode128(label.barcode);
+      p.barcode128(label.barcode, maxDots: paper.dots);
     }
     p.cut();
   }

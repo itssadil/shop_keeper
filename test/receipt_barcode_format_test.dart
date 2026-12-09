@@ -13,8 +13,6 @@ import 'package:shopkeeper/theme/app_theme.dart';
 import 'package:shopkeeper/utils/currencies.dart';
 import 'package:shopkeeper/utils/lists.dart';
 
-import 'product_barcode_format_test.dart' show modules;
-
 const String legacy = '0912261405K7Q20003';
 
 /// The narrowest bar, in mm, when [data] is drawn [widthMm] wide (as the
@@ -83,14 +81,15 @@ void main() {
       '261209UORB1000', // a 1000th sale
     ];
 
-    test('ESC/POS: well inside the PT-210 head (384 dots) at 2 dots a '
-        'module, and narrower than the old barcode', () {
-      final int old = modules(EscPosBuilder.code128Payload(legacy)) * 2;
+    test('ESC/POS: the printer\'s own CODE128, inside the PT-210 head '
+        '(384 dots) at 2 dots a module', () {
       for (final String c in samples) {
-        final int dots = modules(EscPosBuilder.code128Payload(c)) * 2;
-        expect(dots, lessThanOrEqualTo(312), reason: c);
-        expect(dots, lessThan(old), reason: c);
+        final plan = EscPosBuilder.barcodePlan(c, 384);
+        expect(plan.native, isTrue, reason: c);
+        expect(plan.dots, lessThanOrEqualTo(384), reason: c);
       }
+      // The old 18-character barcode is too long for that.
+      expect(EscPosBuilder.barcodePlan(legacy, 384).native, isFalse);
     });
 
     test('PDF / web: wider bars than the old barcode at the same size', () {
