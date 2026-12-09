@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:print_bluetooth_thermal/print_bluetooth_thermal.dart';
 import 'package:printing/printing.dart';
@@ -5,8 +7,10 @@ import 'package:shopkeeper/printing/barcode_label.dart';
 import 'package:shopkeeper/printing/escpos_receipt.dart';
 import 'package:shopkeeper/printing/network_printer.dart';
 import 'package:shopkeeper/printing/pdf_receipt.dart';
+import 'package:shopkeeper/printing/print_html.dart';
 import 'package:shopkeeper/printing/printer_settings.dart';
 import 'package:shopkeeper/printing/receipt_data.dart';
+import 'package:shopkeeper/printing/web_print.dart';
 
 /// Outcome of a print attempt, with a message for a snackbar.
 class PrintResult {
@@ -165,15 +169,17 @@ class ReceiptPrinter {
         case PrinterMode.system:
           // Laid out for the page the dialog picks (a roll's printable
           // width, or real size and upright on A4/Letter).
-          final bool printed = await Printing.layoutPdf(
-            name: 'Barcode ${label.barcode}',
-            onLayout: (format) => buildPdfLabels(
-              label,
-              copies: n,
-              paper: s.paper,
-              target: format,
-            ),
-          );
+          final bool printed = webPrintSupported
+              ? await _printLabelsWeb(label, n, s.paper)
+              : await Printing.layoutPdf(
+                  name: 'Barcode ${label.barcode}',
+                  onLayout: (format) => buildPdfLabels(
+                    label,
+                    copies: n,
+                    paper: s.paper,
+                    target: format,
+                  ),
+                );
           return printed
               ? PrintResult.ok(
                   '$n barcode label${n == 1 ? '' : 's'} sent to the printer.',
@@ -244,6 +250,17 @@ class ReceiptPrinter {
   ) async {
     // Laid out for the page the dialog picks, so nothing falls off the
     // right edge of a roll and A4 prints at real size.
+    // The web prints an HTML page: Chrome often showed the PDF route's
+    // hidden frame as a blank print preview.
+    if (webPrintSupported) {
+      final bool ok = await printHtmlPage(
+        PrintHtml.receipt(data, s.paper),
+        title: jobName,
+      );
+      return ok
+          ? const PrintResult.ok('Receipt sent to the print dialog.')
+          : const PrintResult.failed('Could not open the print dialog.');
+    }
     final bool printed = await Printing.layoutPdf(
       name: jobName,
       onLayout: (format) =>
@@ -252,6 +269,33 @@ class ReceiptPrinter {
     return printed
         ? const PrintResult.ok('Receipt sent to the printer.')
         : const PrintResult.failed('Printing was cancelled.');
+  }
+
+  /// Barcode labels on the web: an HTML page (membership cards as images of
+  /// their PDF pages, which keeps their artwork).
+  Future<bool> _printLabelsWeb(
+    BarcodeLabel label,
+    int copies,
+    PaperWidth paper,
+  ) async {
+    if (label.card == null) {
+      return printHtmlPage(
+        PrintHtml.labels(label, copies, paper),
+        title: 'Barcode ${label.barcode}',
+      );
+    }
+    final Uint8List pdf = await buildPdfLabels(label, paper: paper);
+    final List<String> pages = [];
+    await for (final PdfRaster r in Printing.raster(pdf, dpi: 300)) {
+      final String png = base64Encode(await r.toPng());
+      pages.add('data:image/png;base64,$png');
+    }
+    return printHtmlPage(
+      PrintHtml.images('Membership card ${label.barcode}', [
+        for (int i = 0; i < copies; i++) ...pages,
+      ], paper),
+      title: 'Membership card ${label.barcode}',
+    );
   }
 
   /// Lets the user save or share [data] (the receipt shown on screen) as a

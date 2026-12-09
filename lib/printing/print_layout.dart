@@ -67,29 +67,81 @@ class PrintLayout {
       );
     }
     // A roll: as wide as the driver's page (or the paper for a saved PDF),
-    // as tall as the content, the column inside the printable width.
+    // as tall as the content.
     final double width = target != null && target.width > 0
         ? target.width
         : paperWidth(paper);
-    double side = (width - printable) / 2;
-    if (side < minSide) side = minSide;
+    final (double left, double right) = rollColumn(paper, width, target);
     return PrintLayout._(
       page: PdfPageFormat(
         width,
         double.infinity,
-        marginLeft: side,
-        marginRight: side,
+        marginLeft: left,
+        marginRight: width - right,
         marginTop: top,
         marginBottom: bottom,
       ),
-      contentWidth: width - 2 * side,
+      contentWidth: right - left,
       sheet: false,
     );
   }
 
+  /// Breathing room kept inside the printable strip.
+  static const double pad = 0.5 * PdfPageFormat.mm;
+
+  /// Where the column goes across a roll page [width] wide: its left and
+  /// right edges, measured from the paper's left edge.
+  ///
+  /// Windows prints the page at real size from the paper's left edge, and
+  /// only the driver's printable strip comes out. That strip is what the
+  /// dialog's page margins describe, so when the driver reports margins the
+  /// column sits inside them.
+  ///
+  /// When it reports none, the strip could start at the left edge (the
+  /// Goojprt PT-210 / POS-58 driver: 0–48 mm of a 58 mm page) or be centred
+  /// (5–53 mm). The column then uses only the part that is printable either
+  /// way (5–48 mm on 58 mm paper, 4–72 mm on 80 mm), so nothing is cut off
+  /// on either kind of printer. A saved PDF (no [target]) is centred.
+  static (double, double) rollColumn(
+    PaperWidth paper,
+    double width,
+    PdfPageFormat? target,
+  ) {
+    final double printable = printableWidth(paper);
+    double lo;
+    double hi;
+    if (target == null) {
+      final double side = ((width - printable) / 2).clamp(minSide, width);
+      lo = side;
+      hi = width - side;
+    } else if (target.marginLeft > 0 || target.marginRight > 0) {
+      lo = target.marginLeft + pad;
+      hi = width - target.marginRight - pad;
+      // Never wider than the head, centred in the strip.
+      final double extra = (hi - lo) - printable;
+      if (extra > 0) {
+        lo += extra / 2;
+        hi -= extra / 2;
+      }
+    } else {
+      lo = (width - printable) / 2;
+      hi = printable < width ? printable : width;
+      if (lo < minSide) lo = minSide;
+      if (hi > width - minSide) hi = width - minSide;
+      lo += pad;
+      hi -= pad;
+    }
+    // Anything too narrow to use: the page itself, inside the minimum side.
+    if (hi - lo < 30 * PdfPageFormat.mm) {
+      lo = minSide;
+      hi = width - minSide;
+    }
+    return (lo, hi);
+  }
+
   /// Barcode width for this layout: readable, never wider than the column.
   double barcodeWidth(PaperWidth paper) {
-    final double want = (paper == PaperWidth.mm58 ? 40 : 52) * PdfPageFormat.mm;
+    final double want = (paper == PaperWidth.mm58 ? 38 : 52) * PdfPageFormat.mm;
     return want < contentWidth ? want : contentWidth;
   }
 }

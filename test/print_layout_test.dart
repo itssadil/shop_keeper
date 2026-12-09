@@ -10,9 +10,11 @@ import 'package:pdf/pdf.dart';
 import 'package:shopkeeper/printing/barcode_label.dart';
 import 'package:shopkeeper/printing/escpos_receipt.dart';
 import 'package:shopkeeper/printing/pdf_receipt.dart';
+import 'package:shopkeeper/printing/print_html.dart';
 import 'package:shopkeeper/printing/print_layout.dart';
 import 'package:shopkeeper/printing/receipt_data.dart';
 import 'package:shopkeeper/printing/receipt_printer.dart';
+import 'package:shopkeeper/printing/web_print.dart';
 
 const double mm = PdfPageFormat.mm;
 
@@ -354,6 +356,157 @@ void main() {
         throwsStateError,
       );
       expect(p.busy, isFalse);
+    });
+  });
+
+  group('Goojprt PT-210 / POS-58 (58 mm, 48 mm head)', () {
+    /// The paper Chrome and Windows show for it: 58 × 210 mm.
+    final PdfPageFormat pos58 = PdfPageFormat(58 * mm, 210 * mm);
+
+    test('no margins reported: the column fits a head at the left edge '
+        '(0–48 mm) and a centred one (5–53 mm)', () {
+      final (double lo, double hi) = PrintLayout.rollColumn(
+        PaperWidth.mm58,
+        58 * mm,
+        pos58,
+      );
+      expect(lo, greaterThanOrEqualTo(5 * mm));
+      expect(hi, lessThanOrEqualTo(48 * mm));
+      expect(hi - lo, greaterThan(40 * mm), reason: 'still readable');
+      final PrintLayout l = PrintLayout.of(PaperWidth.mm58, target: pos58);
+      expect(l.page.marginLeft, closeTo(lo, 0.01));
+      expect(l.page.marginLeft + l.contentWidth, closeTo(hi, 0.01));
+      expect(
+        l.barcodeWidth(PaperWidth.mm58),
+        lessThanOrEqualTo(l.contentWidth),
+      );
+    });
+
+    test('margins reported by the driver are honoured', () {
+      // Printable 0–48 mm (left-anchored head).
+      final (double a, double b) = PrintLayout.rollColumn(
+        PaperWidth.mm58,
+        58 * mm,
+        PdfPageFormat(58 * mm, 210 * mm, marginLeft: 0, marginRight: 10 * mm),
+      );
+      expect(a, greaterThanOrEqualTo(0));
+      expect(b, lessThanOrEqualTo(48 * mm));
+      // Printable 5–53 mm (centred head).
+      final (double c, double d) = PrintLayout.rollColumn(
+        PaperWidth.mm58,
+        58 * mm,
+        PdfPageFormat(58 * mm, 210 * mm, marginAll: 5 * mm),
+      );
+      expect(c, greaterThanOrEqualTo(5 * mm));
+      expect(d, lessThanOrEqualTo(53 * mm));
+      expect(d - c, lessThanOrEqualTo(48 * mm));
+    });
+
+    test('an 80 mm driver without margins: 4–72 mm', () {
+      final (double lo, double hi) = PrintLayout.rollColumn(
+        PaperWidth.mm80,
+        80 * mm,
+        PdfPageFormat(80 * mm, 297 * mm),
+      );
+      expect(lo, greaterThanOrEqualTo(4 * mm));
+      expect(hi, lessThanOrEqualTo(72 * mm));
+    });
+
+    test('receipt and label PDFs on the POS-58 page', () async {
+      final Uint8List r = await buildPdfReceipt(
+        receipt(),
+        paper: PaperWidth.mm58,
+        target: pos58,
+      );
+      expect(mediaBoxes(r).single[0], closeTo(58 * mm, 0.1));
+      final Uint8List l = await buildPdfLabels(
+        banana,
+        copies: 2,
+        paper: PaperWidth.mm58,
+        target: pos58,
+      );
+      expect(mediaBoxes(l), hasLength(2));
+      expect(rotated(l), isFalse);
+    });
+  });
+
+  group('web printing (HTML)', () {
+    test('not on the VM: the stub declines', () async {
+      expect(webPrintSupported, isFalse);
+      expect(await printHtmlPage('<p>x</p>'), isFalse);
+    });
+
+    for (final PaperWidth paper in PaperWidth.values) {
+      test('${paper.name} receipt: every line and amount, a real barcode, '
+          'a column inside the head', () {
+        final String html = PrintHtml.receipt(receipt(), paper);
+        expect(html, startsWith('<!DOCTYPE html>'));
+        expect(html, contains('<meta charset="utf-8">'));
+        for (final String s in [
+          'DEMO CORNER SHOP',
+          '12 High Street, Anytown AB1 2CD',
+          'VAT GB123456789',
+          'DM-000123',
+          '09/12/2026 14:05',
+          'Front counter till',
+          'Subtotal',
+          '£7620.00',
+          'TOTAL',
+          'Tendered',
+          '£8000.00',
+          'Change due',
+          '£380.00',
+          'Returns within 30 days with this receipt',
+          'Thank you for shopping with us!',
+        ]) {
+          expect(html, contains(s), reason: s);
+        }
+        expect(html, contains('<svg viewBox='));
+        // The bars: one path of many filled boxes.
+        expect(RegExp(r' z').allMatches(html).length, greaterThan(10));
+        final (double lo, double hi) = PrintHtml.rollColumnMm(paper);
+        expect(
+          html,
+          contains('margin: 3mm 0 6mm ${lo}mm; width: ${hi - lo}mm'),
+        );
+        expect(lo, greaterThanOrEqualTo(paper == PaperWidth.mm58 ? 5 : 4));
+        expect(hi, lessThanOrEqualTo(paper == PaperWidth.mm58 ? 48 : 72));
+        expect(PrintHtml.barcodeMm(paper), lessThan(hi - lo));
+        // A4/Letter: real size, centred.
+        expect(html, contains('@media print and (min-width: 100mm)'));
+        // Amounts never wrap away from the right edge.
+        expect(html, contains('white-space: nowrap'));
+      });
+    }
+
+    test('text is escaped', () {
+      final String html = PrintHtml.labels(
+        const BarcodeLabel(name: 'Fish & <Chips>', barcode: '123'),
+        1,
+        PaperWidth.mm58,
+      );
+      expect(html, contains('Fish &amp; &lt;Chips&gt;'));
+      expect(html, isNot(contains('<Chips>')));
+    });
+
+    test('labels: one block per copy, upright, barcode with its number', () {
+      final String html = PrintHtml.labels(banana, 3, PaperWidth.mm58);
+      expect(RegExp('class="label"').allMatches(html), hasLength(3));
+      expect(RegExp('<svg viewBox=').allMatches(html), hasLength(3));
+      expect(html, contains('Banana'));
+      expect(html, contains('£0.30'));
+      expect(html, contains('8901000000123'));
+      expect(html, isNot(contains('rotate')));
+      expect(html, contains('break-inside: avoid'));
+    });
+
+    test('membership cards print as images of their pages', () {
+      final String html = PrintHtml.images('Card', [
+        'data:image/png;base64,AAAA',
+        'data:image/png;base64,AAAA',
+      ], PaperWidth.mm80);
+      expect(RegExp('<img ').allMatches(html), hasLength(2));
+      expect(html, contains('max-width: 100%'));
     });
   });
 }
