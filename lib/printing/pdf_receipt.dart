@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:shopkeeper/printing/escpos_receipt.dart';
+import 'package:shopkeeper/printing/pdf_barcode.dart';
 import 'package:shopkeeper/printing/print_layout.dart';
 import 'package:shopkeeper/printing/receipt_data.dart';
 
@@ -171,14 +172,11 @@ Future<Uint8List> buildPdfReceipt(
       text(f, size: base - 0.5, align: pw.TextAlign.center),
     if (r.barcode.isNotEmpty) ...[
       pw.SizedBox(height: 6),
-      pw.Center(
-        child: pw.BarcodeWidget(
-          barcode: pw.Barcode.code128(),
-          data: r.barcode,
-          width: layout.barcodeWidth(paper),
-          height: 14 * PdfPageFormat.mm,
-          textStyle: style(size: base - 1),
-        ),
+      pdfBarcode(
+        r.barcode,
+        left: layout.page.marginLeft,
+        space: layout.contentWidth,
+        textStyle: style(size: base - 1),
       ),
     ],
   ];

@@ -128,7 +128,6 @@ class EscPosBuilder {
 
   /// The CODE128 modules of [data] (true = black), from the barcode
   /// package's shortest encoding; null if [data] can't be encoded.
-  @visibleForTesting
   static List<bool>? code128Bars(String data) {
     try {
       final List<BarcodeBar> runs = Barcode.code128()

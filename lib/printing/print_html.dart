@@ -27,10 +27,6 @@ class PrintHtml {
   static double sheetColumnMm(PaperWidth paper) =>
       paper == PaperWidth.mm58 ? 48 : 72;
 
-  /// Barcode width, mm (always inside the column).
-  static double barcodeMm(PaperWidth paper) =>
-      paper == PaperWidth.mm58 ? 36 : 52;
-
   static String esc(String s) =>
       const HtmlEscape(HtmlEscapeMode.element).convert(s);
 
@@ -73,8 +69,11 @@ body {
   text-align: center; margin: 1mm 0; font-size: ${base + 3}pt; }
 .copy + .copy { break-before: page; page-break-before: always; }
 .code { margin-top: 2mm; text-align: center; }
-.code svg { display: block; margin: 0 auto; width: ${barcodeMm(paper)}mm;
-  max-width: 100%; height: auto; }
+.code svg { display: block; max-width: 100%; shape-rendering: crispEdges; }
+@media screen { .code svg { margin-left: auto !important; margin-right: auto; } }
+@media print and (min-width: 100mm) {
+  .code svg { margin-left: auto !important; margin-right: auto; }
+}
 .label { break-inside: avoid; page-break-inside: avoid; text-align: center;
   padding: 2mm 0 4mm; }
 .label .name { font-weight: bold; font-size: 10pt; }
@@ -111,21 +110,42 @@ body {
   static const String _rule = '<div class="rule"></div>';
   static const String _solid = '<div class="rule solid"></div>';
 
-  /// A CODE128 barcode as inline SVG with its number under it.
-  static String barcodeSvg(String data) {
+  /// One dot of a thermal head (8 a millimetre, 203 dpi), in mm.
+  static const double dotMm = 1 / 8;
+
+  /// A CODE128 barcode as inline SVG with its number under it, drawn in
+  /// printer dots: every bar a whole number of dots (2 a module, or 1 if
+  /// 2 won't fit the roll column) and its left edge on a whole dot of the
+  /// column, so the printer driver never rounds bars unevenly. A barcode
+  /// squeezed to a fixed 36 mm (1.9 dots a bar) misread on a PT-210.
+  static String barcodeSvg(String data, PaperWidth paper) {
     if (data.trim().isEmpty) return '';
-    try {
-      return Barcode.code128().toSvg(
-        data,
-        width: 380,
-        height: 130,
-        fontHeight: 30,
-        textPadding: 6,
-      );
-    } catch (_) {
-      return '<div class="c">${esc(data)}</div>';
-    }
+    final List<bool>? bars = EscPosBuilder.code128Bars(data);
+    if (bars == null) return '<div class="c">${esc(data)}</div>';
+    final (double lo, double hi) = rollColumnMm(paper);
+    final int columnDots = ((hi - lo) / dotMm).round();
+    final int per = bars.length * 2 <= columnDots ? 2 : 1;
+    final int w = bars.length * per;
+    const int barDots = 112, fontDots = 24, gapDots = 4; // 14 mm bars
+    const int h = barDots + gapDots + fontDots;
+    final int left = ((columnDots - w) ~/ 2).clamp(0, columnDots);
+    final String svg = Barcode.code128().toSvg(
+      data,
+      width: w.toDouble(),
+      height: h.toDouble(),
+      fontHeight: fontDots.toDouble(),
+      textPadding: gapDots.toDouble(),
+    );
+    // Sized in mm to the same whole dots, placed on a whole dot.
+    return svg.replaceFirst(
+      ' xmlns=',
+      ' style="width: ${_mm(w)}mm; height: ${_mm(h)}mm; '
+          'margin-left: ${_mm(left)}mm" xmlns=',
+    );
   }
+
+  static String _mm(int dots) =>
+      (dots * dotMm).toStringAsFixed(3).replaceFirst(RegExp(r'\.?0+$'), '');
 
   /// The whole receipt (same content as the PDF and the thermal print).
   static String receipt(ReceiptData r, PaperWidth paper, {int copies = 1}) {
@@ -188,7 +208,7 @@ body {
       b.write('<div class="c">${esc(f)}</div>');
     }
     if (r.barcode.isNotEmpty) {
-      b.write('<div class="code">${barcodeSvg(r.barcode)}</div>');
+      b.write('<div class="code">${barcodeSvg(r.barcode, paper)}</div>');
     }
     return _page('Receipt', paper, b.toString(), copies: copies);
   }
@@ -197,7 +217,7 @@ body {
   static String labels(BarcodeLabel label, int copies, PaperWidth paper) {
     final String one =
         '<div class="label"><div class="name">${esc(label.name)}</div>'
-        '<div class="code">${barcodeSvg(label.barcode)}</div></div>';
+        '<div class="code">${barcodeSvg(label.barcode, paper)}</div></div>';
     final int n = copies.clamp(1, BarcodeLabel.maxCopies);
     return _page('Barcode ${label.barcode}', paper, one * n);
   }

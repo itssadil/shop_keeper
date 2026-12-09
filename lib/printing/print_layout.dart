@@ -139,9 +139,24 @@ class PrintLayout {
     return (lo, hi);
   }
 
-  /// Barcode width for this layout: readable, never wider than the column.
-  double barcodeWidth(PaperWidth paper) {
-    final double want = (paper == PaperWidth.mm58 ? 38 : 52) * PdfPageFormat.mm;
-    return want < contentWidth ? want : contentWidth;
+  /// One dot of a thermal head: 8 a millimetre (203 dpi), in points.
+  static const double printerDot = PdfPageFormat.mm / 8;
+
+  /// Printer dots per CODE128 module for [modules] in [space] points: 2
+  /// (0.25 mm, like the printer's own barcodes), or 1 if 2 won't fit.
+  /// Whole dots matter: at 1.9 dots a bar (a barcode squeezed to a fixed
+  /// 38 mm) the driver rounds bars to 1 or 2 dots unevenly and scanners
+  /// misread them.
+  static int dotsPerModule(int modules, double space) =>
+      modules * 2 * printerDot <= space ? 2 : 1;
+
+  /// [x] points rounded to a whole printer dot.
+  static double snap(double x) => (x / printerDot).roundToDouble() * printerDot;
+
+  /// The width of [data]'s CODE128 barcode in [space] points: whole
+  /// printer dots per module. Null if [data] can't be encoded.
+  static double? barcodeWidthFor(String data, double space) {
+    final int? m = EscPosBuilder.code128Bars(data)?.length;
+    return m == null ? null : m * dotsPerModule(m, space) * printerDot;
   }
 }

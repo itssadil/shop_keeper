@@ -149,8 +149,12 @@ void main() {
           PdfPageFormat.a4,
         ]) {
           final PrintLayout l = PrintLayout.of(paper, target: target);
-          expect(l.barcodeWidth(paper), lessThanOrEqualTo(l.contentWidth));
-          expect(l.barcodeWidth(paper), greaterThan(30 * mm));
+          final double w = PrintLayout.barcodeWidthFor(
+            '261209XFSQ004',
+            l.contentWidth,
+          )!;
+          expect(w, lessThanOrEqualTo(l.contentWidth));
+          expect(w, greaterThan(15 * mm));
         }
       }
     });
@@ -220,7 +224,10 @@ void main() {
         PaperWidth.mm80,
         target: PdfPageFormat.a4,
       );
-      expect(l.barcodeWidth(PaperWidth.mm80), lessThan(60 * mm));
+      expect(
+        PrintLayout.barcodeWidthFor(banana.barcode, l.contentWidth),
+        lessThan(60 * mm),
+      );
       expect(labelBarcodeHeight, lessThan(20 * mm));
     });
 
@@ -230,7 +237,7 @@ void main() {
         target: PdfPageFormat(48 * mm, 100 * mm),
       );
       expect(
-        l.barcodeWidth(PaperWidth.mm58),
+        PrintLayout.barcodeWidthFor(banana.barcode, l.contentWidth),
         lessThanOrEqualTo(l.contentWidth),
       );
       final Uint8List pdf = await buildPdfLabels(
@@ -376,7 +383,7 @@ void main() {
       expect(l.page.marginLeft, closeTo(lo, 0.01));
       expect(l.page.marginLeft + l.contentWidth, closeTo(hi, 0.01));
       expect(
-        l.barcodeWidth(PaperWidth.mm58),
+        PrintLayout.barcodeWidthFor(banana.barcode, l.contentWidth),
         lessThanOrEqualTo(l.contentWidth),
       );
     });
@@ -470,7 +477,15 @@ void main() {
         );
         expect(lo, greaterThanOrEqualTo(paper == PaperWidth.mm58 ? 5 : 4));
         expect(hi, lessThanOrEqualTo(paper == PaperWidth.mm58 ? 48 : 72));
-        expect(PrintHtml.barcodeMm(paper), lessThan(hi - lo));
+        // The barcode: whole printer dots, inside the column, crisp edges.
+        final Match svg = RegExp(
+          r'<svg viewBox="[^"]*" style="width: ([\d.]+)mm; height: [\d.]+mm; margin-left: ([\d.]+)mm"',
+        ).firstMatch(html)!;
+        final double w = double.parse(svg[1]!), left = double.parse(svg[2]!);
+        expect(w + left, lessThanOrEqualTo(hi - lo));
+        expect((w * 8) % 1, 0);
+        expect((left * 8) % 1, 0);
+        expect(html, contains('shape-rendering: crispEdges'));
         // A4/Letter: real size, centred.
         expect(html, contains('@media print and (min-width: 100mm)'));
         // Amounts never wrap away from the right edge.

@@ -5,6 +5,7 @@ import 'package:pdf/widgets.dart' as pw;
 import 'package:shopkeeper/branding/brand.dart';
 import 'package:shopkeeper/members/membership.dart';
 import 'package:shopkeeper/printing/escpos_receipt.dart';
+import 'package:shopkeeper/printing/pdf_barcode.dart';
 import 'package:shopkeeper/printing/print_layout.dart';
 
 /// Colours of a tier's card (fixed, so a card looks the same in light and
@@ -332,12 +333,13 @@ pw.Widget _pdfMemberCard(MemberCardInfo c, pw.Font? brandFont) {
 /// Height of a plain label's barcode bars.
 const double labelBarcodeHeight = 14 * PdfPageFormat.mm;
 
-/// A plain label, [width] wide: the name, then the barcode at
-/// [barcodeWidth] (upright, never wider than the label) with its number.
+/// A plain label, [width] wide, whose left edge is [left] points from the
+/// paper's edge: the name, then the barcode (whole printer dots a bar,
+/// upright, never wider than the label) with its number.
 pw.Widget _pdfLabel(
   BarcodeLabel label, {
   required double width,
-  required double barcodeWidth,
+  double left = 0,
 }) => pw.SizedBox(
   width: width,
   child: pw.Column(
@@ -350,12 +352,11 @@ pw.Widget _pdfLabel(
         style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold),
       ),
       pw.SizedBox(height: 4),
-      pw.BarcodeWidget(
-        barcode: pw.Barcode.code128(),
-        data: label.barcode,
-        width: barcodeWidth,
+      pdfBarcode(
+        label.barcode,
+        left: left,
+        space: width,
         height: labelBarcodeHeight,
-        drawText: true,
         textStyle: const pw.TextStyle(fontSize: 9),
       ),
     ],
@@ -407,11 +408,7 @@ Future<Uint8List> buildPdfLabels(
                 decoration: pw.BoxDecoration(
                   border: pw.Border.all(color: PdfColors.grey400, width: 0.4),
                 ),
-                child: _pdfLabel(
-                  label,
-                  width: layout.contentWidth * 0.8,
-                  barcodeWidth: layout.barcodeWidth(paper),
-                ),
+                child: _pdfLabel(label, width: layout.contentWidth * 0.8),
               ),
     ];
     doc.addPage(
@@ -435,7 +432,7 @@ Future<Uint8List> buildPdfLabels(
                 child: _pdfLabel(
                   label,
                   width: layout.contentWidth,
-                  barcodeWidth: layout.barcodeWidth(paper),
+                  left: layout.page.marginLeft,
                 ),
               ),
       ),
