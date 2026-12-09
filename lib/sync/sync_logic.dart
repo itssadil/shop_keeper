@@ -51,7 +51,8 @@ class SyncLogic {
   static String fingerprint(Map row) {
     final Map<String, dynamic> copy = {
       for (final e in row.entries)
-        if (!_transientKeys.contains(e.key.toString())) e.key.toString(): e.value,
+        if (!_transientKeys.contains(e.key.toString()))
+          e.key.toString(): e.value,
     };
     final List<String> keys = copy.keys.toList()..sort();
     return AppJson.encode({for (final k in keys) k: copy[k]});
@@ -131,7 +132,9 @@ class SyncLogic {
     final int a = revisionOf(current);
     final int b = revisionOf(incoming);
     if (b != a) return b > a;
-    final DateTime? ca = DateTime.tryParse(current['updatedAt']?.toString() ?? '');
+    final DateTime? ca = DateTime.tryParse(
+      current['updatedAt']?.toString() ?? '',
+    );
     final DateTime? cb = DateTime.tryParse(
       incoming['updatedAt']?.toString() ?? '',
     );
@@ -150,6 +153,21 @@ class SyncLogic {
     return clean.length >= 4 ? clean.substring(0, 4) : clean.padRight(4, '0');
   }
 
+  /// A receipt's barcode: yyMMdd + the 4-character device code + today's
+  /// sale number on this device, at least 3 digits ("261209UORB015"; a
+  /// 1000th sale gives "261209UORB1000"). 13 characters, so it prints with
+  /// wide, easy-to-scan bars on a 58 mm roll. Older receipts keep their
+  /// 18-character barcodes (ddMMyyHHmm + device + 4 digits).
+  static String receiptBarcode({
+    required DateTime at,
+    required String deviceCode,
+    required int sequence,
+  }) {
+    String two(int n) => n.toString().padLeft(2, '0');
+    return '${two(at.year % 100)}${two(at.month)}${two(at.day)}'
+        '$deviceCode${sequence.toString().padLeft(3, '0')}';
+  }
+
   /// Receipt number and barcode for this device's [sequence]th sale today.
   static ({String receiptNumber, String receiptBarcode, String saleId})
   receiptIdentifiers({
@@ -161,13 +179,16 @@ class SyncLogic {
     String two(int n) => n.toString().padLeft(2, '0');
     final String code = deviceCode(deviceId);
     final String date = '${two(at.day)}${two(at.month)}${two(at.year % 100)}';
-    final String time = '${two(at.hour)}${two(at.minute)}';
     final String seq = sequence.toString().padLeft(4, '0');
     // The shop prefix is at most two letters or digits.
     final String shop = StoreProfile.cleanPrefix(prefix);
     return (
       receiptNumber: '$shop$date-$code-$seq',
-      receiptBarcode: '$date$time$code$seq',
+      receiptBarcode: receiptBarcode(
+        at: at,
+        deviceCode: code,
+        sequence: sequence,
+      ),
       saleId: '${at.millisecondsSinceEpoch}-$code',
     );
   }

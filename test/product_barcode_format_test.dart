@@ -74,7 +74,7 @@ void main() {
       expect(EscPosBuilder.code128Payload('1234'), [0x7B, 0x43, 12, 34]);
     });
 
-    test('receipt barcode: date digits and sale number in set C', () {
+    test('older 18-character receipt barcode: digits packed in set C', () {
       expect(EscPosBuilder.code128Payload('0912261405K7Q20003'), [
         0x7B, 0x43, 9, 12, 26, 14, 5, // {C 09 12 26 14 05
         0x7B, 0x42, ...ascii.encode('K7Q2'), // {B K7Q2
