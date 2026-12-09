@@ -123,7 +123,9 @@ extension _ProfileStoreSettings on _ProfileScreenState {
           _detailRow(
             icon: Icons.assignment_return_outlined,
             label: 'Returns',
-            value: StoreProfileState.current.returnDays > 0
+            value: StoreProfileState.current.noReturns
+                ? 'No returns accepted'
+                : StoreProfileState.current.returnDays > 0
                 ? '${StoreProfileState.current.returnDays} days with receipt'
                 : 'No limit (with receipt)',
           ),

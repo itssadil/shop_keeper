@@ -161,7 +161,11 @@ class ReceiptData {
   }
 
   /// Text shown for the store's return policy.
-  static String returnPolicyText(StoreProfile profile) => profile.returnDays > 0
+  static const String noReturnsText = 'No returns accepted.';
+
+  static String returnPolicyText(StoreProfile profile) => profile.noReturns
+      ? noReturnsText
+      : profile.returnDays > 0
       ? 'Returns within ${profile.returnDays} days with receipt.'
       : 'Returns accepted with receipt (no time limit).';
 

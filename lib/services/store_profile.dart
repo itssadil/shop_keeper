@@ -13,6 +13,7 @@ class StoreProfile {
     this.phone = '',
     this.vatNumber = '',
     this.returnDays = 15,
+    this.noReturns = false,
     this.taxPercent = 7.5,
     this.taxIncluded = true,
     this.defaultDiscountPercent = 0.0,
@@ -31,6 +32,10 @@ class StoreProfile {
   final String phone;
   final String vatNumber;
   final int returnDays;
+
+  /// The store accepts no returns: receipts say "No returns accepted."
+  /// instead of the return period. Off for stores saved before it existed.
+  final bool noReturns;
 
   /// Tax as a percentage, e.g. 7.5 for 7.5%.
   final double taxPercent;
@@ -118,6 +123,7 @@ class StoreProfile {
     String? phone,
     String? vatNumber,
     int? returnDays,
+    bool? noReturns,
     double? taxPercent,
     bool? taxIncluded,
     double? defaultDiscountPercent,
@@ -136,6 +142,7 @@ class StoreProfile {
       phone: phone ?? this.phone,
       vatNumber: vatNumber ?? this.vatNumber,
       returnDays: returnDays ?? this.returnDays,
+      noReturns: noReturns ?? this.noReturns,
       taxPercent: taxPercent ?? this.taxPercent,
       taxIncluded: taxIncluded ?? this.taxIncluded,
       defaultDiscountPercent:
@@ -157,6 +164,7 @@ class StoreProfile {
     'phone': phone,
     'vatNumber': vatNumber,
     'returnDays': returnDays,
+    'noReturns': noReturns,
     'taxPercent': taxPercent,
     'taxIncluded': taxIncluded,
     'defaultDiscountPercent': defaultDiscountPercent,
@@ -198,6 +206,7 @@ class StoreProfile {
       phone: str('phone', d.phone),
       vatNumber: str('vatNumber', d.vatNumber),
       returnDays: integer('returnDays', d.returnDays),
+      noReturns: json['noReturns'] == true,
       taxPercent: dbl('taxPercent', d.taxPercent),
       // Stores saved before this setting existed get the default (on).
       taxIncluded: json['taxIncluded'] is bool

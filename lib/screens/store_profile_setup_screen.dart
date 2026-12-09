@@ -35,6 +35,7 @@ class _StoreProfileSetupScreenState extends State<StoreProfileSetupScreen> {
 
   /// Product prices already include the tax (on by default).
   bool _taxIncluded = true;
+  bool _noReturns = false;
   late final TextEditingController _discount;
   late String _selectedCurrency;
   bool _saving = false;
@@ -66,6 +67,7 @@ class _StoreProfileSetupScreenState extends State<StoreProfileSetupScreen> {
     );
     _selectedCurrency = profile.currencyCode;
     _taxIncluded = profile.taxIncluded;
+    _noReturns = profile.noReturns;
   }
 
   static String _formatNumber(double v) =>
@@ -99,6 +101,7 @@ class _StoreProfileSetupScreenState extends State<StoreProfileSetupScreen> {
       returnDays: int.tryParse(_returnDays.text.trim()) ?? 15,
       taxPercent: double.tryParse(_tax.text.trim()) ?? 0.0,
       taxIncluded: _taxIncluded,
+      noReturns: _noReturns,
       defaultDiscountPercent: double.tryParse(_discount.text.trim()) ?? 0.0,
       currencyCode: _selectedCurrency,
     );
@@ -107,9 +110,8 @@ class _StoreProfileSetupScreenState extends State<StoreProfileSetupScreen> {
       await AppData.instance.saveStoreProfile(updated);
       if (!mounted) return;
       setState(() => _saving = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Store details saved.')),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('Store details saved.')));
       if (Navigator.of(context).canPop()) Navigator.of(context).pop(true);
       return;
     }
@@ -125,7 +127,8 @@ class _StoreProfileSetupScreenState extends State<StoreProfileSetupScreen> {
   Future<void> _backToSignIn() async {
     await AppFlow.instance.signOut();
     if (!mounted) return;
-    Navigator.of(context).pushNamedAndRemoveUntil(AppRoutes.login, (_) => false);
+    Navigator.of(context)
+        .pushNamedAndRemoveUntil(AppRoutes.login, (_) => false);
   }
 
   Widget _gap() => const SizedBox(height: 14);
@@ -138,7 +141,9 @@ class _StoreProfileSetupScreenState extends State<StoreProfileSetupScreen> {
     return Scaffold(
       appBar: AppBar(
         automaticallyImplyLeading: widget.isEditing,
-        title: Text(widget.isEditing ? 'Edit store details' : 'Set up your store'),
+        title: Text(
+          widget.isEditing ? 'Edit store details' : 'Set up your store',
+        ),
       ),
       body: SafeArea(
         child: Center(
@@ -162,7 +167,10 @@ class _StoreProfileSetupScreenState extends State<StoreProfileSetupScreen> {
                           child: Row(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Icon(Icons.info_outline_rounded, color: p.warning),
+                              Icon(
+                                Icons.info_outline_rounded,
+                                color: p.warning,
+                              ),
                               const SizedBox(width: 10),
                               Expanded(
                                 child: Text(
@@ -235,8 +243,7 @@ class _StoreProfileSetupScreenState extends State<StoreProfileSetupScreen> {
                             decoration: const InputDecoration(
                               labelText: 'Shop prefix (max 2)',
                               hintText: 'e.g. TS. Empty = your initials',
-                              helperText:
-                                  'Starts every receipt number, e.g. TS011226-…',
+                              helperText: 'Starts every receipt number, e.g. TS011226-…',
                             ),
                             validator: (v) =>
                                 (v ?? '').trim().length >
@@ -262,7 +269,11 @@ class _StoreProfileSetupScreenState extends State<StoreProfileSetupScreen> {
                           ),
                           _gap(),
                           TextFormField(
+                            key: const Key('return-days'),
                             controller: _returnDays,
+                            // Kept (not cleared) while returns are off, so
+                            // unticking brings the old period back.
+                            enabled: !_noReturns,
                             keyboardType: TextInputType.number,
                             inputFormatters: [
                               FilteringTextInputFormatter.digitsOnly,
@@ -270,6 +281,26 @@ class _StoreProfileSetupScreenState extends State<StoreProfileSetupScreen> {
                             decoration: const InputDecoration(
                               labelText: 'Returns accepted within (days)',
                               helperText: '0 = no time limit',
+                            ),
+                          ),
+                          CheckboxListTile(
+                            key: const Key('no-returns'),
+                            value: _noReturns,
+                            onChanged: (v) =>
+                                setState(() => _noReturns = v ?? false),
+                            controlAffinity: ListTileControlAffinity.leading,
+                            contentPadding: EdgeInsets.zero,
+                            dense: true,
+                            title: const Text('No returns accepted'),
+                            subtitle: Text(
+                              _noReturns
+                                  ? 'Receipts say "No returns accepted."'
+                                  : 'Receipts show the return period above.',
+                              key: const Key('no-returns-help'),
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: p.textMuted,
+                              ),
                             ),
                           ),
                         ],
@@ -295,8 +326,8 @@ class _StoreProfileSetupScreenState extends State<StoreProfileSetupScreen> {
                                   child: InkWell(
                                     borderRadius: BorderRadius.circular(12),
                                     onTap: () => setState(
-                                      () => _selectedCurrency =
-                                          currency['code'].toString(),
+                                      () => _selectedCurrency = currency['code']
+                                          .toString(),
                                     ),
                                     child: Container(
                                       height: 65,
