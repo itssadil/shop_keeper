@@ -58,30 +58,58 @@ class EscPosBuilder {
 
   void feed([int lines = 1]) => _out.add([_esc, 0x64, lines]);
 
-  /// CODE128 data for GS k 73: "{B" text, then a trailing run of 4+ digits
-  /// in code set C ("{C", two digits per symbol). Set C halves the width
-  /// of numbers, so codes like `P-26120914053207` or `d-672903877892` fit
-  /// a 58 mm head (384 dots) at a scannable module width.
+  /// CODE128 data for GS k 73, with code-set selectors ("{B" text, "{C"
+  /// two digits per symbol). Every run of digits worth packing goes in set
+  /// C: 4+ digits at the start or end, 6+ in the middle (where switching in
+  /// and out costs two symbols); an odd run leaves one digit in set B.
+  /// That roughly halves the width of numbers, so receipt barcodes like
+  /// `0912261405K7Q20003`, product codes like `P-26120914053207` and
+  /// `d-`/`m-` codes all fit a 58 mm head (384 dots) at a scannable module
+  /// width.
   @visibleForTesting
   static List<int> code128Payload(String data) {
-    int start = data.length;
-    while (start > 0 && _isDigit(data.codeUnitAt(start - 1))) {
-      start--;
-    }
-    if ((data.length - start).isOdd) start++;
-    if (data.length - start < 4) start = data.length;
-    final List<int> out = [];
-    if (start > 0) {
-      out
-        ..addAll([0x7B, 0x42]) // {B
-        ..addAll(encode(data.substring(0, start)));
-    }
-    if (start < data.length) {
-      out.addAll([0x7B, 0x43]); // {C
-      for (int i = start; i < data.length; i += 2) {
-        out.add(int.parse(data.substring(i, i + 2)));
+    final int n = data.length;
+    // Set C ranges [from, to), each an even number of digits.
+    final List<(int, int)> packed = [];
+    int i = 0;
+    while (i < n) {
+      if (!_isDigit(data.codeUnitAt(i))) {
+        i++;
+        continue;
+      }
+      final int s = i;
+      while (i < n && _isDigit(data.codeUnitAt(i))) {
+        i++;
+      }
+      final int e = i;
+      final bool atStart = s == 0, atEnd = e == n;
+      if (e - s < (atStart || atEnd ? 4 : 6)) continue;
+      if ((e - s).isOdd) {
+        // Keep the odd digit in set B next to the text it sits beside.
+        packed.add(atStart && !atEnd ? (s, e - 1) : (s + 1, e));
+      } else {
+        packed.add((s, e));
       }
     }
+    final List<int> out = [];
+    int at = 0;
+    void text(int to) {
+      if (to <= at) return;
+      out
+        ..addAll([0x7B, 0x42]) // {B
+        ..addAll(encode(data.substring(at, to)));
+      at = to;
+    }
+
+    for (final (int from, int to) in packed) {
+      text(from);
+      out.addAll([0x7B, 0x43]); // {C
+      for (int j = from; j < to; j += 2) {
+        out.add(int.parse(data.substring(j, j + 2)));
+      }
+      at = to;
+    }
+    text(n);
     return out;
   }
 

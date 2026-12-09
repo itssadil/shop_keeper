@@ -2,6 +2,7 @@
 // barcode is drawn, printed or scanned handles the letter and hyphen, and
 // the thermal barcode still fits a 58 mm head.
 import 'dart:convert';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:barcode_widget/barcode_widget.dart';
@@ -10,6 +11,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shopkeeper/printing/barcode_label.dart';
 import 'package:shopkeeper/printing/escpos_receipt.dart';
 import 'package:shopkeeper/printing/print_html.dart';
+import 'package:shopkeeper/printing/receipt_data.dart';
+import 'package:shopkeeper/sync/sync_logic.dart';
 import 'package:shopkeeper/theme/app_theme.dart';
 import 'package:shopkeeper/utils/barcode_actions.dart';
 import 'package:shopkeeper/utils/lists.dart';
@@ -69,6 +72,91 @@ void main() {
         ...ascii.encode('AB-12'),
       ]);
       expect(EscPosBuilder.code128Payload('1234'), [0x7B, 0x43, 12, 34]);
+    });
+
+    test('receipt barcode: date digits and sale number in set C', () {
+      expect(EscPosBuilder.code128Payload('0912261405K7Q20003'), [
+        0x7B, 0x43, 9, 12, 26, 14, 5, // {C 09 12 26 14 05
+        0x7B, 0x42, ...ascii.encode('K7Q2'), // {B K7Q2
+        0x7B, 0x43, 0, 3, // {C 00 03
+      ]);
+    });
+
+    test('runs inside text: 6+ digits packed, shorter left as text', () {
+      expect(EscPosBuilder.code128Payload('AB1234CD'), [
+        0x7B,
+        0x42,
+        ...ascii.encode('AB1234CD'),
+      ]);
+      expect(EscPosBuilder.code128Payload('AB123456CD'), [
+        0x7B,
+        0x42,
+        ...ascii.encode('AB'),
+        0x7B,
+        0x43,
+        12,
+        34,
+        56,
+        0x7B,
+        0x42,
+        ...ascii.encode('CD'),
+      ]);
+      // An odd leading run keeps its last digit with the text.
+      expect(EscPosBuilder.code128Payload('12345AB'), [
+        0x7B,
+        0x43,
+        12,
+        34,
+        0x7B,
+        0x42,
+        ...ascii.encode('5AB'),
+      ]);
+    });
+
+    test('every receipt barcode the till makes fits the PT-210 head', () {
+      final Random rng = Random(7);
+      const String chars = 'abcdefghijklmnopqrstuvwxyz0123456789';
+      for (int k = 0; k < 500; k++) {
+        final String device = List.generate(
+          10,
+          (_) => chars[rng.nextInt(chars.length)],
+        ).join();
+        final String barcode = SyncLogic.receiptIdentifiers(
+          at: DateTime(
+            2026,
+            1 + rng.nextInt(12),
+            1 + rng.nextInt(28),
+            rng.nextInt(24),
+            rng.nextInt(60),
+          ),
+          prefix: 'SK',
+          deviceId: device,
+          sequence: 1 + rng.nextInt(9999),
+        ).receiptBarcode;
+        final List<int> payload = EscPosBuilder.code128Payload(barcode);
+        expect(modules(payload) * 2, lessThanOrEqualTo(360), reason: barcode);
+      }
+    });
+
+    test('a printed 58 mm receipt carries the packed barcode', () {
+      const String code = '0912261405K7Q20003';
+      final Uint8List b = buildEscPosReceipt(
+        ReceiptData.fromSale({
+          'receiptNumber': 'SK091226-K7Q2-0003',
+          'receiptBarcode': code,
+          'items': const [],
+          'subtotal': 1.0,
+          'tax': 0.0,
+          'grandTotal': 1.0,
+          'amountTendered': 1.0,
+        }),
+        PaperWidth.mm58,
+      );
+      final List<int> payload = EscPosBuilder.code128Payload(code);
+      expect(
+        latin1.decode(b),
+        contains(latin1.decode([0x1D, 0x6B, 73, payload.length, ...payload])),
+      );
     });
 
     test('a label sends the barcode command with the P- data', () {
