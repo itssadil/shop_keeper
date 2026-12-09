@@ -94,7 +94,6 @@ class AppData with WidgetsBindingObserver {
     Cart.cart.clear();
     Cart.defaultDiscountApplied = false;
     ParkedCarts.load(const []);
-    _newOnThisDevice = false;
     _updatedAt = null;
     _setProfile(demo.profile);
   }
@@ -130,13 +129,6 @@ class AppData with WidgetsBindingObserver {
   String get namespace => _namespace;
   bool get isAccountLoaded => _accountLoaded;
   DateTime? get updatedAt => _updatedAt;
-
-  /// True when this account had no saved data on this device when it was
-  /// loaded. Cloud sync then prefers the cloud catalogue over local data.
-  bool get isNewOnThisDevice => _newOnThisDevice;
-  bool _newOnThisDevice = false;
-
-  void markSynced() => _newOnThisDevice = false;
 
   /// Bumped whenever data arrives from another device, so screens that show
   /// products, discounts or sales can refresh.
@@ -227,7 +219,6 @@ class AppData with WidgetsBindingObserver {
         ? null
         : LocalStore.instance.readShopData(namespace);
     final bool stored = inDatabase || legacy != null;
-    _newOnThisDevice = !stored;
     if (!adopt) CashBook.instance.load(const []); // never mix accounts
     if (inDatabase) {
       await _loadFromStore(namespace);

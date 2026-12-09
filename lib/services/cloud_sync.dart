@@ -255,7 +255,6 @@ class CloudSync {
       }
       await _migrateLegacyCatalog(db, user.uid);
       _state.initialPullDone = true;
-      AppData.instance.markSynced();
       await _saveState();
       lastError.value = null;
       lastSyncedAt.value = DateTime.now();

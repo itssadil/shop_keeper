@@ -12,9 +12,6 @@ class CrashlyticsSink implements CrashSink {
   @override
   Future<void> record(Object error, StackTrace? stack, {required bool fatal}) =>
       crashlytics.recordError(error, stack, fatal: fatal);
-
-  @override
-  Future<void> log(String message) => crashlytics.log(message);
 }
 
 /// App Check and crash reporting, started once Firebase is running.

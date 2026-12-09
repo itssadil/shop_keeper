@@ -154,9 +154,6 @@ class ShopkeeperAccounts {
   String? _uid;
   StreamSubscription? _sub;
 
-  /// The account whose profile changes are saved and listened to.
-  String? get activeUid => _uid;
-
   DocumentReference<Map<String, dynamic>> _doc(FirebaseFirestore db, String uid) =>
       db.collection('users').doc(uid);
 

@@ -5,7 +5,6 @@ import 'package:shopkeeper/services/local_store.dart';
 
 class RecordingSink implements CrashSink {
   final List<Object> errors = [];
-  final List<String> logs = [];
 
   @override
   Future<void> record(
@@ -13,9 +12,6 @@ class RecordingSink implements CrashSink {
     StackTrace? stack, {
     required bool fatal,
   }) async => errors.add(error);
-
-  @override
-  Future<void> log(String message) async => logs.add(message);
 }
 
 void main() {

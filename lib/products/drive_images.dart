@@ -30,8 +30,6 @@ class DriveQuota {
 
   final String email;
 
-  bool get unlimited => limit == null;
-
   int? get freeBytes =>
       limit == null ? null : (limit! - usage).clamp(0, limit!);
 

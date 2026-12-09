@@ -57,7 +57,6 @@ class CatalogGrid extends StatelessWidget {
   /// Take one of this product off the cart (the line goes at 0).
   final void Function(Map product) onRemoveOne;
 
-  static const double maxCardWidth = CatalogCard.maxWidth;
   static const double cardHeight = CatalogCard.height;
   static const double photoHeight = CatalogCard.photoHeight;
 

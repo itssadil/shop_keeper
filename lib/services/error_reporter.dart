@@ -6,7 +6,6 @@ import 'package:shopkeeper/services/local_store.dart';
 /// Something that receives errors (e.g. Firebase Crashlytics).
 abstract class CrashSink {
   Future<void> record(Object error, StackTrace? stack, {required bool fatal});
-  Future<void> log(String message);
 }
 
 /// One saved error, shown under Profile → Error log.
@@ -82,11 +81,6 @@ class ErrorReporter {
     try {
       await sink?.record(error, stack, fatal: fatal);
     } catch (_) {}
-  }
-
-  /// A breadcrumb for crash reports (no personal data).
-  void breadcrumb(String message) {
-    unawaited(sink?.log(message).catchError((_) {}));
   }
 
   List<ErrorLogEntry> get entries {

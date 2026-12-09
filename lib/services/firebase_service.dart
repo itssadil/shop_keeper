@@ -42,8 +42,9 @@ class FirebaseStatus {
 
 /// Runs the two Firebase projects the app talks to:
 ///
-/// - the **Shopkeeper database** ([registryApp]): the app's own project,
-///   the default Firebase app. Shopkeeper accounts live there;
+/// - the **Shopkeeper database** ([registryAuth], [registryFirestore]): the
+///   app's own project, the default Firebase app. Shopkeeper accounts live
+///   there;
 /// - the **store database** ([app]): the shop's own project, from the
 ///   settings saved on this device. Products, discounts, sales and the cash
 ///   book live there.
@@ -62,9 +63,6 @@ class FirebaseService {
 
   FirebaseApp? _registryApp;
   Future<bool>? _registryInit;
-
-  FirebaseApp? get registryApp => _registryApp;
-  bool get registryReady => _registryApp != null;
 
   FirebaseAuth? get registryAuth {
     final FirebaseApp? a = _registryApp;
