@@ -199,6 +199,7 @@ class CatalogCard extends StatelessWidget {
     this.onTap,
     this.meta,
     this.highlighted = false,
+    this.showOutBadge = true,
   });
 
   final Map product;
@@ -210,6 +211,10 @@ class CatalogCard extends StatelessWidget {
 
   /// An outline in the primary colour (e.g. the product is in the cart).
   final bool highlighted;
+
+  /// The red "Out of stock" badge on a sold-out card's photo (the Sell
+  /// catalogue; the Products screen says it in its stock line instead).
+  final bool showOutBadge;
 
   /// The widest a card gets in the grid.
   static const double maxWidth = 190;
@@ -276,7 +281,7 @@ class CatalogCard extends StatelessWidget {
                 fit: StackFit.expand,
                 children: [
                   photo,
-                  if (out)
+                  if (out && showOutBadge)
                     Positioned(
                       top: 8,
                       left: 8,

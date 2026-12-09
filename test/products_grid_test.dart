@@ -12,6 +12,7 @@ import 'package:shopkeeper/stock/stock_screen.dart';
 import 'package:shopkeeper/theme/app_theme.dart';
 import 'package:shopkeeper/utils/currencies.dart';
 import 'package:shopkeeper/utils/lists.dart';
+import 'package:shopkeeper/widgets/add_to_cart_dialog.dart';
 import 'package:shopkeeper/widgets/edit_product_dialog.dart';
 
 /// The Products screen in the Sell screen's style: the shared category
@@ -239,20 +240,38 @@ void main() {
         expect(k('product-card-was-S1'), findsNothing);
         expect(k('product-card-discount-S1'), findsNothing);
 
-        // Stock: plain, low, out (with the badge on the photo).
+        // Stock: plain, low, out, in the stock line only: no "Out of
+        // stock" badge on the Products screen's photos.
         expect(textOf(tester, k('product-card-stock-S1')), 'Stock: 20');
         expect(textOf(tester, k('product-card-stock-K1')), 'Low stock: 3');
         expect(textOf(tester, k('product-card-stock-C1')), 'Out of stock');
-        expect(k('product-card-out-C1'), findsOneWidget);
-        expect(k('product-card-out-S1'), findsNothing);
+        for (final String c in ['C1', 'K1', 'S1', 'T1']) {
+          expect(k('product-card-out-$c'), findsNothing);
+        }
+        expect(
+          find.descendant(
+            of: k('product-card-card-C1'),
+            matching: find.text('Out of stock'),
+          ),
+          findsOneWidget,
+          reason: 'just the stock line',
+        );
 
-        // Management, not selling: a menu, no cart stepper.
-        expect(k('product-card-menu-T1'), findsOneWidget);
-        expect(find.byIcon(Icons.add_shopping_cart), findsNothing);
+        // Add to cart and the ⋮ menu, side by side after the price, all
+        // inside every card; no Sell stepper.
+        for (final String c in ['C1', 'K1', 'S1', 'T1']) {
+          final Rect cardR = tester.getRect(k('product-card-card-$c'));
+          final Rect cart = tester.getRect(k('product-card-cart-$c'));
+          final Rect menu = tester.getRect(k('product-card-menu-$c'));
+          final Rect priceR = tester.getRect(k('product-card-price-$c'));
+          expect(priceR.right, lessThanOrEqualTo(cart.left + 0.5));
+          expect(cart.right, lessThanOrEqualTo(menu.left + 0.5));
+          expect(menu.right, lessThanOrEqualTo(cardR.right));
+          expect(cart.bottom, lessThanOrEqualTo(cardR.bottom));
+          expect((cart.center.dy - menu.center.dy).abs(), lessThan(1));
+        }
         expect(find.byKey(const Key('catalog-add-T1')), findsNothing);
-        final Rect menu = tester.getRect(k('product-card-menu-T1'));
-        expect(menu.right, lessThanOrEqualTo(card.right));
-        expect(price.right, lessThanOrEqualTo(menu.left + 0.5));
+        expect(find.byKey(const Key('catalog-stepper-T1')), findsNothing);
         expect(tester.takeException(), isNull);
       });
     }
@@ -277,6 +296,7 @@ void main() {
         'product-card-was-X1',
         'product-card-name-X1',
         'product-card-menu-X1',
+        'product-card-cart-X1',
       ]) {
         final Rect r = tester.getRect(k(key));
         expect(r.right, lessThanOrEqualTo(card.right), reason: key);
@@ -358,6 +378,86 @@ void main() {
         isFalse,
       );
       expect(find.text('Products (3)'), findsOneWidget);
+    });
+  });
+
+  group('Add to cart', () {
+    Map line(String code) =>
+        Cart.cart.firstWhere((c) => c is Map && c['barcode'] == code) as Map;
+
+    Future<void> addVia(WidgetTester tester, String code) async {
+      await show(tester, k('product-card-cart-$code'));
+      await tester.tap(k('product-card-cart-$code'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AddToCartDialog), findsOneWidget);
+      await tester.tap(find.text('Add to Cart'));
+      await tester.pumpAndSettle();
+    }
+
+    for (final Size size in const [
+      Size(360, 2000),
+      Size(600, 2000),
+      Size(900, 2000),
+      Size(1366, 2000),
+    ]) {
+      testWidgets('${size.width.toInt()} px: the button opens the quantity '
+          'dialog and adds the product, with a confirmation', (tester) async {
+        await pumpProducts(tester, size);
+        await addVia(tester, 'T1');
+        expect(tester.takeException(), isNull);
+        expect(line('T1')['quantity'], 1);
+        expect(line('T1')['isSelected'], isTrue);
+        expect(find.text('Added 1 × Tea to the cart.'), findsOneWidget);
+        // The tap didn't also open Edit Product.
+        expect(find.byType(EditProductDialog), findsNothing);
+      });
+    }
+
+    testWidgets('adding again adds to the line, up to the stock', (
+      tester,
+    ) async {
+      await pumpProducts(tester, const Size(900, 1600));
+      await addVia(tester, 'K1'); // stock 3
+      await addVia(tester, 'K1');
+      expect(line('K1')['quantity'], 2);
+      expect(
+        find.text('Added 1 × Cola to the cart (2 in the cart).'),
+        findsOneWidget,
+      );
+      await addVia(tester, 'K1');
+      await addVia(tester, 'K1');
+      expect(line('K1')['quantity'], 3, reason: 'capped at the stock');
+      expect(
+        Cart.cart.where((c) => c is Map && c['barcode'] == 'K1'),
+        hasLength(1),
+      );
+    });
+
+    testWidgets('sold out: the button is off and nothing is added', (
+      tester,
+    ) async {
+      await pumpProducts(tester, const Size(900, 1600));
+      await show(tester, k('product-card-cart-C1'));
+      expect(
+        tester.widget<IconButton>(k('product-card-cart-C1')).onPressed,
+        isNull,
+      );
+      await tester.tap(k('product-card-cart-C1'), warnIfMissed: false);
+      await tester.pumpAndSettle();
+      expect(find.byType(AddToCartDialog), findsNothing);
+      expect(Cart.cart, isEmpty);
+    });
+
+    testWidgets('the card still opens Edit Product and the ⋮ menu still '
+        'works beside the button', (tester) async {
+      await pumpProducts(tester, const Size(360, 2000));
+      await menu(tester, 'S1', 'quickKey');
+      expect(k('product-card-quickkey-S1'), findsOneWidget);
+      await show(tester, k('product-card-name-S1'));
+      await tester.tap(k('product-card-name-S1'));
+      await tester.pumpAndSettle();
+      expect(find.byType(EditProductDialog), findsOneWidget);
+      expect(Cart.cart, isEmpty);
     });
   });
 }

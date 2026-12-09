@@ -10,7 +10,9 @@ import 'package:shopkeeper/stock/stock_screen.dart';
 import 'package:shopkeeper/theme/app_theme.dart';
 import 'package:shopkeeper/utils/lists.dart';
 import 'package:shopkeeper/utils/stock_alerts.dart';
+import 'package:shopkeeper/widgets/add_to_cart_dialog.dart';
 import 'package:shopkeeper/widgets/edit_product_dialog.dart';
+import 'package:shopkeeper/utils/product_pricing_helper.dart';
 
 /// What a Products card's menu can do.
 enum ProductCardAction { edit, quickKey, receive, adjust, delete }
@@ -136,6 +138,30 @@ class ProductManageCard extends StatelessWidget {
     );
   }
 
+  /// Add to cart: the same quantity dialog and stock rule as before. The
+  /// chosen quantity is added to any already in the cart, up to the stock.
+  void _addToCart(BuildContext context) {
+    if (CatalogCard.isOut(product)) {
+      _snack(context, '$_name is out of stock');
+      return;
+    }
+    showDialog<void>(
+      context: context,
+      builder: (_) => AddToCartDialog(
+        product: product,
+        onConfirm: (qty) {
+          final int total = addProductToCart(product, qty);
+          onChanged();
+          _snack(
+            context,
+            'Added $qty × $_name to the cart'
+            '${total > qty ? ' ($total in the cart)' : ''}.',
+          );
+        },
+      ),
+    );
+  }
+
   Future<void> _delete(BuildContext context) async {
     final bool? ok = await showDialog<bool>(
       context: context,
@@ -199,6 +225,7 @@ class ProductManageCard extends StatelessWidget {
       // The Products list shows a members-only discount as a member price.
       deal: ProductDiscount.of(product, memberPreview: true),
       onTap: () => _edit(context),
+      showOutBadge: false,
       meta: Row(
         children: [
           Expanded(
@@ -226,7 +253,33 @@ class ProductManageCard extends StatelessWidget {
             ),
         ],
       ),
-      trailing: PopupMenuButton<ProductCardAction>(
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SizedBox(
+            width: 32,
+            height: 32,
+            child: IconButton.filledTonal(
+              key: Key('product-card-cart-$_code'),
+              tooltip: CatalogCard.isOut(product)
+                  ? 'Out of stock'
+                  : 'Add to cart',
+              padding: EdgeInsets.zero,
+              iconSize: 18,
+              onPressed: CatalogCard.isOut(product)
+                  ? null
+                  : () => _addToCart(context),
+              icon: const Icon(Icons.add_shopping_cart_rounded),
+            ),
+          ),
+          _menu(context, p, quickKey),
+        ],
+      ),
+    );
+  }
+
+  Widget _menu(BuildContext context, AppPalette p, bool quickKey) =>
+      PopupMenuButton<ProductCardAction>(
         key: Key('product-card-menu-$_code'),
         tooltip: 'Product actions',
         icon: Icon(Icons.more_vert_rounded, color: p.textMuted, size: 20),
@@ -265,9 +318,7 @@ class ProductManageCard extends StatelessWidget {
             color: p.danger,
           ),
         ],
-      ),
-    );
-  }
+      );
 
   PopupMenuItem<ProductCardAction> _item(
     ProductCardAction a,
@@ -285,4 +336,35 @@ class ProductManageCard extends StatelessWidget {
       ],
     ),
   );
+}
+
+/// Adds [qty] of [product] to the cart (a copy of the product as a cart
+/// line, as the Products list always did), on top of any already there,
+/// up to its stock. Returns the line's new quantity.
+int addProductToCart(Map product, int qty) {
+  final int stock = ProductPricingHelper.toInt(product['stock'], 0);
+  final String code = product['barcode']?.toString() ?? '';
+  final int at = code.isEmpty
+      ? -1
+      : Cart.cart.indexWhere(
+          (c) =>
+              c is Map &&
+              c['isSelected'] == true &&
+              c['barcode']?.toString() == code,
+        );
+  final int already = at < 0
+      ? 0
+      : ProductPricingHelper.safeQuantity(Cart.cart[at]);
+  int total = already + (qty < 1 ? 1 : qty);
+  if (stock >= 1 && total > stock) total = stock;
+  final Map<String, dynamic> line = Map<String, dynamic>.from(product)
+    ..['quantity'] = total
+    ..['isSelected'] = true;
+  if (at < 0) {
+    Cart.cart.add(line);
+  } else {
+    Cart.cart[at] = line;
+  }
+  AppData.instance.saveCartSoon();
+  return total;
 }
