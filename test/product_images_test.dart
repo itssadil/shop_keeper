@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:image/image.dart' as img;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shopkeeper/products/catalog_widgets.dart';
 import 'package:shopkeeper/cart/quick_keys.dart';
 import 'package:shopkeeper/data_manager/data_cleanup.dart';
 import 'package:shopkeeper/data_manager/storage_usage.dart';
@@ -1203,17 +1204,19 @@ void main() {
       final Finder photo = find.byKey(
         const Key('quick-key-thumbnail-11111111'),
       );
+      // Greyed and faded in one filter (one layer, no Opacity on top).
+      final Finder filter = find.ancestor(
+        of: photo,
+        matching: find.byType(ColorFiltered),
+      );
+      expect(filter, findsOneWidget);
       expect(
-        tester
-            .widget<Opacity>(
-              find.ancestor(of: photo, matching: find.byType(Opacity)).first,
-            )
-            .opacity,
-        0.55,
+        tester.widget<ColorFiltered>(filter).colorFilter,
+        CatalogCard.soldOutFilter(0.55),
       );
       expect(
-        find.ancestor(of: photo, matching: find.byType(ColorFiltered)),
-        findsOneWidget,
+        find.ancestor(of: photo, matching: find.byType(Opacity)),
+        findsNothing,
       );
       final Finder label = find.byKey(const Key('quick-key-out-11111111'));
       expect(

@@ -26,6 +26,9 @@ class ProductThumbnail extends StatelessWidget {
   }) : pending = null,
        fill = true;
 
+  /// The highest pixel ratio photos are decoded at.
+  static const double maxDecodeRatio = 2;
+
   final Map product;
   final double size;
 
@@ -38,7 +41,12 @@ class ProductThumbnail extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.pal;
-    final double dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 2;
+    // Decoded (and fetched from Drive) at no more than 2x: 3x phones would
+    // otherwise hold photos 2.25 times the size for no visible gain.
+    final double dpr = (MediaQuery.maybeDevicePixelRatioOf(context) ?? 2).clamp(
+      1.0,
+      maxDecodeRatio,
+    );
     final int cache = (size * dpr).round();
     Widget placeholder(IconData icon, Key key) => Container(
       key: key,

@@ -436,6 +436,8 @@ class _HomeScreenState extends State<HomeScreen> {
     key: const Key('sell-stacked'),
     padding: const EdgeInsets.symmetric(horizontal: 16),
     child: ListView(
+      key: const Key('sell-stacked-list'),
+      physics: sellScrollPhysics(),
       children: [
         ..._catalogue(camera: camera),
         const SizedBox(height: 10),
@@ -525,3 +527,11 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 }
+
+/// How the phone Sell list scrolls. On the web it stops at the ends
+/// instead of bouncing: iOS Safari's rubber band redrew every product
+/// photo (each one an HTML image over the canvas) on every frame of a
+/// pull-down, enough to make Safari kill the tab. Apps keep the
+/// platform's own feel.
+ScrollPhysics? sellScrollPhysics({bool web = kIsWeb}) =>
+    web ? const ClampingScrollPhysics() : null;

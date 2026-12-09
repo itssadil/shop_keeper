@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:shopkeeper/products/catalog_widgets.dart';
 import 'package:shopkeeper/products/product_discount.dart';
 import 'package:shopkeeper/products/product_image_widgets.dart';
 import 'package:shopkeeper/theme/app_theme.dart';
@@ -214,17 +215,9 @@ class _QuickKeyTile extends StatelessWidget {
     );
     if (out) {
       // Sold out: the photo greyed and faded, the label in red.
-      photo = Opacity(
-        opacity: 0.55,
-        child: ColorFiltered(
-          colorFilter: const ColorFilter.matrix([
-            0.2126, 0.7152, 0.0722, 0, 0, //
-            0.2126, 0.7152, 0.0722, 0, 0, //
-            0.2126, 0.7152, 0.0722, 0, 0, //
-            0, 0, 0, 1, 0, //
-          ]),
-          child: photo,
-        ),
+      photo = ColorFiltered(
+        colorFilter: CatalogCard.soldOutFilter(0.55),
+        child: photo,
       );
     }
     return Material(

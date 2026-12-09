@@ -18,7 +18,8 @@
 
   <meta charset="UTF-8">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
-  <meta name="description" content="A new Flutter project.">
+  <meta name="description" content="Shopkeeper point of sale">
+  <meta name="theme-color" content="#F5F6FA">
 
   <!-- iOS meta tags & icons -->
   <meta name="mobile-web-app-capable" content="yes">
@@ -38,6 +39,32 @@
   -->
   <title>shopkeeper</title>
   <link rel="manifest" href="manifest.json">
+
+  <!--
+    Mobile Safari: the app draws every pixel itself, so the page must never
+    move. No rubber-band bounce, pull-to-refresh or scroll chaining on the
+    page, and a fixed full-height body: a swipe goes to the app only, and
+    the canvas is not resized or re-composited mid-gesture (which pushed
+    iOS Safari to kill the tab with "A problem repeatedly occurred").
+  -->
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      overscroll-behavior: none;
+      background: #F5F6FA;
+    }
+    body {
+      position: fixed;
+      inset: 0;
+      touch-action: manipulation;
+      -webkit-tap-highlight-color: transparent;
+      -webkit-touch-callout: none;
+    }
+  </style>
 </head>
 <body>
   <!--

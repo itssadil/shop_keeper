@@ -227,6 +227,16 @@ class CatalogCard extends StatelessWidget {
   static String money(double v) =>
       '${Currencies.selectedSymbol}${v.toStringAsFixed(2)}';
 
+  /// A sold-out photo: greyscale, faded to [opacity]. One filter (no
+  /// Opacity on top), so it costs one offscreen layer, not two.
+  static ColorFilter soldOutFilter(double opacity) =>
+      ColorFilter.matrix(<double>[
+        0.2126, 0.7152, 0.0722, 0, 0, //
+        0.2126, 0.7152, 0.0722, 0, 0, //
+        0.2126, 0.7152, 0.0722, 0, 0, //
+        0, 0, 0, opacity, 0, //
+      ]);
+
   /// Sold out: the stock is tracked and at 0 or below.
   static bool isOut(Map product) {
     final int? stock = StockAlerts.stockOf(product);
@@ -244,18 +254,7 @@ class CatalogCard extends StatelessWidget {
 
     Widget photo = ProductThumbnail.background(product: product);
     if (out) {
-      photo = Opacity(
-        opacity: 0.45,
-        child: ColorFiltered(
-          colorFilter: const ColorFilter.matrix(<double>[
-            0.2126, 0.7152, 0.0722, 0, 0, //
-            0.2126, 0.7152, 0.0722, 0, 0, //
-            0.2126, 0.7152, 0.0722, 0, 0, //
-            0, 0, 0, 1, 0,
-          ]),
-          child: photo,
-        ),
-      );
+      photo = ColorFiltered(colorFilter: soldOutFilter(0.45), child: photo);
     }
 
     return Material(
