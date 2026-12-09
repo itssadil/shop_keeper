@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shopkeeper/services/local_store.dart';
+import 'package:shopkeeper/products/catalog_widgets.dart';
 import 'package:shopkeeper/products/category_widgets.dart';
 import 'package:shopkeeper/products/product_categories.dart';
 import 'package:shopkeeper/screens/home_screen.dart';
@@ -219,8 +220,8 @@ void main() {
       expect(ProductCategories.of(Products.products[0]), isEmpty);
     });
 
-    testWidgets('wide: a column on the left with All and each category '
-        'filters the list', (tester) async {
+    testWidgets('wide: the category strip above the grid (All first) '
+        'filters the products', (tester) async {
       setCategories(['Drinks', 'Snacks']);
       Products.products.addAll([
         item('Tea', 'T1', categories: ['Drinks']),
@@ -235,17 +236,17 @@ void main() {
       );
       final Finder filter = find.byKey(const ValueKey('category-filter'));
       expect(filter, findsOneWidget);
-      // On the left of the products.
+      // Above the products, a row: All, then A–Z.
       expect(
-        tester.getRect(filter).right,
-        lessThan(tester.getRect(find.text('Tea')).left),
+        tester.getRect(filter).bottom,
+        lessThan(tester.getRect(find.text('Tea')).top),
       );
-      final List<double> ys = [
+      final List<double> xs = [
         for (final String l in ['All', 'Drinks', 'Snacks'])
-          tester.getCenter(find.byKey(ValueKey('category-filter-$l'))).dy,
+          tester.getCenter(find.byKey(ValueKey('category-filter-$l'))).dx,
       ];
-      expect(ys[0], lessThan(ys[1]), reason: '"All" first');
-      expect(ys[1], lessThan(ys[2]));
+      expect(xs[0], lessThan(xs[1]), reason: '"All" first');
+      expect(xs[1], lessThan(xs[2]));
       for (final String n in ['Tea', 'Crisps', 'Cola', 'Soap']) {
         expect(find.text(n), findsOneWidget);
       }
@@ -401,38 +402,33 @@ void main() {
       }
     }
 
-    testWidgets('Products filter: "All" first, then A–Z', (tester) async {
+    List<double> xsOf(WidgetTester tester, String prefix, List<String> l) => [
+      for (final String c in l)
+        tester.getCenter(find.byKey(ValueKey('$prefix$c'))).dx,
+    ];
+
+    testWidgets('Products strip: "All" first, then A–Z', (tester) async {
       setCategories(made);
       await pumpPage(
         tester,
         const ProductsScreen(),
         size: const Size(1000, 1400),
       );
-      expectInOrder(topsOf(tester, 'category-filter-', ['All', ...az]));
+      expectInOrder(xsOf(tester, 'category-filter-', ['All', ...az]));
     });
 
-    testWidgets('Products filter chips (narrow): "All" first, then A–Z', (
-      tester,
-    ) async {
+    testWidgets('the shared strip (Sell and Products): "All" first, then '
+        'A–Z', (tester) async {
       setCategories(made);
-      // The chip row the Products screen shows on narrow screens.
       await tester.pumpWidget(
         MaterialApp(
           theme: AppTheme.light(),
           home: Scaffold(
-            body: CategoryFilter(
-              selected: null,
-              onSelected: (_) {},
-              vertical: false,
-            ),
+            body: CategoryStrip(selected: null, onSelected: (_) {}),
           ),
         ),
       );
-      final List<double> xs = [
-        for (final String c in ['All', ...az])
-          tester.getCenter(find.byKey(ValueKey('category-filter-$c'))).dx,
-      ];
-      expectInOrder(xs);
+      expectInOrder(xsOf(tester, 'sell-category-', ['All', ...az]));
     });
 
     testWidgets('Categories manager: A–Z', (tester) async {

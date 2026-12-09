@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:shopkeeper/products/catalog_widgets.dart';
 import 'package:shopkeeper/products/category_widgets.dart';
+import 'package:shopkeeper/products/products_grid.dart';
 import 'package:shopkeeper/products/product_categories.dart';
 import 'package:shopkeeper/reports/reports_screen.dart';
 import 'package:shopkeeper/services/app_data.dart';
@@ -126,13 +128,6 @@ class _ProductsScreenState extends State<ProductsScreen> {
       return s != null && s <= StockAlerts.lowStockLimit;
     }).length;
 
-    final List sortedProducts = List.from(Products.products)
-      ..sort(
-        (a, b) => (a['name']?.toString() ?? '').toLowerCase().compareTo(
-          (b['name']?.toString() ?? '').toLowerCase(),
-        ),
-      );
-
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
       child: ListView(
@@ -142,7 +137,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
           const SizedBox(height: 12),
           rowItems(),
           const SizedBox(height: 16),
-          _productsWithCategories(sortedProducts),
+          _productsWithCategories(),
           const SizedBox(height: 10),
         ],
       ),
@@ -152,56 +147,37 @@ class _ProductsScreenState extends State<ProductsScreen> {
   /// The chosen category filter; null is "All".
   String? _category;
 
-  /// From this width the category list sits in a column on the left.
-  static const double _categoryColumnWidth = 600;
-
-  /// The product list with the category filter: "All", then the store's
-  /// categories, in a column on the left (wide) or a row of chips above
-  /// the list (narrow).
-  Widget _productsWithCategories(List sortedProducts) {
-    final String? chosen = _category;
+  /// The category strip (the same one as on the Sell screen) and the
+  /// product grid below it (the Sell screen's cards, with stock and a menu
+  /// of management actions). Tap a card to edit it.
+  Widget _productsWithCategories() {
     // A category deleted or renamed meanwhile: back to "All".
-    if (chosen != null &&
-        !ProductCategories.all.any(
-          (c) => c.toLowerCase() == chosen.toLowerCase(),
-        )) {
-      _category = null;
-    }
-    final Widget list = ShowProducts(
-      key: ValueKey('products-list-${_category ?? ''}'),
-      title: _category ?? 'Products',
-      isForCart: false,
-      subTitle: 'Tap to Edit',
-      filteredCondition: (product) =>
-          ProductCategories.matches(product, _category),
-      products: sortedProducts,
-      onProductEdited: _refreshScreen,
-    );
-    void choose(String? c) => setState(() => _category = c);
-    final bool wide = MediaQuery.sizeOf(context).width >= _categoryColumnWidth;
-    if (!wide) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          CategoryFilter(
-            selected: _category,
-            onSelected: choose,
-            vertical: false,
-          ),
-          const SizedBox(height: 8),
-          list,
-        ],
-      );
-    }
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    final String? category = CatalogProducts.effective(_category);
+    _category = category;
+    final int count = CatalogProducts.inCategory(category).length;
+    return Column(
+      key: const Key('products-catalog'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SizedBox(
-          width: 180,
-          child: CategoryFilter(selected: _category, onSelected: choose),
+        CategoryStrip(
+          selected: category,
+          onSelected: (c) => setState(() => _category = c),
+          keyPrefix: 'category-filter',
+          stripKey: 'category-filter',
         ),
-        const SizedBox(width: 12),
-        Expanded(child: list),
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            Expanded(
+              child: CustomTexts.titleText(
+                title: '${category ?? 'Products'} ($count)',
+              ),
+            ),
+            CustomTexts.subTitleText(title: 'Tap to Edit'),
+          ],
+        ),
+        const SizedBox(height: 8),
+        ProductsGrid(category: category, onChanged: _refreshScreen),
       ],
     );
   }
