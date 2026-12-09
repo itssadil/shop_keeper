@@ -1,5 +1,6 @@
 import 'package:shopkeeper/members/membership.dart';
 import 'package:flutter/material.dart';
+import 'package:shopkeeper/products/product_discount.dart';
 import 'package:shopkeeper/products/product_image_widgets.dart';
 import 'package:shopkeeper/products/product_images.dart';
 import 'package:shopkeeper/theme/app_widgets.dart';
@@ -115,16 +116,11 @@ class ProductListTileCard extends StatelessWidget {
     // The card a members-only offer needs (Blue: any member card).
     final String cardNeeded = Membership.minTierOf(item).cardNeeded;
 
-    final double unitDiscountAmt = !isDiscount && !isFree && discountVal > 0
-        ? (isPercent
-              ? ProductPricingHelper.percentageToAmount(sellPrice, discountVal)
-              : discountVal.clamp(0.0, sellPrice))
-        : 0.0;
-    final double discountedSellPrice = (sellPrice - unitDiscountAmt).clamp(
-      0.0,
-      sellPrice,
-    );
-    final bool hasPriceDiscount = !isDiscount && !isFree && unitDiscountAmt > 0;
+    // Catalogue (Products list): the same card rule as the Sell grid, with
+    // a members-only discount shown as a member price.
+    final ProductDiscount deal = ProductDiscount.of(item, memberPreview: true);
+    final bool hasPriceDiscount = !isDiscount && !isForCart && deal.applies;
+    final double discountedSellPrice = deal.finalPrice;
 
     final int freeCount = ProductPricingHelper.toInt(item['freeCount'], 0);
     final int freeProductQty = ProductPricingHelper.toInt(
@@ -385,6 +381,13 @@ class ProductListTileCard extends StatelessWidget {
             Column(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
+                if (hasPriceDiscount) ...[
+                  DiscountBadge(
+                    key: const ValueKey('product-discount-badge'),
+                    text: deal.badge!,
+                  ),
+                  const SizedBox(height: 4),
+                ],
                 Text(
                   trailingMainText,
                   style: TextStyle(

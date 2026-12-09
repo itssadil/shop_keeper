@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:shopkeeper/members/membership.dart';
 import 'package:shopkeeper/products/product_categories.dart';
+import 'package:shopkeeper/products/product_discount.dart';
 import 'package:shopkeeper/products/product_image_widgets.dart';
 import 'package:shopkeeper/theme/app_theme.dart';
 import 'package:shopkeeper/utils/currencies.dart';
@@ -247,7 +248,9 @@ class _CatalogCard extends StatelessWidget {
     final String code = product['barcode']?.toString() ?? '';
     final String name = product['name']?.toString() ?? 'Item';
     final List<String> cats = ProductCategories.of(product);
-    final double price = ProductPricingHelper.toDouble(product['price']);
+    final ProductDiscount deal = ProductDiscount.of(product);
+    String money(double v) =>
+        '${Currencies.selectedSymbol}${v.toStringAsFixed(2)}';
     final int? stock = StockAlerts.stockOf(product);
     final bool out = stock != null && stock <= 0;
     final int qty = SellCatalog.qtyInCart(code);
@@ -316,6 +319,15 @@ class _CatalogCard extends StatelessWidget {
                         ),
                       ),
                     ),
+                  if (deal.applies)
+                    Positioned(
+                      top: 8,
+                      right: 8,
+                      child: DiscountBadge(
+                        key: Key('catalog-discount-$code'),
+                        text: deal.badge!,
+                      ),
+                    ),
                 ],
               ),
             ),
@@ -354,17 +366,43 @@ class _CatalogCard extends StatelessWidget {
                     Row(
                       children: [
                         Expanded(
-                          child: Text(
-                            '${Currencies.selectedSymbol}'
-                            '${price.toStringAsFixed(2)}',
-                            key: Key('catalog-price-$code'),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w800,
-                              color: out ? p.textMuted : p.primary,
-                            ),
+                          // Discounted: the new price over the old one,
+                          // struck through. Scaled down rather than cut off
+                          // beside the stepper.
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              FittedBox(
+                                fit: BoxFit.scaleDown,
+                                alignment: Alignment.centerLeft,
+                                child: Text(
+                                  money(deal.finalPrice),
+                                  key: Key('catalog-price-$code'),
+                                  maxLines: 1,
+                                  style: TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w800,
+                                    color: out ? p.textMuted : p.primary,
+                                  ),
+                                ),
+                              ),
+                              if (deal.applies)
+                                FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  alignment: Alignment.centerLeft,
+                                  child: Text(
+                                    money(deal.price),
+                                    key: Key('catalog-was-$code'),
+                                    maxLines: 1,
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      color: p.textMuted,
+                                      decoration: TextDecoration.lineThrough,
+                                    ),
+                                  ),
+                                ),
+                            ],
                           ),
                         ),
                         _Stepper(

@@ -739,8 +739,12 @@ void main() {
       );
       final Rect name = tester.getRect(find.text('Tea'));
       expect(thumb.right, lessThan(name.left));
-      // The discount line still fits on the card.
-      expect(find.textContaining('10% OFF'), findsOneWidget);
+      // The discount line and badge still fit on the card.
+      expect(find.text('Discount: 10% OFF'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('product-discount-badge')),
+        findsOneWidget,
+      );
     });
 
     testWidgets('a photo that can\'t load (offline) falls back to an icon', (
