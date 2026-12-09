@@ -229,7 +229,8 @@ void main() {
       final ReceiptData gold = receiptFor(MemberTier.gold);
       final String text = gold.plainLines.join('\n');
       expect(text, contains('Gold Discount (-20%) -20.00'));
-      expect(text, contains('Member Ann · Gold (m-000000000001)'));
+      expect(text, contains('\nAnn · Gold (m-000000000001)\n'));
+      expect(text, isNot(contains('Member Ann')));
       expect(
         String.fromCharCodes(buildEscPosReceipt(gold, PaperWidth.mm80)),
         contains('Gold Discount (-20%)'),

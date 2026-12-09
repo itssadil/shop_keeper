@@ -155,7 +155,7 @@ void main() {
       final ReceiptData r = receipt(membersOnly: true);
       final String text = r.plainLines.join('\n');
       expect(text, contains('Blue Discount (-5%) -1.25'));
-      expect(text, contains('Member Ann Lee (m-027828398290)'));
+      expect(text, contains('\nAnn Lee (m-027828398290)\n'));
       expect(text, isNot(contains('Disc (-5%)')));
       final String ticket = String.fromCharCodes(
         buildEscPosReceipt(r, PaperWidth.mm80),

@@ -107,7 +107,7 @@ class ReceiptData {
     storeName.toUpperCase(),
     ...headerLines,
     ?seal,
-    for (final ReceiptRow r in meta) '${r.label} ${r.value}',
+    for (final ReceiptRow r in meta) '${r.label} ${r.value}'.trim(),
     for (final ReceiptItem i in items) ...[
       '${i.name} ${i.quantity} ${i.total}',
       for (final ReceiptRow n in i.notes) '${n.label} ${n.value}'.trim(),
@@ -516,10 +516,13 @@ class ReceiptData {
         ] else if (till.isNotEmpty)
           ReceiptRow('Till', till),
         ...AdjustReason.saleRows(sale),
+        // The member on its own full-width line, no "Member" label:
+        // "Sami · Gold (m-945432610519)". A row with no value prints as
+        // one left-aligned line that wraps, on 58 mm too.
         if ((sale['memberName']?.toString() ?? '').isNotEmpty)
           ReceiptRow(
-            'Member',
             '${[sale['memberName'], if (sale['memberTier'] != null) MemberTier.parse(sale['memberTier']).label].join(' · ')} (${sale['memberCard'] ?? ''})',
+            '',
           ),
       ],
       items: items,
