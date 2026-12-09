@@ -5,6 +5,7 @@ import 'package:pdf/widgets.dart' as pw;
 import 'package:shopkeeper/branding/brand.dart';
 import 'package:shopkeeper/members/membership.dart';
 import 'package:shopkeeper/printing/escpos_receipt.dart';
+import 'package:shopkeeper/printing/print_layout.dart';
 
 /// Colours of a tier's card (fixed, so a card looks the same in light and
 /// dark mode): a three-stop metallic gradient, the text colour and a softer
@@ -336,33 +337,59 @@ pw.Widget _pdfMemberCard(MemberCardInfo c, pw.Font? brandFont) {
   );
 }
 
-pw.Widget _pdfLabel(BarcodeLabel label) => pw.Column(
-  crossAxisAlignment: pw.CrossAxisAlignment.center,
-  children: [
-    pw.Text(
-      _pdfSafe(label.name),
-      textAlign: pw.TextAlign.center,
-      style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold),
-    ),
-    if (label.caption.isNotEmpty)
-      pw.Text(_pdfSafe(label.caption), style: const pw.TextStyle(fontSize: 9)),
-    pw.SizedBox(height: 4),
-    pw.BarcodeWidget(
-      barcode: pw.Barcode.code128(),
-      data: label.barcode,
-      height: 42,
-      drawText: true,
-      textStyle: const pw.TextStyle(fontSize: 9),
-    ),
-  ],
+/// Height of a plain label's barcode bars.
+const double labelBarcodeHeight = 14 * PdfPageFormat.mm;
+
+/// A plain label, [width] wide: the name, the caption, then the barcode at
+/// [barcodeWidth] (upright, never wider than the label) with its number.
+pw.Widget _pdfLabel(
+  BarcodeLabel label, {
+  required double width,
+  required double barcodeWidth,
+}) => pw.SizedBox(
+  width: width,
+  child: pw.Column(
+    mainAxisSize: pw.MainAxisSize.min,
+    crossAxisAlignment: pw.CrossAxisAlignment.center,
+    children: [
+      pw.Text(
+        _pdfSafe(label.name),
+        textAlign: pw.TextAlign.center,
+        style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold),
+      ),
+      if (label.caption.isNotEmpty)
+        pw.Text(
+          _pdfSafe(label.caption),
+          textAlign: pw.TextAlign.center,
+          style: const pw.TextStyle(fontSize: 9),
+        ),
+      pw.SizedBox(height: 4),
+      pw.BarcodeWidget(
+        barcode: pw.Barcode.code128(),
+        data: label.barcode,
+        width: barcodeWidth,
+        height: labelBarcodeHeight,
+        drawText: true,
+        textStyle: const pw.TextStyle(fontSize: 9),
+      ),
+    ],
+  ),
 );
 
-/// [copies] labels in one PDF, one per page. Plain labels are roll width
-/// (they also print on A4); membership cards are credit-card size.
+/// [copies] labels in one PDF. [target] is the page the print dialog
+/// offers:
+///
+/// - a roll (a thermal printer's driver): one label per page, inside the
+///   head's printable width so no bars or digits are cut off;
+/// - A4/Letter (the web's dialog, an office printer): labels at real size,
+///   upright, several to a page.
+///
+/// Membership cards are credit-card size (several to a sheet on A4/Letter).
 Future<Uint8List> buildPdfLabels(
   BarcodeLabel label, {
   int copies = 1,
   PaperWidth paper = PaperWidth.mm80,
+  PdfPageFormat? target,
 }) async {
   final MemberCardInfo? card = label.card;
   final pw.Document doc = pw.Document(
@@ -372,21 +399,59 @@ Future<Uint8List> buildPdfLabels(
     author: card?.storeName,
   );
   final pw.Font? brandFont = card == null ? null : await _brandFont();
-  final PdfPageFormat format = card != null
-      ? memberCardFormat
-      : (paper == PaperWidth.mm58 ? PdfPageFormat.roll57 : PdfPageFormat.roll80)
-            .copyWith(
-              marginLeft: 4 * PdfPageFormat.mm,
-              marginRight: 4 * PdfPageFormat.mm,
-              marginTop: 3 * PdfPageFormat.mm,
-              marginBottom: 5 * PdfPageFormat.mm,
-            );
-  for (int i = 0; i < copies.clamp(1, BarcodeLabel.maxCopies); i++) {
+  final int n = copies.clamp(1, BarcodeLabel.maxCopies);
+  final PrintLayout layout = PrintLayout.of(paper, target: target);
+
+  if (layout.sheet) {
+    final double gap = 6 * PdfPageFormat.mm;
+    final PdfPageFormat page = layout.page.copyWith(
+      marginLeft: 12 * PdfPageFormat.mm,
+      marginRight: 12 * PdfPageFormat.mm,
+    );
+    final List<pw.Widget> items = [
+      for (int i = 0; i < n; i++)
+        card != null
+            ? pw.SizedBox(
+                width: memberCardFormat.width,
+                height: memberCardFormat.height,
+                child: _pdfMemberCard(card, brandFont),
+              )
+            : pw.Container(
+                padding: const pw.EdgeInsets.all(3 * PdfPageFormat.mm),
+                decoration: pw.BoxDecoration(
+                  border: pw.Border.all(color: PdfColors.grey400, width: 0.4),
+                ),
+                child: _pdfLabel(
+                  label,
+                  width: layout.contentWidth * 0.8,
+                  barcodeWidth: layout.barcodeWidth(paper),
+                ),
+              ),
+    ];
+    doc.addPage(
+      pw.MultiPage(
+        pageFormat: page,
+        build: (context) => [
+          pw.Wrap(spacing: gap, runSpacing: gap, children: items),
+        ],
+      ),
+    );
+    return doc.save();
+  }
+
+  for (int i = 0; i < n; i++) {
     doc.addPage(
       pw.Page(
-        pageFormat: format,
-        build: (context) =>
-            card != null ? _pdfMemberCard(card, brandFont) : _pdfLabel(label),
+        pageFormat: card != null ? memberCardFormat : layout.page,
+        build: (context) => card != null
+            ? _pdfMemberCard(card, brandFont)
+            : pw.Center(
+                child: _pdfLabel(
+                  label,
+                  width: layout.contentWidth,
+                  barcodeWidth: layout.barcodeWidth(paper),
+                ),
+              ),
       ),
     );
   }

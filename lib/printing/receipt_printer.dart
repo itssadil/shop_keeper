@@ -30,6 +30,59 @@ class ReceiptPrinter {
 
   bool get networkSupported => networkPrintingSupported;
 
+  bool _busy = false;
+
+  /// True while a print job is being prepared or sent.
+  bool get busy => _busy;
+
+  /// Runs one print job at a time: a second tap on Print (or another print)
+  /// while one is still going is turned away instead of printing the
+  /// receipt twice, one under the other.
+  @visibleForTesting
+  Future<PrintResult> exclusive(Future<PrintResult> Function() job) async {
+    if (_busy) {
+      return const PrintResult.failed(
+        'Already printing. Wait for it to finish.',
+      );
+    }
+    _busy = true;
+    try {
+      return await job();
+    } finally {
+      _busy = false;
+    }
+  }
+
+  /// Prints an already built receipt (the one shown on screen), with the
+  /// number of copies from Printer settings. Never throws.
+  Future<PrintResult> printReceipt(
+    ReceiptData data, {
+    String jobName = 'receipt',
+    PrinterSettings? settings,
+  }) => exclusive(
+    () => _printReceipt(data, jobName: jobName, settings: settings),
+  );
+
+  /// Prints any receipt-shaped document (e.g. the end-of-day report).
+  Future<PrintResult> printData(
+    ReceiptData data, {
+    String jobName = 'Report',
+    PrinterSettings? settings,
+  }) => exclusive(() => _printData(data, jobName: jobName, settings: settings));
+
+  /// Prints [copies] barcode labels with this device's printer. Never
+  /// throws.
+  Future<PrintResult> printLabels(
+    BarcodeLabel label, {
+    int copies = 1,
+    PrinterSettings? settings,
+  }) =>
+      exclusive(() => _printLabels(label, copies: copies, settings: settings));
+
+  /// Prints a short test page to check the connection.
+  Future<PrintResult> printTest(PrinterSettings s) =>
+      exclusive(() => _printTest(s));
+
   /// Prints [sale]. Never throws; failures come back as [PrintResult].
   Future<PrintResult> printSale(
     Map sale, {
@@ -50,7 +103,7 @@ class ReceiptPrinter {
 
   /// Prints an already built receipt (the one shown on screen), with the
   /// number of copies from Printer settings. Never throws.
-  Future<PrintResult> printReceipt(
+  Future<PrintResult> _printReceipt(
     ReceiptData data, {
     String jobName = 'receipt',
     PrinterSettings? settings,
@@ -71,7 +124,7 @@ class ReceiptPrinter {
   }
 
   /// Prints any receipt-shaped document (e.g. the end-of-day report).
-  Future<PrintResult> printData(
+  Future<PrintResult> _printData(
     ReceiptData data, {
     String jobName = 'Report',
     PrinterSettings? settings,
@@ -99,7 +152,7 @@ class ReceiptPrinter {
 
   /// Prints [copies] barcode labels with this device's printer. Never
   /// throws.
-  Future<PrintResult> printLabels(
+  Future<PrintResult> _printLabels(
     BarcodeLabel label, {
     int copies = 1,
     PrinterSettings? settings,
@@ -110,14 +163,16 @@ class ReceiptPrinter {
     try {
       switch (s.mode) {
         case PrinterMode.system:
-          final Uint8List pdf = await buildPdfLabels(
-            label,
-            copies: n,
-            paper: s.paper,
-          );
+          // Laid out for the page the dialog picks (a roll's printable
+          // width, or real size and upright on A4/Letter).
           final bool printed = await Printing.layoutPdf(
             name: 'Barcode ${label.barcode}',
-            onLayout: (_) async => pdf,
+            onLayout: (format) => buildPdfLabels(
+              label,
+              copies: n,
+              paper: s.paper,
+              target: format,
+            ),
           );
           return printed
               ? PrintResult.ok(
@@ -154,7 +209,7 @@ class ReceiptPrinter {
   }
 
   /// Prints a short test page to check the connection.
-  Future<PrintResult> printTest(PrinterSettings s) async {
+  Future<PrintResult> _printTest(PrinterSettings s) async {
     final ReceiptData sample = ReceiptData.fromSale({
       'receiptNumber': 'TEST',
       'completedAt': DateTime.now(),
@@ -187,10 +242,12 @@ class ReceiptPrinter {
     PrinterSettings s,
     String jobName,
   ) async {
-    final Uint8List pdf = await buildPdfReceipt(data, paper: s.paper);
+    // Laid out for the page the dialog picks, so nothing falls off the
+    // right edge of a roll and A4 prints at real size.
     final bool printed = await Printing.layoutPdf(
       name: jobName,
-      onLayout: (_) async => pdf,
+      onLayout: (format) =>
+          buildPdfReceipt(data, paper: s.paper, target: format),
     );
     return printed
         ? const PrintResult.ok('Receipt sent to the printer.')

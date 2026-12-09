@@ -24,9 +24,21 @@ class EscPosBuilder {
   static const int _esc = 0x1B;
   static const int _gs = 0x1D;
 
+  /// Sent before every receipt and label: a known state on any printer.
+  static const List<int> init = [
+    _esc, 0x40, // initialise
+    _fs, 0x2E, // Chinese (double-byte) mode off: many shop printers start
+    // in it, and then "£" (0x9C) swallowed the next character, leaving
+    // amounts blank or as stray symbols.
+    _esc, 0x4D, 0, // font A (the 32 / 48 columns the layout assumes)
+    _gs, 0x21, 0, // normal size
+    _esc, 0x74, 19, // code page 858 (Latin-1 + €)
+  ];
+
+  static const int _fs = 0x1C;
+
   EscPosBuilder() {
-    _out.add([_esc, 0x40]); // initialise
-    _out.add([_esc, 0x74, 19]); // code page 858
+    _out.add(init);
   }
 
   void alignLeft() => _out.add([_esc, 0x61, 0]);
