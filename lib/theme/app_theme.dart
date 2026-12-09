@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:shopkeeper/theme/accent_colors.dart';
+
+export 'package:shopkeeper/theme/accent_colors.dart';
 
 /// Colour tokens for the whole app, in a light and a dark version.
 ///
@@ -104,6 +107,30 @@ class AppPalette extends ThemeExtension<AppPalette> {
     heroBottom: Color(0xFF1A2A6B),
   );
 
+  /// This palette with [accent] as the brand colour (primary, its tint,
+  /// the text on it and the hero gradient); everything else unchanged.
+  AppPalette withAccent(AccentColor accent, Brightness brightness) {
+    final bool dark = brightness == Brightness.dark;
+    final Color primary = accent.primaryFor(brightness);
+    return AppPalette(
+      primary: primary,
+      onPrimary: dark ? accent.onDark : const Color(0xFFFFFFFF),
+      primarySoft: primary.withValues(alpha: dark ? 0x24 / 255 : 0x14 / 255),
+      background: background,
+      surface: surface,
+      surfaceAlt: surfaceAlt,
+      border: border,
+      textPrimary: textPrimary,
+      textMuted: textMuted,
+      success: success,
+      warning: warning,
+      danger: danger,
+      shadow: shadow,
+      heroTop: dark ? accent.heroDarkTop : accent.heroLightTop,
+      heroBottom: dark ? accent.heroDarkBottom : accent.heroLightBottom,
+    );
+  }
+
   @override
   AppPalette copyWith() => this;
 
@@ -133,7 +160,8 @@ class AppPalette extends ThemeExtension<AppPalette> {
 
 extension AppThemeContext on BuildContext {
   /// The app's colour tokens for the current (light or dark) theme.
-  AppPalette get pal => Theme.of(this).extension<AppPalette>() ?? AppPalette.light;
+  AppPalette get pal =>
+      Theme.of(this).extension<AppPalette>() ?? AppPalette.light;
 }
 
 class AppTheme {
@@ -141,26 +169,51 @@ class AppTheme {
 
   /// The user's choice (System / Light / Dark). Changed from the Profile
   /// screen; the app rebuilds when it changes.
-  static final ValueNotifier<ThemeMode> mode =
-      ValueNotifier<ThemeMode>(ThemeMode.system);
+  static final ValueNotifier<ThemeMode> mode = ValueNotifier<ThemeMode>(
+    ThemeMode.system,
+  );
 
-  static ThemeData light() => _build(AppPalette.light, Brightness.light);
+  /// The store's brand colour (Profile > Primary color). The app rebuilds
+  /// its themes when it changes; saved on this device.
+  static final ValueNotifier<AccentColor> accent = ValueNotifier<AccentColor>(
+    AccentColors.navy,
+  );
 
-  static ThemeData dark() => _build(AppPalette.dark, Brightness.dark);
+  /// Both themes listen here: a change of mode or of colour.
+  static final Listenable changes = Listenable.merge([mode, accent]);
 
-  static ThemeData _build(AppPalette p, Brightness brightness) {
+  static ThemeData light([AccentColor? color]) => _build(
+    AppPalette.light.withAccent(color ?? accent.value, Brightness.light),
+    Brightness.light,
+    color ?? accent.value,
+  );
+
+  static ThemeData dark([AccentColor? color]) => _build(
+    AppPalette.dark.withAccent(color ?? accent.value, Brightness.dark),
+    Brightness.dark,
+    color ?? accent.value,
+  );
+
+  static ThemeData _build(
+    AppPalette p,
+    Brightness brightness,
+    AccentColor accentColor,
+  ) {
+    final Color container = accentColor.containerFor(
+      brightness,
+      surface: p.surface,
+    );
     final bool isDark = brightness == Brightness.dark;
 
     final ColorScheme scheme = ColorScheme(
       brightness: brightness,
       primary: p.primary,
       onPrimary: p.onPrimary,
-      primaryContainer: isDark ? const Color(0xFF26305A) : const Color(0xFFE3E8FB),
+      primaryContainer: container,
       onPrimaryContainer: p.textPrimary,
       secondary: p.primary,
       onSecondary: p.onPrimary,
-      secondaryContainer:
-          isDark ? const Color(0xFF26305A) : const Color(0xFFE3E8FB),
+      secondaryContainer: container,
       onSecondaryContainer: p.textPrimary,
       error: p.danger,
       onError: isDark ? const Color(0xFF3A0B0B) : Colors.white,
@@ -179,13 +232,12 @@ class AppTheme {
       surfaceContainerHighest: p.surfaceAlt,
     );
 
-    final TextTheme baseText = ThemeData(brightness: brightness).textTheme.apply(
-          bodyColor: p.textPrimary,
-          displayColor: p.textPrimary,
-        );
+    final TextTheme baseText = ThemeData(brightness: brightness).textTheme
+        .apply(bodyColor: p.textPrimary, displayColor: p.textPrimary);
 
-    final RoundedRectangleBorder buttonShape =
-        RoundedRectangleBorder(borderRadius: BorderRadius.circular(12));
+    final RoundedRectangleBorder buttonShape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(12),
+    );
 
     OutlineInputBorder inputBorder(Color color, [double width = 1]) {
       return OutlineInputBorder(
@@ -272,7 +324,10 @@ class AppTheme {
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: p.surface,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 14,
+          vertical: 12,
+        ),
         labelStyle: TextStyle(color: p.textMuted),
         floatingLabelStyle: TextStyle(color: p.primary),
         hintStyle: TextStyle(color: p.textMuted),

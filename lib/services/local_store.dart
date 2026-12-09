@@ -45,6 +45,7 @@ class LocalStore {
   static const String _firebaseConfigKey = 'firebase.userConfig.v1';
   static const String _offlineModeKey = 'session.offlineMode';
   static const String _themeModeKey = 'settings.themeMode';
+  static const String _primaryColorKey = 'settings.primaryColor';
 
   SharedPreferences? _prefs;
 
@@ -218,6 +219,10 @@ class LocalStore {
 
   String? get themeMode => _prefs?.getString(_themeModeKey);
 
-  Future<void> setThemeMode(String value) =>
-      _p.setString(_themeModeKey, value);
+  Future<void> setThemeMode(String value) => _p.setString(_themeModeKey, value);
+
+  /// The Primary color picked in Profile (an [AccentColor] id).
+  String? get primaryColor => _prefs?.getString(_primaryColorKey);
+
+  Future<void> setPrimaryColor(String id) => _p.setString(_primaryColorKey, id);
 }

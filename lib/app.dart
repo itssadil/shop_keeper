@@ -25,9 +25,11 @@ class App extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder<ThemeMode>(
-      valueListenable: AppTheme.mode,
-      builder: (context, mode, _) {
+    // A change of light/dark or of the primary colour rebuilds the themes.
+    return ListenableBuilder(
+      listenable: AppTheme.changes,
+      builder: (context, _) {
+        final ThemeMode mode = AppTheme.mode.value;
         return MaterialApp(
           debugShowCheckedModeBanner: false,
           title: 'Shopkeeper',

@@ -46,6 +46,107 @@ extension _ProfileAppearance on _ProfileScreenState {
   }
 
   // ---------------------------------------------------------------------------
+  // Primary color (curated swatches)
+  // ---------------------------------------------------------------------------
+
+  Widget _buildPrimaryColorPicker() {
+    return _surfaceCard(
+      child: ValueListenableBuilder<AccentColor>(
+        valueListenable: AppTheme.accent,
+        builder: (context, selected, _) {
+          final Brightness b = Theme.of(context).brightness;
+          return Wrap(
+            key: const Key('primary-color-picker'),
+            spacing: 6,
+            runSpacing: 10,
+            children: [
+              for (final AccentColor a in AccentColors.all)
+                _primarySwatch(a, selected: a.id == selected.id, brightness: b),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _primarySwatch(
+    AccentColor a, {
+    required bool selected,
+    required Brightness brightness,
+  }) {
+    final AppPalette p = context.pal;
+    final Color fill = a.primaryFor(brightness);
+    final Color tick = brightness == Brightness.dark ? a.onDark : Colors.white;
+    final String name = a == AccentColors.navy
+        ? '${a.label} (default)'
+        : a.label;
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: '$name primary color',
+      excludeSemantics: true,
+      child: Tooltip(
+        message: name,
+        child: InkWell(
+          key: Key('primary-color-${a.id}'),
+          borderRadius: BorderRadius.circular(12),
+          onTap: () => AppTheme.accent.value = a,
+          child: SizedBox(
+            width: 62,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  AnimatedContainer(
+                    duration: const Duration(milliseconds: 180),
+                    width: 44,
+                    height: 44,
+                    padding: const EdgeInsets.all(3),
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      // The ring: the colour itself around a gap.
+                      border: Border.all(
+                        color: selected ? fill : p.border,
+                        width: selected ? 2.5 : 1,
+                      ),
+                    ),
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: fill,
+                        shape: BoxShape.circle,
+                      ),
+                      child: selected
+                          ? Icon(
+                              Icons.check_rounded,
+                              key: Key('primary-color-check-${a.id}'),
+                              size: 20,
+                              color: tick,
+                            )
+                          : null,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    a.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                      color: selected ? p.textPrimary : p.textMuted,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------------------
   // Currency picker
   // ---------------------------------------------------------------------------
 

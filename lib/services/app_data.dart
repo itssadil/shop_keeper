@@ -146,6 +146,17 @@ class AppData with WidgetsBindingObserver {
   /// whole store (e.g. the storage estimate) can refresh.
   final ValueNotifier<int> dataSaved = ValueNotifier<int>(0);
 
+  /// The Primary color (Profile): restored from this device, and saved
+  /// here whenever it changes, like light/dark. Safe to call again.
+  static void bindPrimaryColor() {
+    AppTheme.accent.removeListener(_savePrimaryColor);
+    AppTheme.accent.value = AccentColors.byId(LocalStore.instance.primaryColor);
+    AppTheme.accent.addListener(_savePrimaryColor);
+  }
+
+  static void _savePrimaryColor() =>
+      LocalStore.instance.setPrimaryColor(AppTheme.accent.value.id);
+
   void notifyRemoteChange() {
     remoteChanges.value++;
     saveSoon();
@@ -170,6 +181,7 @@ class AppData with WidgetsBindingObserver {
     AppTheme.mode.addListener(() {
       LocalStore.instance.setThemeMode(AppTheme.mode.value.name);
     });
+    bindPrimaryColor();
 
     History.historyNotifier.addListener(saveSoon);
     CashBook.instance.entries.addListener(saveSoon);

@@ -312,6 +312,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
               ),
               const SizedBox(height: 12),
               _buildAppearancePicker(),
+              const SizedBox(height: 16),
+              _sectionTitle(
+                'Primary color',
+                subtitle:
+                    'The colour of buttons, highlights and selected items.',
+              ),
+              const SizedBox(height: 12),
+              _buildPrimaryColorPicker(),
             ],
           ),
         ),
