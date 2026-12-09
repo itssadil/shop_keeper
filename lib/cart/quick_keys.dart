@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:shopkeeper/products/product_discount.dart';
 import 'package:shopkeeper/products/product_image_widgets.dart';
 import 'package:shopkeeper/theme/app_theme.dart';
 import 'package:shopkeeper/utils/currencies.dart';
@@ -205,6 +206,8 @@ class _QuickKeyTile extends StatelessWidget {
     final String code = '${product['barcode']}';
     final int? stock = StockAlerts.stockOf(product);
     final bool out = stock != null && stock <= 0;
+    final ProductDiscount deal = ProductDiscount.of(product);
+    String money(double v) => '$currency${v.toStringAsFixed(2)}';
     Widget photo = ProductThumbnail.background(
       key: Key('quick-key-thumbnail-$code'),
       product: product,
@@ -260,24 +263,50 @@ class _QuickKeyTile extends StatelessWidget {
               ),
             ),
           ),
-          // The price (or "Out of stock") as a floating pill, top-right.
+          // Top-right: the price (or "Out of stock") as a floating pill;
+          // when discounted, the new price over the old one struck through,
+          // with the discount badge just under the pill. Both scale down
+          // rather than spill off a narrow key.
           Positioned(
             top: 6,
+            left: 6,
             right: 6,
-            child: out
-                ? _pill(
-                    key: Key('quick-key-out-$code'),
-                    text: 'Out of stock',
-                    background: p.danger,
-                    foreground: Colors.white,
-                  )
-                : _pill(
-                    key: Key('quick-key-price-$code'),
-                    text:
-                        '$currency${ProductPricingHelper.toDouble(product['price']).toStringAsFixed(2)}',
-                    background: QuickKeyGrid.pricePillColor,
-                    foreground: QuickKeyGrid.pricePillTextColor,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.topRight,
+                  child: out
+                      ? _pill(
+                          key: Key('quick-key-out-$code'),
+                          text: 'Out of stock',
+                          background: p.danger,
+                          foreground: Colors.white,
+                        )
+                      : _pill(
+                          key: Key('quick-key-price-$code'),
+                          text: money(deal.finalPrice),
+                          struck: deal.applies ? money(deal.price) : null,
+                          struckKey: Key('quick-key-was-$code'),
+                          background: QuickKeyGrid.pricePillColor,
+                          foreground: QuickKeyGrid.pricePillTextColor,
+                        ),
+                ),
+                if (!out && deal.applies) ...[
+                  const SizedBox(height: 3),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.topRight,
+                    child: DiscountBadge(
+                      key: Key('quick-key-discount-$code'),
+                      text: deal.badge!,
+                      fontSize: 10,
+                    ),
                   ),
+                ],
+              ],
+            ),
           ),
           // A 1px translucent inner edge, crisp over any photo.
           IgnorePointer(
@@ -301,26 +330,17 @@ class _QuickKeyTile extends StatelessWidget {
 
   static const double radius = 12;
 
+  /// A floating pill; with [struck], the original price struck through
+  /// under [text] (the discounted price).
   static Widget _pill({
     required Key key,
     required String text,
     required Color background,
     required Color foreground,
-  }) => Container(
-    key: key,
-    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-    decoration: BoxDecoration(
-      color: background,
-      borderRadius: BorderRadius.circular(10),
-      boxShadow: const [
-        BoxShadow(
-          color: Color(0x40000000),
-          blurRadius: 4,
-          offset: Offset(0, 1),
-        ),
-      ],
-    ),
-    child: Text(
+    String? struck,
+    Key? struckKey,
+  }) {
+    final Widget main = Text(
       text,
       maxLines: 1,
       style: TextStyle(
@@ -328,8 +348,45 @@ class _QuickKeyTile extends StatelessWidget {
         fontWeight: FontWeight.w800,
         color: foreground,
       ),
-    ),
-  );
+    );
+    return Container(
+      key: key,
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      decoration: BoxDecoration(
+        color: background,
+        borderRadius: BorderRadius.circular(10),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x40000000),
+            blurRadius: 4,
+            offset: Offset(0, 1),
+          ),
+        ],
+      ),
+      child: struck == null
+          ? main
+          : Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                main,
+                Text(
+                  struck,
+                  key: struckKey,
+                  maxLines: 1,
+                  style: TextStyle(
+                    fontSize: 9.5,
+                    height: 1.1,
+                    fontWeight: FontWeight.w600,
+                    color: foreground.withValues(alpha: 0.7),
+                    decoration: TextDecoration.lineThrough,
+                    decorationColor: foreground.withValues(alpha: 0.7),
+                  ),
+                ),
+              ],
+            ),
+    );
+  }
 }
 
 /// The "Quick key" switch for the product forms.

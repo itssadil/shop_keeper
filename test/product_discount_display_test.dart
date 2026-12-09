@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shopkeeper/cart/catalog_grid.dart';
+import 'package:shopkeeper/cart/quick_keys.dart';
 import 'package:shopkeeper/members/membership.dart';
 import 'package:shopkeeper/products/product_categories.dart';
 import 'package:shopkeeper/products/product_discount.dart';
@@ -416,6 +417,114 @@ void main() {
         findsNothing,
       );
       expect(find.text('£50.00'), findsOneWidget);
+    });
+  });
+
+  group('Quick keys', () {
+    void keys() => Products.products.addAll([
+      for (final Map<String, dynamic> p in [
+        product('Percent Tea', 'P1', discount: 10),
+        product('Fixed Bread', 'F1', type: 'amount', discount: 5),
+        product('Plain Milk', 'N1'),
+        product(
+          'Extra large wholemeal seeded sandwich loaf',
+          'X1',
+          price: 25400,
+          discount: 12.5,
+        ),
+        product('Sold Out Jam', 'S1', discount: 10)..['stock'] = 0,
+      ])
+        p..[QuickKeys.key] = true,
+    ]);
+
+    Finder k(String key) => find.byKey(Key(key));
+
+    for (final Size size in const [
+      Size(1366, 1200),
+      Size(900, 1200),
+      Size(600, 1400),
+      Size(360, 1400),
+    ]) {
+      testWidgets('${size.width.toInt()} px: discounted keys show the new '
+          'price over the struck original and a badge under the pill; '
+          'others just the price; nothing spills', (tester) async {
+        keys();
+        await pumpAt(tester, size, const HomeScreen());
+        expect(tester.takeException(), isNull);
+
+        for (final (String code, String badge) in [
+          ('P1', '10% OFF'),
+          ('F1', '£5.00 OFF'),
+          ('X1', '12.5% OFF'),
+        ]) {
+          final Rect tile = tester.getRect(k('quick-key-tile-$code'));
+          final Rect pill = tester.getRect(k('quick-key-price-$code'));
+          final Rect b = tester.getRect(k('quick-key-discount-$code'));
+          final Rect name = tester.getRect(k('quick-key-name-$code'));
+          expect(
+            find.descendant(
+              of: k('quick-key-discount-$code'),
+              matching: find.text(badge),
+            ),
+            findsOneWidget,
+            reason: code,
+          );
+          final Text was = tester.widget<Text>(k('quick-key-was-$code'));
+          expect(was.style!.decoration, TextDecoration.lineThrough);
+          // Pill top-right, badge under it, both inside the key.
+          expect(pill.right, moreOrLessEquals(tile.right - 6, epsilon: 0.5));
+          expect(b.top, greaterThanOrEqualTo(pill.bottom));
+          for (final Rect r in [pill, b]) {
+            expect(r.left, greaterThanOrEqualTo(tile.left), reason: code);
+            expect(r.right, lessThanOrEqualTo(tile.right), reason: code);
+            expect(r.bottom, lessThanOrEqualTo(tile.bottom), reason: code);
+          }
+          if (code != 'X1') {
+            // One-line names stay clear of the badge.
+            expect(b.bottom, lessThanOrEqualTo(name.top), reason: code);
+          }
+        }
+        String pillText(String code) => tester
+            .widgetList<Text>(
+              find.descendant(
+                of: k('quick-key-price-$code'),
+                matching: find.byType(Text),
+              ),
+            )
+            .first
+            .data!;
+        expect(pillText('P1'), '£45.00');
+        expect(textOf(tester, k('quick-key-was-P1')), '£50.00');
+        expect(pillText('F1'), '£45.00');
+        expect(pillText('X1'), '£22225.00');
+        expect(textOf(tester, k('quick-key-was-X1')), '£25400.00');
+
+        // No discount: the single price, unchanged.
+        expect(
+          find.descendant(
+            of: k('quick-key-price-N1'),
+            matching: find.byType(Text),
+          ),
+          findsOneWidget,
+        );
+        expect(pillText('N1'), '£50.00');
+        expect(k('quick-key-was-N1'), findsNothing);
+        expect(k('quick-key-discount-N1'), findsNothing);
+
+        // Sold out: just "Out of stock", no badge.
+        expect(k('quick-key-out-S1'), findsOneWidget);
+        expect(k('quick-key-discount-S1'), findsNothing);
+      });
+    }
+
+    testWidgets('a discounted quick key charges the discounted price', (
+      tester,
+    ) async {
+      keys();
+      await pumpAt(tester, const Size(1280, 1200), const HomeScreen());
+      await tester.tap(find.byKey(const Key('quick-key-P1')));
+      await settle(tester);
+      expect(textOf(tester, find.byKey(const Key('checkout-total'))), '£45.00');
     });
   });
 }
