@@ -109,7 +109,12 @@ void main() {
       expect(bytes.sublist(0, 2), [0x1B, 0x40]);
       expect(bytes.sublist(bytes.length - 4), [0x1D, 0x56, 0x42, 0x00]);
       // The barcode command is included.
-      expect(String.fromCharCodes(bytes).contains('{B30112617100001'), isTrue);
+      expect(
+        String.fromCharCodes(bytes).contains(
+          String.fromCharCodes(EscPosBuilder.code128Payload('30112617100001')),
+        ),
+        isTrue,
+      );
     });
   });
 

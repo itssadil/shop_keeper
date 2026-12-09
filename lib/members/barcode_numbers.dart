@@ -4,7 +4,8 @@ import 'package:shopkeeper/utils/lists.dart';
 
 /// Barcode numbers used across the store:
 ///
-/// - products and receipts: plain numbers, no prefix;
+/// - new products (barcode left blank): `P-` + yyMMddHHmmss + 2 random
+///   digits (e.g. `P-26120914053207`); typed barcodes are kept as they are;
 /// - discounts: `d-` + 12 digits (e.g. `d-672903877892`);
 /// - membership cards: `m-` + 12 digits (e.g. `m-027828398290`).
 ///
@@ -15,10 +16,14 @@ class BarcodeNumbers {
 
   static const String discountPrefix = 'd-';
   static const String memberPrefix = 'm-';
+  static const String productPrefix = 'P-';
   static const int digits = 12;
 
   /// Random source (replaceable in tests).
   static Random random = Random.secure();
+
+  /// Clock for new product codes (replaceable in tests).
+  static DateTime Function() clock = DateTime.now;
 
   static String _normalise(String code) => code.trim().toLowerCase();
 
@@ -47,7 +52,7 @@ class BarcodeNumbers {
   static String _randomDigits() =>
       List<String>.generate(digits, (_) => '${random.nextInt(10)}').join();
 
-  /// A new unused barcode with [prefix] ('' for products).
+  /// A new unused barcode: [prefix] + 12 random digits.
   static String generate(String prefix, {Set<String>? used}) {
     final Set<String> taken = used ?? usedCodes();
     while (true) {
@@ -56,7 +61,27 @@ class BarcodeNumbers {
     }
   }
 
-  static String newProductCode() => generate('');
+  static String _two(int n) => n.toString().padLeft(2, '0');
+
+  /// `yyMMddHHmmss` for [t].
+  static String productStamp(DateTime t) =>
+      '${_two(t.year % 100)}${_two(t.month)}${_two(t.day)}'
+      '${_two(t.hour)}${_two(t.minute)}${_two(t.second)}';
+
+  /// A new product barcode: `P-` + yyMMddHHmmss + 2 random digits (00–99),
+  /// never one in use. A clash draws again; after 100 clashes in one
+  /// second it moves on to the next second, so it always finishes.
+  static String newProductCode({DateTime? at, Set<String>? used}) {
+    final Set<String> taken = used ?? usedCodes();
+    final DateTime start = at ?? clock();
+    for (int attempt = 0; ; attempt++) {
+      final DateTime t = start.add(Duration(seconds: attempt ~/ 100));
+      final String code =
+          '$productPrefix${productStamp(t)}${_two(random.nextInt(100))}';
+      if (!taken.contains(_normalise(code))) return code;
+    }
+  }
+
   static String newDiscountCode() => generate(discountPrefix);
   static String newMemberCode() => generate(memberPrefix);
 

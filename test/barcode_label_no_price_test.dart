@@ -20,6 +20,23 @@ const BarcodeLabel banana = BarcodeLabel(
 /// Price-looking text: a currency sign or a money amount.
 final RegExp price = RegExp(r'[£$€৳]|\b\d+\.\d{2}\b');
 
+/// The ESC/POS bytes as text with every GS k barcode command cut out (its
+/// data is binary and may look like anything).
+String withoutBarcodes(Uint8List b) {
+  final List<int> out = [];
+  for (int i = 0; i < b.length; i++) {
+    if (i + 3 < b.length &&
+        b[i] == 0x1D &&
+        b[i + 1] == 0x6B &&
+        b[i + 2] == 73) {
+      i += 3 + b[i + 3];
+      continue;
+    }
+    out.add(b[i]);
+  }
+  return latin1.decode(out);
+}
+
 void main() {
   for (final PaperWidth paper in PaperWidth.values) {
     for (final PdfPageFormat? target in [null, PdfPageFormat.a4]) {
@@ -63,17 +80,12 @@ void main() {
       expect(RegExp('Banana').allMatches(s), hasLength(2));
       // GS k 73 (CODE128) with the number printed below (GS H 2).
       expect(RegExp('\x1Dk\x49').allMatches(s), hasLength(2));
-      expect(s, contains('8901000000123'));
+      // The barcode's data (its digits are printed below it by the printer).
       expect(
-        s.replaceAll(
-          RegExp(
-            '\x1Dk\x49'
-            r'[\s\S]*?8901000000123',
-          ),
-          '',
-        ),
-        isNot(matches(price)),
+        s,
+        contains(latin1.decode(EscPosBuilder.code128Payload('8901000000123'))),
       );
+      expect(withoutBarcodes(b), isNot(matches(price)));
     });
   }
 

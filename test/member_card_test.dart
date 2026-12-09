@@ -81,7 +81,13 @@ void main() {
     for (final String l in lines) {
       expect(ticket, contains(l));
     }
-    expect(ticket, contains('m-84920878320947'));
+    // Its barcode (the printer prints the number under the bars).
+    expect(
+      ticket,
+      contains(
+        String.fromCharCodes(EscPosBuilder.code128Payload('m-84920878320947')),
+      ),
+    );
   });
 
   test('PDF card: one credit-card-size page per copy', () async {

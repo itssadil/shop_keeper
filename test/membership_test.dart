@@ -130,25 +130,58 @@ void main() {
   });
 
   group('Barcode numbers', () {
-    test('discounts get d-, members m-, products no prefix', () {
+    test('discounts get d-, members m-, products P-yyMMddHHmmss + 2', () {
       final String d = BarcodeNumbers.newDiscountCode();
       final String m = BarcodeNumbers.newMemberCode();
       final String p = BarcodeNumbers.newProductCode();
       expect(d, matches(RegExp(r'^d-\d{12}$')));
       expect(m, matches(RegExp(r'^m-\d{12}$')));
-      expect(p, matches(RegExp(r'^\d{12}$')));
+      expect(p, matches(RegExp(r'^P-\d{14}$')));
+    });
+
+    test('product code: P- + yyMMddHHmmss + 2 zero-padded random digits', () {
+      final DateTime at = DateTime(2026, 3, 7, 9, 5, 4);
+      expect(BarcodeNumbers.productStamp(at), '260307090504');
+      BarcodeNumbers.random = _ScriptedRandom([7]);
+      expect(BarcodeNumbers.newProductCode(at: at), 'P-26030709050407');
+      BarcodeNumbers.random = _ScriptedRandom([0]);
+      expect(BarcodeNumbers.newProductCode(at: at), 'P-26030709050400');
+      BarcodeNumbers.random = _ScriptedRandom([99]);
+      expect(BarcodeNumbers.newProductCode(at: at), 'P-26030709050499');
+      // Year 2100 still gives two digits.
+      expect(
+        BarcodeNumbers.productStamp(DateTime(2100, 12, 31, 23, 59, 59)),
+        '001231235959',
+      );
+    });
+
+    test('a product code clash draws again, then moves to the next second', () {
+      final DateTime at = DateTime(2026, 12, 9, 14, 5, 32);
+      // Two quick adds in the same second, both drawing 07 first.
+      Products.products.add({'barcode': 'p-26120914053207'}); // any case
+      BarcodeNumbers.random = _ScriptedRandom([7, 7, 8]);
+      expect(BarcodeNumbers.newProductCode(at: at), 'P-26120914053208');
+      // All 100 codes in that second taken: the next second is used.
+      final Set<String> full = {
+        for (int i = 0; i < 100; i++)
+          'p-261209140532${i.toString().padLeft(2, '0')}',
+      };
+      BarcodeNumbers.random = Random(1);
+      expect(
+        BarcodeNumbers.newProductCode(at: at, used: full),
+        startsWith('P-261209140533'),
+      );
     });
 
     test('a number used by a product, discount or member is never reused', () {
-      Products.products.add({'barcode': '111111111111'});
+      Products.products.add({'barcode': 'P-26120914053211'});
       Discounts.discounts.add({'barcode': 'd-222222222222'});
       Members.members.add({'barcode': 'M-333333333333'});
       // The first draws collide; the generator keeps drawing.
-      BarcodeNumbers.random = _ScriptedRandom([
-        ...List.filled(12, 1),
-        ...List.filled(12, 4),
-      ]);
-      expect(BarcodeNumbers.newProductCode(), '444444444444');
+      BarcodeNumbers.clock = () => DateTime(2026, 12, 9, 14, 5, 32);
+      addTearDown(() => BarcodeNumbers.clock = DateTime.now);
+      BarcodeNumbers.random = _ScriptedRandom([11, 44]);
+      expect(BarcodeNumbers.newProductCode(), 'P-26120914053244');
       BarcodeNumbers.random = _ScriptedRandom([
         ...List.filled(12, 2),
         ...List.filled(12, 5),
@@ -387,7 +420,48 @@ void main() {
       await tester.pumpAndSettle();
       final Map p = Products.products.single as Map;
       expect(p['membersOnly'], isTrue);
-      expect(p['barcode'], matches(RegExp(r'^\d{12}$')));
+      expect(p['barcode'], matches(RegExp(r'^P-\d{14}$')));
+    });
+
+    testWidgets('Add Product: blank barcode gets P-…, two quick adds differ, '
+        'a typed barcode is kept', (tester) async {
+      BarcodeNumbers.clock = () => DateTime(2026, 12, 9, 14, 5, 32);
+      addTearDown(() => BarcodeNumbers.clock = DateTime.now);
+      // Both adds draw 07 first: the second must draw again.
+      BarcodeNumbers.random = _ScriptedRandom([7, 7, 7, 8]);
+      Future<void> add(String name, {String barcode = ''}) async {
+        await pumpHost(
+          tester,
+          (context) => ElevatedButton(
+            onPressed: () => showModalBottomSheet<void>(
+              context: context,
+              isScrollControlled: true,
+              builder: (_) => AddProductSheet(
+                onAddProduct: (p) => Products.products.add(p),
+              ),
+            ),
+            child: const Text('open'),
+          ),
+        );
+        await tester.tap(find.text('open'));
+        await tester.pumpAndSettle();
+        await tester.enterText(field('Product Name'), name);
+        await tester.enterText(field('Original Price'), '5');
+        await tester.enterText(field('Selling Price'), '10');
+        if (barcode.isNotEmpty) {
+          await tester.enterText(field('Barcode'), barcode);
+        }
+        await tester.tap(find.text('Save Product'));
+        await tester.pumpAndSettle();
+      }
+
+      await add('Soap');
+      await add('Shampoo');
+      await add('Tea', barcode: '5012345678900');
+      expect(
+        [for (final p in Products.products) (p as Map)['barcode']],
+        ['P-26120914053207', 'P-26120914053208', '5012345678900'],
+      );
     });
 
     testWidgets('Add Product refuses d- and m- barcodes', (tester) async {

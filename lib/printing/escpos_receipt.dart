@@ -1,5 +1,7 @@
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
+
 import 'package:shopkeeper/printing/receipt_data.dart';
 
 /// Paper roll width for thermal printers.
@@ -56,15 +58,45 @@ class EscPosBuilder {
 
   void feed([int lines = 1]) => _out.add([_esc, 0x64, lines]);
 
-  /// CODE128 barcode with the human-readable text below it.
+  /// CODE128 data for GS k 73: "{B" text, then a trailing run of 4+ digits
+  /// in code set C ("{C", two digits per symbol). Set C halves the width
+  /// of numbers, so codes like `P-26120914053207` or `d-672903877892` fit
+  /// a 58 mm head (384 dots) at a scannable module width.
+  @visibleForTesting
+  static List<int> code128Payload(String data) {
+    int start = data.length;
+    while (start > 0 && _isDigit(data.codeUnitAt(start - 1))) {
+      start--;
+    }
+    if ((data.length - start).isOdd) start++;
+    if (data.length - start < 4) start = data.length;
+    final List<int> out = [];
+    if (start > 0) {
+      out
+        ..addAll([0x7B, 0x42]) // {B
+        ..addAll(encode(data.substring(0, start)));
+    }
+    if (start < data.length) {
+      out.addAll([0x7B, 0x43]); // {C
+      for (int i = start; i < data.length; i += 2) {
+        out.add(int.parse(data.substring(i, i + 2)));
+      }
+    }
+    return out;
+  }
+
+  static bool _isDigit(int c) => c >= 0x30 && c <= 0x39;
+
+  /// A CODE128 barcode, centred by the caller, with its text below.
   void barcode128(String data) {
-    final List<int> payload = encode(data);
-    if (payload.isEmpty || payload.length > 250) return;
+    if (data.isEmpty) return;
+    final List<int> payload = code128Payload(data);
+    if (payload.length > 250) return;
     _out.add([_gs, 0x68, 60]); // height
     _out.add([_gs, 0x77, 2]); // module width
     _out.add([_gs, 0x48, 2]); // text below
-    // GS k m=73 (CODE128), length, then "{B" to select code set B.
-    _out.add([_gs, 0x6B, 73, payload.length + 2, 0x7B, 0x42, ...payload]);
+    // GS k m=73 (CODE128), length, data (with its code set selectors).
+    _out.add([_gs, 0x6B, 73, payload.length, ...payload]);
     _out.addByte(0x0A);
   }
 
