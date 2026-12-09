@@ -315,6 +315,74 @@ void main() {
       expect(find.byKey(const Key('edit-product-save')), findsOneWidget);
     });
 
+    testWidgets('edit, save, then tap the same card again: Edit Product '
+        'opens every time (and shows the saved change)', (tester) async {
+      await pumpProducts(tester, const Size(900, 1600));
+      for (int i = 0; i < 3; i++) {
+        await show(tester, k('product-card-name-T1'));
+        await tester.tap(k('product-card-name-T1'));
+        await tester.pumpAndSettle();
+        expect(find.byType(EditProductDialog), findsOneWidget, reason: '$i');
+        await tester.enterText(
+          find
+              .descendant(
+                of: find.byType(EditProductDialog),
+                matching: find.byType(TextField),
+              )
+              .first,
+          'Tea $i',
+        );
+        await tester.tap(find.byKey(const Key('edit-product-save')));
+        await tester.pumpAndSettle();
+        expect(find.byType(EditProductDialog), findsNothing);
+        expect(textOf(tester, k('product-card-name-T1')), 'Tea $i');
+      }
+      // Cancel, then open again.
+      await tester.tap(k('product-card-name-T1'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Cancel').last);
+      await tester.pumpAndSettle();
+      await tester.tap(k('product-card-name-T1'));
+      await tester.pumpAndSettle();
+      expect(find.byType(EditProductDialog), findsOneWidget);
+    });
+
+    testWidgets('after a save, the row swapped for an equal copy without a '
+        'rebuild (cloud sync echoing the save back): the card still opens '
+        'Edit Product, and the other actions act on the live row', (
+      tester,
+    ) async {
+      await pumpProducts(tester, const Size(900, 1600));
+      await show(tester, k('product-card-name-T1'));
+      await tester.tap(k('product-card-name-T1'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('edit-product-save')));
+      await tester.pumpAndSettle();
+
+      int at() =>
+          Products.products.indexWhere((p) => p is Map && p['barcode'] == 'T1');
+      // What sync does: list[idx] = {...remote}; no change is reported.
+      Products.products[at()] = Map<String, dynamic>.from(
+        Products.products[at()] as Map,
+      );
+
+      await tester.tap(k('product-card-name-T1'));
+      await tester.pumpAndSettle();
+      expect(find.byType(EditProductDialog), findsOneWidget);
+      await tester.tap(find.text('Cancel').last);
+      await tester.pumpAndSettle();
+
+      Products.products[at()] = Map<String, dynamic>.from(
+        Products.products[at()] as Map,
+      );
+      await menu(tester, 'T1', 'quickKey');
+      expect(
+        (Products.products[at()] as Map)[QuickKeys.key],
+        isTrue,
+        reason: 'the quick key went on the live row, not a stale copy',
+      );
+    });
+
     testWidgets('a sold-out card still opens Edit Product', (tester) async {
       await pumpProducts(tester, const Size(900, 1600));
       await show(tester, k('product-card-name-C1'));

@@ -6,6 +6,7 @@ import 'package:shopkeeper/products/catalog_widgets.dart';
 import 'package:shopkeeper/products/product_discount.dart';
 import 'package:shopkeeper/services/app_data.dart';
 import 'package:shopkeeper/stock/stock_control.dart';
+import 'package:shopkeeper/sync/sync_logic.dart';
 import 'package:shopkeeper/stock/stock_screen.dart';
 import 'package:shopkeeper/theme/app_theme.dart';
 import 'package:shopkeeper/utils/lists.dart';
@@ -88,16 +89,51 @@ class ProductManageCard extends StatelessWidget {
           ),
         );
 
+  /// Where this card's product is in the catalogue now, or -1 if it's gone.
+  ///
+  /// Not by identity alone: the map behind a card can be swapped for an
+  /// equal copy without the screen rebuilding (cloud sync echoing back the
+  /// product just saved here replaces the row, but reports no change). The
+  /// card then still holds the old map, so after the product's sync id and
+  /// its barcode are tried too.
+  int _indexNow() {
+    final List list = Products.products;
+    final int same = list.indexWhere((p) => identical(p, product));
+    if (same >= 0) return same;
+    final String id = product[SyncLogic.productIdKey]?.toString() ?? '';
+    if (id.isNotEmpty) {
+      final int byId = list.indexWhere(
+        (p) => p is Map && p[SyncLogic.productIdKey]?.toString() == id,
+      );
+      if (byId >= 0) return byId;
+    }
+    final String code = _code.trim();
+    if (code.isEmpty) return -1;
+    return list.indexWhere(
+      (p) =>
+          p is Map &&
+          !ProductPricingHelper.isDiscountRow(p) &&
+          (p['barcode']?.toString().trim() ?? '') == code,
+    );
+  }
+
+  /// This card's product as it is in the catalogue now (see [_indexNow]);
+  /// null (with a note and a refresh) when it has been deleted meanwhile.
+  Map? _live(BuildContext context) {
+    final int i = _indexNow();
+    if (i >= 0) return Products.products[i] as Map;
+    onChanged();
+    _snack(context, '$_name is no longer in your products.');
+    return null;
+  }
+
   /// Edit Product (the same dialog as before; it also deletes).
   void _edit(BuildContext context) {
-    final int index = Products.products.indexWhere(
-      (p) => identical(p, product),
-    );
-    if (index < 0) return;
+    if (_live(context) == null) return;
     showDialog<void>(
       context: context,
       builder: (_) => EditProductDialog(
-        index: index,
+        index: _indexNow(),
         products: Products.products,
         isForCart: false,
         onStateChanged: onChanged,
@@ -106,12 +142,10 @@ class ProductManageCard extends StatelessWidget {
   }
 
   void _toggleQuickKey(BuildContext context) {
-    final bool on = !QuickKeys.isQuickKey(product);
-    if (product is Map<String, dynamic>) {
-      QuickKeys.set(product as Map<String, dynamic>, on);
-    } else {
-      on ? product[QuickKeys.key] = true : product.remove(QuickKeys.key);
-    }
+    final Map? live = _live(context);
+    if (live == null) return;
+    final bool on = !QuickKeys.isQuickKey(live);
+    on ? live[QuickKeys.key] = true : live.remove(QuickKeys.key);
     AppData.instance.saveSoon();
     onChanged();
     _snack(
@@ -121,11 +155,13 @@ class ProductManageCard extends StatelessWidget {
   }
 
   Future<void> _stock(BuildContext context, {required bool receive}) async {
+    final Map? live = _live(context);
+    if (live == null) return;
     final StockLogEntry? e = await showDialog<StockLogEntry>(
       context: context,
       builder: (_) => receive
-          ? ReceiveStockDialog(product: product)
-          : AdjustStockDialog(product: product),
+          ? ReceiveStockDialog(product: live)
+          : AdjustStockDialog(product: live),
     );
     if (e == null || !context.mounted) return;
     AppData.instance.saveSoon();
@@ -141,16 +177,18 @@ class ProductManageCard extends StatelessWidget {
   /// Add to cart: the same quantity dialog and stock rule as before. The
   /// chosen quantity is added to any already in the cart, up to the stock.
   void _addToCart(BuildContext context) {
-    if (CatalogCard.isOut(product)) {
+    final Map? live = _live(context);
+    if (live == null) return;
+    if (CatalogCard.isOut(live)) {
       _snack(context, '$_name is out of stock');
       return;
     }
     showDialog<void>(
       context: context,
       builder: (_) => AddToCartDialog(
-        product: product,
+        product: live,
         onConfirm: (qty) {
-          final int total = addProductToCart(product, qty);
+          final int total = addProductToCart(live, qty);
           onChanged();
           _snack(
             context,
@@ -163,6 +201,7 @@ class ProductManageCard extends StatelessWidget {
   }
 
   Future<void> _delete(BuildContext context) async {
+    if (_live(context) == null) return;
     final bool? ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -189,16 +228,21 @@ class ProductManageCard extends StatelessWidget {
       ),
     );
     if (ok != true || !context.mounted) return;
+    final int i = _indexNow();
+    if (i < 0) {
+      onChanged();
+      return;
+    }
     final ScaffoldMessengerState? messenger = ScaffoldMessenger.maybeOf(
       context,
     );
-    Products.products.removeWhere((p) => identical(p, product));
+    final Map deleted = Products.products.removeAt(i) as Map;
     AppData.instance.saveSoon();
     onChanged();
     // As in Edit Product: the product goes first; its Drive photo follows.
     unawaited(
       deleteProductPhoto(
-        product,
+        deleted,
         remaining: Products.products,
         productName: _name,
         messenger: messenger,
