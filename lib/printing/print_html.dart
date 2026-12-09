@@ -60,18 +60,18 @@ body {
 .b { font-weight: bold; }
 .store { font-size: ${base + 4}pt; font-weight: bold; text-align: center; }
 .small { font-size: ${base - 1}pt; }
-.muted { color: #555; }
+.muted { color: #000; }
 .row { display: flex; justify-content: space-between; gap: 1.5mm; }
 .row > span:first-child { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .row > span:last-child { flex: 0 0 auto; text-align: right; white-space: nowrap; }
 .items .row > span.q { flex: 0 0 7mm; text-align: center; }
 .items .row > span:first-child { font-weight: bold; }
-.rule { border-top: 0.3mm solid #777; margin: 1mm 0; }
+.rule { border-top: 0.3mm solid #000; margin: 1mm 0; }
 .rule.solid { border-top: 0.5mm solid #000; }
 .total { font-size: ${base + 2}pt; font-weight: bold; }
-.seal { border: 0.4mm solid #c00; color: #c00; font-weight: bold;
+.seal { border: 0.4mm solid #000; color: #000; font-weight: bold;
   text-align: center; margin: 1mm 0; font-size: ${base + 3}pt; }
-.discount { color: #1b5e20; } .free { color: #0d47a1; } .refund { color: #c62828; }
+.copy + .copy { break-before: page; page-break-before: always; }
 .code { margin-top: 2mm; text-align: center; }
 .code svg { display: block; margin: 0 auto; width: ${barcodeMm(paper)}mm;
   max-width: 100%; height: auto; }
@@ -84,10 +84,17 @@ body {
 ''';
   }
 
-  static String _page(String title, PaperWidth paper, String body) =>
+  /// [copies] of [body], each starting on its own page.
+  static String _page(
+    String title,
+    PaperWidth paper,
+    String body, {
+    int copies = 1,
+  }) =>
       '<!DOCTYPE html><html><head><meta charset="utf-8">'
       '<title>${esc(title)}</title><style>${css(paper)}</style></head>'
-      '<body><div class="col">$body</div></body></html>';
+      '<body>${'<div class="col copy">$body</div>' * copies.clamp(1, 5)}'
+      '</body></html>';
 
   static String _tone(ReceiptTone t) => switch (t) {
     ReceiptTone.normal => '',
@@ -122,7 +129,7 @@ body {
   }
 
   /// The whole receipt (same content as the PDF and the thermal print).
-  static String receipt(ReceiptData r, PaperWidth paper) {
+  static String receipt(ReceiptData r, PaperWidth paper, {int copies = 1}) {
     final StringBuffer b = StringBuffer()
       ..write('<div class="store">${esc(r.storeName.toUpperCase())}</div>');
     for (final String h in r.headerLines) {
@@ -184,7 +191,7 @@ body {
     if (r.barcode.isNotEmpty) {
       b.write('<div class="code">${barcodeSvg(r.barcode)}</div>');
     }
-    return _page('Receipt', paper, b.toString());
+    return _page('Receipt', paper, b.toString(), copies: copies);
   }
 
   /// [copies] plain barcode labels: name, caption, barcode with its number.

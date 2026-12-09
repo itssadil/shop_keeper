@@ -23,6 +23,7 @@ Future<Uint8List> buildPdfReceipt(
   ReceiptData r, {
   PaperWidth paper = PaperWidth.mm80,
   PdfPageFormat? target,
+  int copies = 1,
 }) async {
   final pw.Document doc = pw.Document(title: 'Receipt', author: r.storeName);
   final PrintLayout layout = PrintLayout.of(
@@ -52,13 +53,9 @@ Future<Uint8List> buildPdfReceipt(
     style: style(size: size, bold: bold, color: color),
   );
 
-  PdfColor tone(ReceiptTone t) => switch (t) {
-    ReceiptTone.normal => PdfColors.black,
-    ReceiptTone.muted => PdfColors.grey700,
-    ReceiptTone.discount => PdfColors.green800,
-    ReceiptTone.free => PdfColors.blue900,
-    ReceiptTone.refund => PdfColors.red700,
-  };
+  // Thermal heads print one shade: coloured or grey text is dithered into
+  // faint dots, so every tone prints solid black.
+  PdfColor tone(ReceiptTone t) => PdfColors.black;
 
   pw.Widget row(ReceiptRow r, {double? size}) => pw.Row(
     crossAxisAlignment: pw.CrossAxisAlignment.start,
@@ -76,10 +73,11 @@ Future<Uint8List> buildPdfReceipt(
   pw.Widget rule({bool solid = false}) => pw.Container(
     margin: const pw.EdgeInsets.symmetric(vertical: 3),
     height: solid ? 0.8 : 0.4,
-    color: solid ? PdfColors.black : PdfColors.grey600,
+    color: PdfColors.black,
   );
 
-  final List<pw.Widget> children = <pw.Widget>[
+  // Built afresh per copy: a widget is laid out once per page.
+  List<pw.Widget> body() => <pw.Widget>[
     text(
       r.storeName.toUpperCase(),
       size: base + 4,
@@ -93,14 +91,14 @@ Future<Uint8List> buildPdfReceipt(
       pw.Container(
         padding: const pw.EdgeInsets.symmetric(vertical: 2),
         decoration: pw.BoxDecoration(
-          border: pw.Border.all(color: PdfColors.red, width: 1.2),
+          border: pw.Border.all(color: PdfColors.black, width: 1.2),
         ),
         child: text(
           r.seal!,
           size: base + 3,
           bold: true,
           align: pw.TextAlign.center,
-          color: PdfColors.red,
+          color: PdfColors.black,
         ),
       ),
     ],
@@ -163,8 +161,7 @@ Future<Uint8List> buildPdfReceipt(
               color: tone(s.tone),
             ),
           ),
-          if (s.subtitle.isNotEmpty)
-            text(s.subtitle, size: base - 1.5, color: PdfColors.grey700),
+          if (s.subtitle.isNotEmpty) text(s.subtitle, size: base - 1.5),
         ],
       ),
       for (final ReceiptRow l in s.rows) row(l, size: base - 1),
@@ -186,25 +183,28 @@ Future<Uint8List> buildPdfReceipt(
     ],
   ];
 
-  if (layout.sheet) {
-    // A4/Letter: real size, top-centred, continuing on the next page.
-    doc.addPage(
-      pw.MultiPage(
-        pageFormat: layout.page,
-        crossAxisAlignment: pw.CrossAxisAlignment.stretch,
-        build: (context) => children,
-      ),
-    );
-  } else {
-    doc.addPage(
-      pw.Page(
-        pageFormat: layout.page,
-        build: (context) => pw.Column(
+  // Each copy starts on its own page (a separate tear-off on a roll).
+  for (int i = 0; i < copies.clamp(1, 5); i++) {
+    if (layout.sheet) {
+      // A4/Letter: real size, top-centred, continuing on the next page.
+      doc.addPage(
+        pw.MultiPage(
+          pageFormat: layout.page,
           crossAxisAlignment: pw.CrossAxisAlignment.stretch,
-          children: children,
+          build: (context) => body(),
         ),
-      ),
-    );
+      );
+    } else {
+      doc.addPage(
+        pw.Page(
+          pageFormat: layout.page,
+          build: (context) => pw.Column(
+            crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+            children: body(),
+          ),
+        ),
+      );
+    }
   }
   return doc.save();
 }

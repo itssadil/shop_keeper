@@ -116,7 +116,7 @@ class ReceiptPrinter {
     try {
       switch (s.mode) {
         case PrinterMode.system:
-          return await _printSystem(data, s, jobName);
+          return await _printSystem(data, s, jobName, copies: s.copies);
         case PrinterMode.bluetooth:
           return await _printBluetooth(buildEscPosReceipt(data, s.paper), s);
         case PrinterMode.network:
@@ -246,15 +246,16 @@ class ReceiptPrinter {
   Future<PrintResult> _printSystem(
     ReceiptData data,
     PrinterSettings s,
-    String jobName,
-  ) async {
+    String jobName, {
+    int copies = 1,
+  }) async {
     // Laid out for the page the dialog picks, so nothing falls off the
     // right edge of a roll and A4 prints at real size.
     // The web prints an HTML page: Chrome often showed the PDF route's
     // hidden frame as a blank print preview.
     if (webPrintSupported) {
       final bool ok = await printHtmlPage(
-        PrintHtml.receipt(data, s.paper),
+        PrintHtml.receipt(data, s.paper, copies: copies),
         title: jobName,
       );
       return ok
@@ -264,7 +265,7 @@ class ReceiptPrinter {
     final bool printed = await Printing.layoutPdf(
       name: jobName,
       onLayout: (format) =>
-          buildPdfReceipt(data, paper: s.paper, target: format),
+          buildPdfReceipt(data, paper: s.paper, target: format, copies: copies),
     );
     return printed
         ? const PrintResult.ok('Receipt sent to the printer.')
