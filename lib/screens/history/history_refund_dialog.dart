@@ -414,11 +414,15 @@ extension _HistoryRefundDialog on _HistoryScreenState {
                                         mainAxisAlignment:
                                             MainAxisAlignment.spaceBetween,
                                         children: [
-                                          const Text(
-                                            'Return Qty:',
-                                            style: TextStyle(
-                                              fontSize: 12,
-                                              fontWeight: FontWeight.w500,
+                                          // Flexible: on a narrow phone the
+                                          // label gives way to the stepper.
+                                          const Flexible(
+                                            child: Text(
+                                              'Return Qty:',
+                                              style: TextStyle(
+                                                fontSize: 12,
+                                                fontWeight: FontWeight.w500,
+                                              ),
                                             ),
                                           ),
                                           Row(

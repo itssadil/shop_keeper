@@ -23,6 +23,26 @@ extension _HistorySaleDetails on _HistoryScreenState {
   /// the return window, or the user confirmed an exception.
   Future<bool> _confirmOutsideReturnWindow(Map sale) async {
     _pendingPolicyOverride = null;
+    // The store accepts no returns at all (its receipts say so): every
+    // refund / replacement is an exception the user must confirm.
+    if (StoreProfileState.current.noReturns) {
+      if (!mounted) return false;
+      final bool proceed = await _confirmReturnException(
+        key: const Key('no-returns-warning'),
+        title: 'No returns accepted',
+        message:
+            'Your store does not accept returns, and its receipts say '
+            '"No returns accepted."\n\n'
+            'Continue anyway as an exception?',
+      );
+      if (proceed) {
+        _pendingPolicyOverride = {
+          'saleKey': _HistoryScreenState._saleKey(sale),
+          'noReturns': true,
+        };
+      }
+      return proceed;
+    }
     final DateTime? deadline = _returnDeadline(sale);
     if (deadline == null || !DateTime.now().isAfter(deadline)) return true;
     if (!mounted) return false;
@@ -31,15 +51,37 @@ extension _HistorySaleDetails on _HistoryScreenState {
     final String lastDay =
         '${deadline.day.toString().padLeft(2, '0')}/'
         '${deadline.month.toString().padLeft(2, '0')}/${deadline.year}';
-    final bool? proceed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Outside return period'),
-        content: Text(
+    final bool proceed = await _confirmReturnException(
+      key: const Key('outside-return-period'),
+      title: 'Outside return period',
+      message:
           'Your store accepts returns within $days days. '
           'The last day for this receipt was $lastDay.\n\n'
           'Continue anyway as an exception?',
-        ),
+    );
+    if (proceed) {
+      _pendingPolicyOverride = {
+        'saleKey': _HistoryScreenState._saleKey(sale),
+        'lastReturnDay': deadline.toIso8601String(),
+        'returnDays': days,
+      };
+      return true;
+    }
+    return false;
+  }
+
+  /// Asks whether to refund / replace against the store's return policy.
+  Future<bool> _confirmReturnException({
+    required Key key,
+    required String title,
+    required String message,
+  }) async {
+    final bool? proceed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        key: key,
+        title: Text(title),
+        content: Text(message),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
@@ -52,15 +94,7 @@ extension _HistorySaleDetails on _HistoryScreenState {
         ],
       ),
     );
-    if (proceed == true) {
-      _pendingPolicyOverride = {
-        'saleKey': _HistoryScreenState._saleKey(sale),
-        'lastReturnDay': deadline.toIso8601String(),
-        'returnDays': days,
-      };
-      return true;
-    }
-    return false;
+    return proceed == true;
   }
 
   void _showSaleDetailsDialog(Map sale) {

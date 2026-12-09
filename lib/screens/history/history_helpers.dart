@@ -378,15 +378,22 @@ extension _HistoryHelpers on _HistoryScreenState {
     final List overrides = List.from(
       (originalSale['returnPolicyOverrides'] as List?) ?? const [],
     );
+    final bool noReturns = pending['noReturns'] == true;
     overrides.add({
       'at': DateTime.now().toIso8601String(),
-      'lastReturnDay': pending['lastReturnDay'],
-      'returnDays': pending['returnDays'],
+      if (noReturns)
+        'noReturns': true
+      else ...{
+        'lastReturnDay': pending['lastReturnDay'],
+        'returnDays': pending['returnDays'],
+      },
       'action': updated['status'],
     });
     updated['returnPolicyOverrides'] = overrides;
-    final String note =
-        ' — outside the ${pending['returnDays']}-day return period (exception)';
+    final String note = noReturns
+        ? ' — store accepts no returns (exception)'
+        : ' — outside the ${pending['returnDays']}-day return period '
+              '(exception)';
     final String proof = updated['replacementProof']?.toString() ?? '';
     if (proof.isNotEmpty && !proof.endsWith('(exception)')) {
       updated['replacementProof'] = '$proof$note';
