@@ -306,8 +306,25 @@ class PaymentMethods {
     ]);
   }
 
-  /// Deletes a method (past sales keep its name). Not the last enabled one.
+  /// A built-in method: one of the [presets] (Cash, Card, …), matched by
+  /// name. These can be turned off but not deleted.
+  static bool isBuiltIn(String name) =>
+      presets.any((p) => p.toLowerCase() == name.trim().toLowerCase());
+
+  /// A method the store added itself ("Other method"): deletable.
+  static bool isCustom(PaymentMethod m) => !isBuiltIn(m.name);
+
+  /// Deletes a custom method (past sales keep its name). Not a built-in
+  /// one (turn it off instead) and not the last enabled one.
   static void remove(String id) {
+    final PaymentMethod? method = all.where((m) => m.id == id).firstOrNull;
+    if (method == null) return;
+    if (isBuiltIn(method.name)) {
+      throw PaymentMethodException(
+        '${method.name} is built in and can\'t be deleted. Turn it off '
+        'instead.',
+      );
+    }
     if (_isLastEnabled(id)) {
       throw const PaymentMethodException(
         'Keep at least one payment method turned on for checkout.',

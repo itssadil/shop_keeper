@@ -59,8 +59,15 @@ void main() {
       expect(PaymentMethods.methods, ['Cash', 'Tap to pay']);
       expect(names(), contains('Card'), reason: 'turned off, not deleted');
 
-      PaymentMethods.remove('card');
-      expect(names(), ['Cash', 'Tap to pay']);
+      // Built in: turned off, never deleted.
+      expect(
+        () => PaymentMethods.remove('card'),
+        throwsA(isA<PaymentMethodException>()),
+      );
+      expect(names(), ['Cash', 'Card', 'Tap to pay']);
+      // A custom name (renamed from a preset) can be deleted.
+      PaymentMethods.remove('contactless');
+      expect(names(), ['Cash', 'Card']);
     });
 
     test('duplicates are refused; a turned-off method is turned on again', () {
@@ -590,6 +597,265 @@ void main() {
       // On screen.
       await pump(tester, ReceiptView(data: data));
       expect(find.text('Mobile Wallet'), findsOneWidget);
+    });
+  });
+
+  group('Deleting custom methods', () {
+    test('built-in methods can\'t be deleted; custom ones can', () {
+      for (final String name in PaymentMethods.presets) {
+        expect(PaymentMethods.isBuiltIn(name), isTrue, reason: name);
+        expect(PaymentMethods.isBuiltIn(name.toUpperCase()), isTrue);
+      }
+      expect(PaymentMethods.isBuiltIn('PayPal'), isFalse);
+
+      PaymentMethods.applySelection([...PaymentMethods.presets, 'PayPal']);
+      for (final PaymentMethod m in [...PaymentMethods.all]) {
+        if (m.name == 'PayPal') continue;
+        expect(
+          () => PaymentMethods.remove(m.id),
+          throwsA(
+            isA<PaymentMethodException>().having(
+              (e) => e.message,
+              'message',
+              contains('built in'),
+            ),
+          ),
+        );
+      }
+      PaymentMethods.remove('paypal');
+      expect(names(), PaymentMethods.presets, reason: 'built-ins intact');
+      expect(PaymentMethods.methods, isNot(contains('PayPal')));
+    });
+
+    test('a custom method that is the only one on stays', () {
+      PaymentMethods.add('PayPal');
+      PaymentMethods.applySelection(['PayPal']);
+      expect(
+        () => PaymentMethods.remove('paypal'),
+        throwsA(isA<PaymentMethodException>()),
+      );
+      expect(PaymentMethods.methods, ['PayPal']);
+    });
+
+    test('the deletion is saved with the store', () async {
+      await AppData.instance.useAccount('pm-del');
+      PaymentMethods.add('PayPal');
+      await AppData.instance.saveNow();
+      PaymentMethods.remove('paypal');
+      await AppData.instance.saveNow();
+      await AppData.instance.closeAccount();
+      await AppData.instance.useAccount('pm-del');
+      expect(names(), ['Cash', 'Card']);
+      expect(PaymentMethods.decode(PaymentMethods.encode())!.$1, hasLength(2));
+    });
+
+    test('the deletion syncs to the store database', () async {
+      final FakeFirebaseFirestore storeDb = FakeFirebaseFirestore();
+      CloudSync.instance.debugFirestore = storeDb;
+      CloudSync.instance.debugUser = MockUser(uid: 'store-user');
+      Future<String?> cloudJson() async =>
+          (await storeDb
+                  .collection('users')
+                  .doc('store-user')
+                  .collection('settings')
+                  .doc('paymentMethods')
+                  .get())
+              .data()?['json']
+              ?.toString();
+
+      await AppData.instance.useAccount('till-del');
+      await CloudSync.instance.syncAfterSignIn(
+        CloudSync.instance.debugUser!,
+        namespace: 'till-del',
+      );
+      PaymentMethods.add('PayPal');
+      await AppData.instance.saveNow();
+      await CloudSync.instance.push();
+      await pumpEventQueue();
+      expect(await cloudJson(), contains('"PayPal"'));
+
+      PaymentMethods.remove('paypal');
+      await AppData.instance.saveNow();
+      await CloudSync.instance.push();
+      await pumpEventQueue();
+      expect(await cloudJson(), isNot(contains('"PayPal"')));
+      expect(await cloudJson(), contains('"Cash"'));
+    });
+
+    group('screens', () {
+      Future<void> pump(
+        WidgetTester tester,
+        Widget child, {
+        double width = 420,
+      }) async {
+        tester.view.physicalSize = Size(width, 1400);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.light(),
+            home: Scaffold(body: SingleChildScrollView(child: child)),
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      Future<void> openPicker(WidgetTester tester) async {
+        await tester.tap(find.byKey(const ValueKey('add-payment-method')));
+        await tester.pumpAndSettle();
+      }
+
+      Future<void> addOther(WidgetTester tester, String name) async {
+        final Finder other = find.text('Other method');
+        await tester.ensureVisible(other);
+        await tester.tap(other);
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextField), name);
+        await tester.tap(find.widgetWithText(OutlinedButton, 'Add'));
+        await tester.pumpAndSettle();
+      }
+
+      testWidgets('Other method → Save, then Delete from its chip', (
+        tester,
+      ) async {
+        await pump(tester, const PaymentMethodsBar());
+        await openPicker(tester);
+        await addOther(tester, 'PayPal');
+        await tester.tap(find.widgetWithText(ElevatedButton, 'Save'));
+        await tester.pumpAndSettle();
+        expect(PaymentMethods.methods, ['Cash', 'Card', 'PayPal']);
+
+        await tester.tap(find.byKey(const ValueKey('method-paypal')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('method-delete')));
+        await tester.pumpAndSettle();
+        expect(find.text('Delete "PayPal"?'), findsOneWidget);
+        await tester.tap(find.widgetWithText(ElevatedButton, 'Delete'));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('method-paypal')), findsNothing);
+        expect(names(), ['Cash', 'Card']);
+      });
+
+      testWidgets('a built-in chip offers no Delete', (tester) async {
+        await pump(tester, const PaymentMethodsBar());
+        await tester.tap(find.byKey(const ValueKey('method-cash')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('method-delete')), findsNothing);
+        expect(find.byKey(const ValueKey('method-built-in')), findsOneWidget);
+        expect(find.text('Turn off at checkout'), findsOneWidget);
+      });
+
+      testWidgets('picker: delete on custom methods only', (tester) async {
+        PaymentMethods.add('PayPal');
+        await pump(tester, const PaymentMethodsBar());
+        await openPicker(tester);
+        expect(
+          find.byKey(const ValueKey('choice-delete-PayPal')),
+          findsOneWidget,
+        );
+        for (final String name in PaymentMethods.presets) {
+          expect(
+            find.byKey(ValueKey('choice-delete-$name')),
+            findsNothing,
+            reason: name,
+          );
+        }
+
+        // Saved already: confirm, then gone from the store straight away.
+        await tester.tap(find.byKey(const ValueKey('choice-delete-PayPal')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('confirm-delete-method')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('choice-PayPal')), findsNothing);
+        expect(names(), ['Cash', 'Card']);
+
+        // Only typed here: goes at once, nothing saved.
+        await addOther(tester, 'Venmo');
+        expect(find.byKey(const ValueKey('choice-Venmo')), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('choice-delete-Venmo')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('choice-Venmo')), findsNothing);
+        expect(find.text('Delete "Venmo"?'), findsNothing);
+        await tester.tap(find.widgetWithText(ElevatedButton, 'Save'));
+        await tester.pumpAndSettle();
+        expect(names(), ['Cash', 'Card']);
+      });
+
+      for (final double width in [320.0, 360.0]) {
+        testWidgets('${width.toInt()} px: picker and chips with custom '
+            'methods, no overflow', (tester) async {
+          PaymentMethods.add('PayPal');
+          PaymentMethods.add('Store credit account');
+          await pump(tester, const PaymentMethodsBar(), width: width);
+          expect(tester.takeException(), isNull);
+          await openPicker(tester);
+          expect(tester.takeException(), isNull);
+          final Rect cell = tester.getRect(
+            find.byKey(const ValueKey('choice-Store credit account')),
+          );
+          final Rect bin = tester.getRect(
+            find.byKey(const ValueKey('choice-delete-Store credit account')),
+          );
+          expect(cell.contains(bin.center), isTrue);
+          expect(bin.right, lessThanOrEqualTo(cell.right));
+        });
+      }
+
+      testWidgets('checkout drops a deleted method at once', (tester) async {
+        PaymentMethods.add('PayPal');
+        await pump(
+          tester,
+          CartSummaryCard(
+            subtotal: 10,
+            discounts: 0,
+            tax: 0,
+            grandTotal: 10,
+            onCompleteSale: (_, _) {},
+          ),
+        );
+        await tester.tap(find.widgetWithText(ChoiceChip, 'PayPal'));
+        await tester.pumpAndSettle();
+        PaymentMethods.remove('paypal');
+        await tester.pumpAndSettle();
+        expect(find.widgetWithText(ChoiceChip, 'PayPal'), findsNothing);
+        expect(find.widgetWithText(ChoiceChip, 'Cash'), findsOneWidget);
+        expect(
+          tester
+              .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Cash'))
+              .selected,
+          isTrue,
+          reason: 'falls back to a method that exists',
+        );
+      });
+
+      testWidgets('a past sale keeps its deleted method', (tester) async {
+        PaymentMethods.add('PayPal');
+        PaymentMethods.remove('paypal');
+        final ReceiptData data = ReceiptData.fromSale(
+          {
+            'receiptNumber': 'R-1',
+            'completedAt': DateTime(2026, 12, 1, 9),
+            'items': [
+              {'name': 'Tea', 'price': 2.0, 'quantity': 1},
+            ],
+            'subtotal': 2.0,
+            'tax': 0.0,
+            'grandTotal': 2.0,
+            'paymentMethod': 'PayPal',
+          },
+          profile: const StoreProfile(name: 'Shop'),
+          currencySymbol: '£',
+        );
+        expect(data.payment.first.value, 'PayPal');
+        expect(
+          String.fromCharCodes(buildEscPosReceipt(data, PaperWidth.mm58)),
+          contains('PayPal'),
+        );
+        await pump(tester, ReceiptView(data: data));
+        expect(find.text('PayPal'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      });
     });
   });
 }

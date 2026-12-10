@@ -13,9 +13,8 @@ class PaymentMethodsBar extends StatelessWidget {
     try {
       action();
     } on PaymentMethodException catch (e) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(e.message)));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(e.message)));
     }
   }
 
@@ -61,11 +60,28 @@ class PaymentMethodsBar extends StatelessWidget {
               title: const Text('Rename'),
               onTap: () => Navigator.pop(ctx, 'rename'),
             ),
-            ListTile(
-              leading: const Icon(Icons.delete_outline_rounded),
-              title: const Text('Delete'),
-              onTap: () => Navigator.pop(ctx, 'delete'),
-            ),
+            // Only methods the store added itself can be deleted; built-in
+            // ones (Cash, Card, …) are turned off instead.
+            if (PaymentMethods.isCustom(m))
+              ListTile(
+                key: const ValueKey('method-delete'),
+                leading: Icon(
+                  Icons.delete_outline_rounded,
+                  color: context.pal.danger,
+                ),
+                title: Text(
+                  'Delete',
+                  style: TextStyle(color: context.pal.danger),
+                ),
+                onTap: () => Navigator.pop(ctx, 'delete'),
+              )
+            else
+              ListTile(
+                key: const ValueKey('method-built-in'),
+                enabled: false,
+                leading: const Icon(Icons.lock_outline_rounded),
+                title: const Text('Built in: turn it off instead of deleting'),
+              ),
           ],
         ),
       ),
@@ -165,7 +181,9 @@ class PaymentMethodsBar extends StatelessWidget {
                       ? '${m.name}: on at checkout'
                       : '${m.name}: off at checkout',
                   avatar: Icon(
-                    m.enabled ? PaymentMethods.iconFor(m.name) : Icons.block_rounded,
+                    m.enabled
+                        ? PaymentMethods.iconFor(m.name)
+                        : Icons.block_rounded,
                     size: 16,
                     color: m.enabled ? p.primary : p.textMuted,
                   ),
@@ -285,6 +303,52 @@ class _AddPaymentMethodDialogState extends State<AddPaymentMethodDialog> {
     });
   }
 
+  void _forget(String name) {
+    bool same(String n) => n.toLowerCase() == name.toLowerCase();
+    _choices.removeWhere(same);
+    _selected.removeWhere(same);
+  }
+
+  /// Deletes a custom method. One only typed here goes at once; one the
+  /// store already has is deleted (after a confirmation) straight away, on
+  /// every device, whatever happens to the rest of this picker.
+  Future<void> _deleteCustom(String name) async {
+    final PaymentMethod? existing = _existing(name);
+    if (existing == null) {
+      setState(() => _forget(name));
+      return;
+    }
+    final bool? ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Delete "$name"?'),
+        content: const Text(
+          'It is removed from checkout on every device now. Past sales keep '
+          'their payment method.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            key: const ValueKey('confirm-delete-method'),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      PaymentMethods.remove(existing.id);
+      setState(() => _forget(name));
+    } on PaymentMethodException catch (e) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(e.message)));
+    }
+  }
+
   Widget _cell(String name) {
     final p = context.pal;
     final bool selected = _has(_selected, name);
@@ -346,6 +410,28 @@ class _AddPaymentMethodDialogState extends State<AddPaymentMethodDialog> {
                   ],
                 ),
               ),
+              // A method the store added itself ("Other method"): delete.
+              if (!PaymentMethods.isBuiltIn(name))
+                Positioned(
+                  top: 0,
+                  left: 0,
+                  child: IconButton(
+                    key: ValueKey('choice-delete-$name'),
+                    tooltip: 'Delete $name',
+                    visualDensity: VisualDensity.compact,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints.tightFor(
+                      width: 32,
+                      height: 32,
+                    ),
+                    icon: Icon(
+                      Icons.delete_outline_rounded,
+                      size: 18,
+                      color: p.danger,
+                    ),
+                    onPressed: () => _deleteCustom(name),
+                  ),
+                ),
               if (selected)
                 Positioned(
                   top: 6,
@@ -387,7 +473,9 @@ class _AddPaymentMethodDialogState extends State<AddPaymentMethodDialog> {
               ),
               const SizedBox(height: 4),
               Text(
-                _selected.isEmpty ? 'None: select at least one' : _selected.join(', '),
+                _selected.isEmpty
+                    ? 'None: select at least one'
+                    : _selected.join(', '),
                 key: const ValueKey('selected-summary'),
                 style: TextStyle(
                   fontSize: 13,
