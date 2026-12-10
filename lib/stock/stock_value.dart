@@ -90,7 +90,7 @@ class StockValueCard extends StatelessWidget {
     ].join('  ·  ');
     return SurfaceCard(
       key: const Key('stock-value'),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      padding: const EdgeInsets.all(16),
       child: Row(
         children: [
           Icon(Icons.inventory_2_outlined, size: 22, color: p.primary),
