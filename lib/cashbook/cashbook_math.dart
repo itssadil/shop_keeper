@@ -1,3 +1,4 @@
+import 'package:shopkeeper/cart/unknown_items.dart';
 import 'package:shopkeeper/cashbook/cash_entry.dart';
 import 'package:shopkeeper/payments/due_payments.dart';
 import 'package:shopkeeper/payments/split_payment.dart';
@@ -78,7 +79,12 @@ List<SaleMoneyEvent> saleMoneyEvents(Map sale) {
     return SalePayments.share(sale, amount);
   }
 
-  final DateTime? soldAt = _date(sale['completedAt'] ?? sale['originalDate']);
+  // A sale entered later with an earlier date (Unknown items) counts in
+  // the drawer when it was entered, so a closed shift never changes.
+  final DateTime? soldAt = UnknownItems.isBackdated(sale)
+      ? (UnknownItems.recordedAtOf(sale) ??
+            _date(sale['completedAt'] ?? sale['originalDate']))
+      : _date(sale['completedAt'] ?? sale['originalDate']);
   if (soldAt != null) {
     final double paid = SalePayments.paidOf(sale);
     add(

@@ -207,11 +207,17 @@ extension _HomeCheckout on _HomeScreenState {
 
     final double tendered = due ? 0.0 : amountTendered;
     final DateTime now = DateTime.now();
+    // An unknown item dated earlier (a sale made while the app was off, or
+    // from home) dates the whole sale; its receipt number is from that day.
+    final DateTime? soldAt = UnknownItems.saleDateFor(Cart.cart, now);
     final Map<String, dynamic> saleRecord = _buildSaleRecord(
-      now,
+      soldAt ?? now,
       amountTendered: tendered,
       paymentMethod: paymentMethod,
     );
+    if (soldAt != null) {
+      UnknownItems.backdate(saleRecord, soldAt: soldAt, recordedAt: now);
+    }
     if (tenders != null) SalePayments.write(saleRecord, tenders);
     if (customer != null) {
       DuePayments.stamp(saleRecord, name: customer.name, phone: customer.phone);

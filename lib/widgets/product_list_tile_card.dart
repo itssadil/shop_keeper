@@ -1,3 +1,4 @@
+import 'package:shopkeeper/cart/unknown_items.dart';
 import 'package:shopkeeper/members/membership.dart';
 import 'package:flutter/material.dart';
 import 'package:shopkeeper/products/product_discount.dart';
@@ -151,7 +152,15 @@ class ProductListTileCard extends StatelessWidget {
     final String freeText = freeProductName.isNotEmpty
         ? 'Free: ${isForCart && !lockedMemberOffer ? totalFreeQty : freeProductQty}x $freeProductName (buy ${freeCount > 0 ? freeCount : 1})'
         : 'Free Item Promo';
-    final String discountSummaryText = isFree
+    final bool unknown = item[UnknownItems.flag] == true;
+    final double? unknownDiscount = unknown
+        ? UnknownItems.discountPriceOf(item as Map)
+        : null;
+    final String discountSummaryText = unknown
+        ? (unknownDiscount != null
+              ? 'Unknown item • $currency${unknownDiscount.toStringAsFixed(2)} each'
+              : 'Unknown item')
+        : isFree
         ? (lockedMemberOffer
               ? 'Membership $freeText with $cardNeeded'
               : membersOnly
@@ -196,7 +205,11 @@ class ProductListTileCard extends StatelessWidget {
 
     if (receipt && isForCart) {
       final bool showNote =
-          isDiscount || discountVal > 0 || isFree || lockedMemberOffer;
+          unknown ||
+          isDiscount ||
+          discountVal > 0 ||
+          isFree ||
+          lockedMemberOffer;
       return Opacity(
         opacity: isInactiveDiscount ? 0.45 : 1.0,
         child: Material(
@@ -334,6 +347,8 @@ class ProductListTileCard extends StatelessWidget {
                   Text(
                     isDiscount
                         ? 'code: $barcode'
+                        : isForCart && item[UnknownItems.flag] == true
+                        ? 'Unknown item  •  qty: $qty'
                         : isForCart
                         ? 'barcode: $barcode  •  qty: $qty'
                         : 'barcode: $barcode  •  stock: $stock',

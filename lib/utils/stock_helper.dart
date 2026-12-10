@@ -1,3 +1,4 @@
+import 'package:shopkeeper/cart/unknown_items.dart';
 import 'package:shopkeeper/members/membership.dart';
 import 'package:shopkeeper/utils/lists.dart';
 import 'package:shopkeeper/utils/product_pricing_helper.dart';
@@ -30,7 +31,7 @@ class StockHelper {
   /// longer exists, and only when exactly one product has that name, so two
   /// products with the same name can never have the wrong stock changed.
   static int findProductIndex(dynamic item, {List? products}) {
-    if (item is! Map) return -1;
+    if (item is! Map || item[UnknownItems.flag] == true) return -1;
     final List list = products ?? Products.products;
 
     final String barcode = _norm(item['barcode']);
@@ -76,6 +77,9 @@ class StockHelper {
     for (final StockMove move in moves) {
       if (move.delta == 0) continue;
       if (ProductPricingHelper.isDiscountRow(move.item)) continue;
+      // Items not in the catalogue have no stock (and must never match a
+      // product by name).
+      if (move.item[UnknownItems.flag] == true) continue;
       final int idx = findProductIndex(move.item, products: products);
       if (idx == -1) continue;
       net[idx] = (net[idx] ?? 0) + move.delta;

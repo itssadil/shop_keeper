@@ -1,3 +1,4 @@
+import 'package:shopkeeper/cart/unknown_items.dart';
 import 'package:shopkeeper/payments/due_payments.dart';
 import 'package:shopkeeper/payments/split_payment.dart';
 import 'package:shopkeeper/history/adjust_reason.dart';
@@ -531,6 +532,9 @@ class ReceiptData {
       meta: [
         ReceiptRow('Receipt', receiptNumber.isEmpty ? 'N/A' : receiptNumber),
         ReceiptRow('Date', formatDate(completedAt)),
+        if (UnknownItems.isBackdated(sale) &&
+            UnknownItems.recordedAtOf(sale) != null)
+          ReceiptRow('Recorded', formatDate(UnknownItems.recordedAtOf(sale)!)),
         if (adjusted) ...[
           if (cashierName.isNotEmpty) ReceiptRow('Cashier', cashierName),
           ReceiptRow(

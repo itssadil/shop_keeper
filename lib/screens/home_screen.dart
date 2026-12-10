@@ -27,6 +27,7 @@ import 'package:shopkeeper/widgets/empty_cart_placeholder.dart';
 import 'package:shopkeeper/tills/till_service.dart';
 import 'package:shopkeeper/tills/till_stamp.dart';
 import 'package:shopkeeper/cart/catalog_grid.dart';
+import 'package:shopkeeper/cart/unknown_items.dart';
 import 'package:shopkeeper/cart/quick_keys.dart';
 import 'package:shopkeeper/products/product_categories.dart';
 import 'package:shopkeeper/payments/due_payments.dart';

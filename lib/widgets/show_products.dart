@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:shopkeeper/cart/unknown_items.dart';
+import 'package:shopkeeper/cart/unknown_items_ui.dart';
 import 'package:shopkeeper/utils/currencies.dart';
 import 'package:shopkeeper/utils/custom_texts.dart';
 import 'package:shopkeeper/utils/lists.dart';
@@ -216,7 +218,35 @@ class _ShowProductsState extends State<ShowProducts> {
     return targetList.indexOf(item);
   }
 
+  void _cartChanged() {
+    _syncTotals();
+    if (mounted) setState(() {});
+    widget.onProductEdited?.call();
+  }
+
+  void _addUnknownItem(Map<String, dynamic> item) {
+    Cart.cart.add(item);
+    _cartChanged();
+  }
+
+  /// An unknown item opens its own form again (it has no product to edit).
+  Future<void> _editUnknownItem(Map item) async {
+    final Map<String, dynamic>? changed = await showUnknownItemDialog(
+      context,
+      existing: item,
+    );
+    if (changed == null) return;
+    final int i = Cart.cart.indexOf(item);
+    if (i == -1) return;
+    Cart.cart[i] = changed;
+    _cartChanged();
+  }
+
   void _showEditDialog(dynamic item, {bool fromDiscount = false}) {
+    if (widget.isForCart && UnknownItems.isUnknown(item)) {
+      _editUnknownItem(item as Map);
+      return;
+    }
     final bool treatAsDiscount =
         fromDiscount || (item is Map && item['type'] == 'discount');
     final List targetList = widget.isForCart
@@ -495,6 +525,7 @@ class _ShowProductsState extends State<ShowProducts> {
             ],
           ],
         ),
+        if (widget.isForCart) UnknownItemsCheckbox(onAdd: _addUnknownItem),
         ...visible.map(
           (item) => ProductListTileCard(
             item: item,
