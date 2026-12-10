@@ -201,16 +201,28 @@ extension _CartSummaryPanels on _CartSummaryCardState {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const Text(
-                  'Change Due',
-                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                const Flexible(
+                  child: Text(
+                    'Change Due',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                  ),
                 ),
-                Text(
-                  '$currency${changeDue.toStringAsFixed(2)}',
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold,
-                    color: p.primary,
+                const SizedBox(width: 8),
+                // Scales down on a 320 px phone rather than overflowing.
+                Flexible(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerRight,
+                    child: Text(
+                      '$currency${changeDue.toStringAsFixed(2)}',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                        color: p.primary,
+                      ),
+                    ),
                   ),
                 ),
               ],

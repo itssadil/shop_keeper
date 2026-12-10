@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:shopkeeper/payments/due_payments.dart';
 
 /// A way the shop takes money (Cash, Card, …), offered at checkout when
 /// [enabled].
@@ -103,6 +104,7 @@ class PaymentMethods {
     if (m.contains('wallet') || m.contains('mobile') || m == 'bkash') {
       return Icons.phone_android;
     }
+    if (DuePayments.isMethod(m)) return Icons.pending_actions_rounded;
     if (m.contains('cheque') || m.contains('check')) {
       return Icons.receipt_long_outlined;
     }
@@ -204,6 +206,17 @@ class PaymentMethods {
   // Editing (Profile → Payment methods)
   // ---------------------------------------------------------------------------
 
+  /// "Due Payment" is always offered at checkout and takes no money, so it
+  /// can't be one of the store's methods.
+  static void _checkNotReserved(String name) {
+    if (DuePayments.isMethod(name)) {
+      throw const PaymentMethodException(
+        '"${DuePayments.method}" is always offered at checkout for sales '
+        'paid later; pick another name.',
+      );
+    }
+  }
+
   /// Adds [name] (enabled). An existing method of that name is enabled
   /// again instead of added twice.
   static void add(String name) {
@@ -211,6 +224,7 @@ class PaymentMethods {
     if (clean.isEmpty) {
       throw const PaymentMethodException('Enter a payment method name.');
     }
+    _checkNotReserved(clean);
     if (clean.length > 30) {
       throw const PaymentMethodException('Use at most 30 characters.');
     }
@@ -249,6 +263,7 @@ class PaymentMethods {
         throw const PaymentMethodException('Use at most 30 characters.');
       }
       if (picked.any((p) => p.toLowerCase() == name.toLowerCase())) continue;
+      _checkNotReserved(name);
       picked.add(name);
     }
     if (picked.isEmpty) {
@@ -281,6 +296,7 @@ class PaymentMethods {
     if (clean.isEmpty) {
       throw const PaymentMethodException('Enter a payment method name.');
     }
+    _checkNotReserved(clean);
     if (all.any(
       (m) => m.id != id && m.name.toLowerCase() == clean.toLowerCase(),
     )) {

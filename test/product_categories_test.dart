@@ -166,7 +166,7 @@ void main() {
         ),
         findsOneWidget,
       );
-      // In the same row as Stock Control, Reorder and Reports.
+      // In the same row as Due Payment, Reorder and Reports.
       final double rowY = tester
           .getCenter(find.byKey(const Key('products-action-4')))
           .dy;
@@ -335,10 +335,10 @@ void main() {
         for (int i = 1; i < row.length; i++) {
           expect(row[i].left, greaterThan(row[i - 1].right - 0.5));
         }
-        // Same icon size as Stock Control's.
+        // Same icon size as the Due Payment tile.s.
         final Finder stockIcon = find.descendant(
           of: find.byKey(const Key('products-action-4')),
-          matching: find.byIcon(Icons.inventory_rounded),
+          matching: find.byIcon(Icons.pending_actions_rounded),
         );
         expect(tester.getSize(icon), tester.getSize(stockIcon));
         expect(row.last.right, lessThanOrEqualTo(size.width));

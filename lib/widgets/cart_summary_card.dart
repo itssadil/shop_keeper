@@ -4,6 +4,7 @@ import 'package:shopkeeper/utils/amounts.dart';
 import 'package:shopkeeper/utils/currencies.dart';
 import 'package:shopkeeper/utils/custom_texts.dart';
 import 'package:shopkeeper/members/membership.dart';
+import 'package:shopkeeper/payments/due_payments.dart';
 import 'package:shopkeeper/payments/payment_methods.dart';
 import 'package:shopkeeper/payments/split_payment.dart';
 import 'package:shopkeeper/payments/split_payment_dialog.dart';
@@ -294,13 +295,19 @@ class _CartSummaryCardState extends State<CartSummaryCard> {
     final String currency = Currencies.selectedSymbol;
     final List<String> ineligibleMsgs = _ineligibleDiscountMessages(currency);
 
-    final List<String> availableMethods = PaymentMethods.methods;
+    // The store's methods, then Due Payment (the customer pays later).
+    final List<String> availableMethods = [
+      for (final String m in PaymentMethods.methods)
+        if (!DuePayments.isMethod(m)) m,
+      DuePayments.method,
+    ];
     final String activeMethod =
         availableMethods.contains(_selectedPaymentMethod)
         ? _selectedPaymentMethod
         : availableMethods.first;
 
     final bool isCash = activeMethod.toLowerCase() == 'cash';
+    final bool isDue = DuePayments.isMethod(activeMethod);
     Future<void> openSplit() async {
       final List<TenderPart>? parts = await showSplitPayment(
         context,
@@ -315,7 +322,7 @@ class _CartSummaryCardState extends State<CartSummaryCard> {
         isCash && (parsedTendered + 0.0001) < widget.grandTotal;
     final double effectiveTendered = isCash
         ? parsedTendered
-        : widget.grandTotal;
+        : (isDue ? 0.0 : widget.grandTotal);
     final double changeDue = isCash && (parsedTendered - widget.grandTotal) > 0
         ? (parsedTendered - widget.grandTotal)
         : 0.0;
@@ -411,6 +418,7 @@ class _CartSummaryCardState extends State<CartSummaryCard> {
         children: availableMethods.map((method) {
           final bool selected = method == activeMethod;
           return ChoiceChip(
+            key: Key('pay-method-${PaymentMethod.idFor(method)}'),
             selected: selected,
             showCheckmark: false,
             avatar: Icon(
@@ -443,6 +451,15 @@ class _CartSummaryCardState extends State<CartSummaryCard> {
           );
         }).toList(),
       ),
+      if (isDue) ...[
+        const SizedBox(height: 10),
+        Text(
+          'The customer pays later. You\'ll be asked for their name; the '
+          'sale is listed under Products → Due Payment until it is paid.',
+          key: const Key('due-payment-hint'),
+          style: TextStyle(fontSize: 12, color: p.warning),
+        ),
+      ],
       if (isCash) ...[
         const SizedBox(height: 14),
         _cashTenderedPanel(

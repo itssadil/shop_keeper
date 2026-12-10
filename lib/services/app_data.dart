@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:shopkeeper/cart/parked_carts.dart';
 import 'package:shopkeeper/cashbook/cash_book.dart';
 import 'package:shopkeeper/members/membership.dart';
+import 'package:shopkeeper/payments/due_payments.dart';
 import 'package:shopkeeper/payments/payment_methods.dart';
 import 'package:shopkeeper/products/product_categories.dart';
 import 'package:shopkeeper/services/data_schema.dart';
@@ -714,7 +715,9 @@ class AppData with WidgetsBindingObserver {
   /// store: the starter methods plus every method its past sales used.
   List<PaymentMethod> _paymentMethodsFromSales() => PaymentMethods.starterList([
     for (final dynamic s in History.historyNotifier.value)
-      if (s is Map && (s['paymentMethod']?.toString().trim() ?? '').isNotEmpty)
+      if (s is Map &&
+          (s['paymentMethod']?.toString().trim() ?? '').isNotEmpty &&
+          !DuePayments.isMethod(s['paymentMethod']?.toString()))
         s['paymentMethod'].toString(),
   ]);
 

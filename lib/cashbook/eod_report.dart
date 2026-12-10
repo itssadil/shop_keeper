@@ -1,5 +1,6 @@
 import 'package:shopkeeper/cashbook/cash_entry.dart';
 import 'package:shopkeeper/history/adjust_reason.dart';
+import 'package:shopkeeper/payments/due_payments.dart';
 import 'package:shopkeeper/payments/split_payment.dart';
 import 'package:shopkeeper/printing/receipt_data.dart';
 import 'package:shopkeeper/services/store_profile.dart';
@@ -8,7 +9,9 @@ import 'package:shopkeeper/utils/currencies.dart';
 import 'package:shopkeeper/utils/product_pricing_helper.dart';
 
 /// Kinds of money movements on an End-of-Day (Z) report.
-enum EodKind { sale, refund, partialRefund, replacement, voided }
+/// [dueSettled]: a Due Payment sale paid later (money in on the paying
+/// method, the same amount off "Due Payment").
+enum EodKind { sale, refund, partialRefund, replacement, voided, dueSettled }
 
 /// One sale or adjustment counted on the report.
 class EodEvent {
@@ -108,10 +111,13 @@ class EodSummary {
   double get netSalesExTax => grossSales - tax;
 
   Iterable<EodEvent> _of(EodKind k) => events.where((e) => e.kind == k);
+
   /// How many sales / adjustments of [k] (a split tender counts once).
-  int countOf(EodKind k) => _of(
-    k,
-  ).map((e) => '${e.receipt}|${e.at.microsecondsSinceEpoch}').toSet().length;
+  int countOf(EodKind k) =>
+      _of(k)
+          .map((e) => '${e.receipt}|${e.at.microsecondsSinceEpoch}')
+          .toSet()
+          .length;
 
   /// Total of [k] as a positive amount paid back (or, for replacements, the
   /// net price difference: positive when customers paid more).
@@ -125,6 +131,12 @@ class EodSummary {
       totalOf(EodKind.refund) +
       totalOf(EodKind.partialRefund) +
       totalOf(EodKind.voided);
+
+  /// Money received for Due Payment sales paid in the window.
+  double get dueReceived =>
+      _of(EodKind.dueSettled)
+          .where((e) => e.amount > 0)
+          .fold(0.0, (s, e) => s + e.amount);
 
   /// Takings after refunds, voids and exchange differences.
   double get netTakings => events.fold(0.0, (s, e) => s + e.amount);
@@ -168,6 +180,8 @@ class EodSummary {
             t.replacementCount++;
           }
           t.replacements += e.amount;
+        case EodKind.dueSettled:
+          break;
       }
     }
     return out.values.toList()..sort((a, b) => a.till.compareTo(b.till));
@@ -253,9 +267,12 @@ EodSummary summarizeDay({
     final String originalTill = TillStamp.originalName(sale);
     List<TenderPart> refundParts(Map entry, double amount) {
       final String to = _s(entry[SalePayments.refundMethodKey]);
-      return to.isNotEmpty
-          ? [TenderPart(to, amount)]
-          : SalePayments.share(sale, amount);
+      if (to.isNotEmpty) return [TenderPart(to, amount)];
+      // A Due Payment sale paid since: back the way the money came in.
+      if (DuePayments.isPaid(sale) && DuePayments.paidMethod(sale).isNotEmpty) {
+        return [TenderPart(DuePayments.paidMethod(sale), amount)];
+      }
+      return SalePayments.share(sale, amount);
     }
 
     // 1. The checkout.
@@ -377,10 +394,40 @@ EodSummary summarizeDay({
         }
       }
     }
+
+    // 4. A Due Payment sale paid later counts where and when it was paid.
+    final DateTime? duePaidAt = DuePayments.isPaid(sale)
+        ? DuePayments.paidAt(sale)
+        : null;
+    final String paidTill = _s(sale[DuePayments.paidTillIdKey]);
+    final String paidDevice = _s(sale[DuePayments.paidDeviceKey]);
+    if (DuePayments.paidMethod(sale).isNotEmpty &&
+        inWindow(duePaidAt) &&
+        onTill(paidTill, paidDevice.isEmpty ? device : paidDevice)) {
+      final double owed = DuePayments.amountOf(sale);
+      final String tillName = _s(sale[DuePayments.paidTillNameKey]);
+      for (final TenderPart p in [
+        TenderPart(DuePayments.paidMethod(sale), owed),
+        TenderPart(DuePayments.method, -owed),
+      ]) {
+        s.events.add(
+          EodEvent(
+            kind: EodKind.dueSettled,
+            at: duePaidAt!,
+            amount: p.amount,
+            method: p.method,
+            receipt: receipt,
+            originalTill: originalTill,
+            processedTill: tillName,
+            till: tillName,
+          ),
+        );
+      }
+    }
   }
   s.events.sort((a, b) => a.at.compareTo(b.at));
 
-  // 4. The cash book of the till's devices.
+  // 5. The cash book of the till's devices.
   for (final CashEntry e in entries) {
     if (!inWindow(e.at)) continue;
     if (tillId != null && !deviceIds.contains(e.deviceId)) continue;
@@ -441,6 +488,7 @@ ReceiptData buildEodReport(
     EodKind.partialRefund => 'Partial refund',
     EodKind.replacement => 'Replacement',
     EodKind.voided => 'Void',
+    EodKind.dueSettled => 'Due paid',
   };
 
   final CashVariance? status = s.varianceStatus;
@@ -473,6 +521,11 @@ ReceiptData buildEodReport(
         s.totalOf(EodKind.replacement),
       ),
       row('Voids (${s.countOf(EodKind.voided)})', -s.totalOf(EodKind.voided)),
+      if (s.dueReceived > 0)
+        row(
+          'Due payments received (${s.countOf(EodKind.dueSettled)})',
+          s.dueReceived,
+        ),
     ],
     grandTotal: row('NET TAKINGS', s.netTakings, bold: true),
     payment: [

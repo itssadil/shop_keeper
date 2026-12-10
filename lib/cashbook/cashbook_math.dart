@@ -1,8 +1,11 @@
 import 'package:shopkeeper/cashbook/cash_entry.dart';
+import 'package:shopkeeper/payments/due_payments.dart';
 import 'package:shopkeeper/payments/split_payment.dart';
 import 'package:shopkeeper/utils/product_pricing_helper.dart';
 
-enum SaleMoneyKind { sale, refund, voided, exchange }
+/// [dueSettled]: a Due Payment sale paid later (money in on the paying
+/// method, the same amount off what was owed).
+enum SaleMoneyKind { sale, refund, voided, exchange, dueSettled }
 
 /// One movement of money caused by a sale: the checkout itself, a refund, a
 /// void, or the price difference of an exchange. [amount] is what came into
@@ -67,9 +70,12 @@ List<SaleMoneyEvent> saleMoneyEvents(Map sale) {
   List<TenderPart> back(Map entry, double amount) {
     final String to =
         entry[SalePayments.refundMethodKey]?.toString().trim() ?? '';
-    return to.isNotEmpty
-        ? [TenderPart(to, amount)]
-        : SalePayments.share(sale, amount);
+    if (to.isNotEmpty) return [TenderPart(to, amount)];
+    // A Due Payment sale paid since: money goes back the way it came in.
+    if (DuePayments.isPaid(sale) && DuePayments.paidMethod(sale).isNotEmpty) {
+      return [TenderPart(DuePayments.paidMethod(sale), amount)];
+    }
+    return SalePayments.share(sale, amount);
   }
 
   final DateTime? soldAt = _date(sale['completedAt'] ?? sale['originalDate']);
@@ -121,6 +127,22 @@ List<SaleMoneyEvent> saleMoneyEvents(Map sale) {
         sale['voidedOnDevice']?.toString() ?? saleDevice,
       );
     }
+  }
+
+  final DateTime? duePaidAt = DuePayments.isPaid(sale)
+      ? DuePayments.paidAt(sale)
+      : null;
+  if (duePaidAt != null && DuePayments.paidMethod(sale).isNotEmpty) {
+    final double owed = DuePayments.amountOf(sale);
+    add(
+      duePaidAt,
+      [
+        TenderPart(DuePayments.paidMethod(sale), owed),
+        TenderPart(DuePayments.method, -owed),
+      ],
+      SaleMoneyKind.dueSettled,
+      sale[DuePayments.paidDeviceKey]?.toString() ?? saleDevice,
+    );
   }
 
   events.sort((a, b) => a.at.compareTo(b.at));
@@ -180,6 +202,11 @@ class ShiftSummary {
   /// Exchange price differences per method (positive: customer paid more).
   final Map<String, double> exchangesByMethod = {};
 
+  /// Due Payment sales paid in this shift: money in per paying method, and
+  /// the same total off "Due Payment" (negative).
+  final Map<String, double> dueSettledByMethod = {};
+  int dueSettledCount = 0;
+
   int saleCount = 0;
   int refundCount = 0;
   int voidCount = 0;
@@ -191,12 +218,14 @@ class ShiftSummary {
   double netFor(String method) =>
       (salesByMethod[method] ?? 0) -
       (refundsByMethod[method] ?? 0) +
-      (exchangesByMethod[method] ?? 0);
+      (exchangesByMethod[method] ?? 0) +
+      (dueSettledByMethod[method] ?? 0);
 
   Set<String> get methods => {
     ...salesByMethod.keys,
     ...refundsByMethod.keys,
     ...exchangesByMethod.keys,
+    ...dueSettledByMethod.keys,
   };
 
   double get totalSales => salesByMethod.values.fold(0.0, (a, b) => a + b);
@@ -278,6 +307,10 @@ ShiftSummary summarizeShift({
         case SaleMoneyKind.exchange:
           s.exchangesByMethod[ev.method] =
               (s.exchangesByMethod[ev.method] ?? 0) + ev.amount;
+        case SaleMoneyKind.dueSettled:
+          s.dueSettledByMethod[ev.method] =
+              (s.dueSettledByMethod[ev.method] ?? 0) + ev.amount;
+          if (ev.amount > 0) s.dueSettledCount++;
       }
     }
   }

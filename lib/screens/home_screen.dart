@@ -29,6 +29,8 @@ import 'package:shopkeeper/tills/till_stamp.dart';
 import 'package:shopkeeper/cart/catalog_grid.dart';
 import 'package:shopkeeper/cart/quick_keys.dart';
 import 'package:shopkeeper/products/product_categories.dart';
+import 'package:shopkeeper/payments/due_payments.dart';
+import 'package:shopkeeper/payments/due_payments_ui.dart';
 import 'package:shopkeeper/payments/split_payment.dart';
 import 'package:shopkeeper/widgets/inline_barcode_scanner_box.dart';
 import 'package:shopkeeper/widgets/parked_carts_bar.dart';

@@ -1,3 +1,4 @@
+import 'package:shopkeeper/payments/due_payments.dart';
 import 'package:shopkeeper/payments/split_payment.dart';
 import 'package:shopkeeper/history/adjust_reason.dart';
 import 'package:shopkeeper/members/membership.dart';
@@ -162,6 +163,29 @@ class ReceiptData {
 
   /// Text shown for the store's return policy.
   static const String noReturnsText = 'No returns accepted.';
+
+  /// Payment lines of a Due Payment sale: who owes it, and either the
+  /// amount still due or how and when it was paid.
+  static List<ReceiptRow> duePaymentRows(
+    Map sale,
+    String Function(double) money,
+  ) {
+    final String phone = DuePayments.customerPhone(sale);
+    final double owed = DuePayments.amountOf(sale);
+    final DateTime? paidAt = DuePayments.paidAt(sale);
+    return [
+      const ReceiptRow('Payment', DuePayments.method),
+      ReceiptRow('Customer', DuePayments.customerName(sale)),
+      if (phone.isNotEmpty) ReceiptRow('Phone', phone),
+      if (DuePayments.isPaid(sale)) ...[
+        ReceiptRow('Paid by', DuePayments.paidMethod(sale)),
+        if (paidAt != null) ReceiptRow('Paid on', formatDate(paidAt)),
+        ReceiptRow('Amount paid', money(owed), bold: true),
+        ReceiptRow('Balance due', money(0)),
+      ] else
+        ReceiptRow('AMOUNT DUE', money(owed), bold: true),
+    ];
+  }
 
   static String returnPolicyText(StoreProfile profile) => profile.noReturns
       ? noReturnsText
@@ -548,17 +572,19 @@ class ReceiptData {
         ),
       ],
       grandTotal: ReceiptRow('TOTAL', money(grand), bold: true),
-      payment: [
-        ReceiptRow(
-          'Payment',
-          sale['paymentMethod']?.toString() ?? fallbackPaymentMethod,
-        ),
-        if (SalePayments.isSplit(sale))
-          for (final TenderPart t in SalePayments.of(sale))
-            ReceiptRow('  ${t.method}', money(t.amount)),
-        ReceiptRow('Tendered', money(tendered)),
-        ReceiptRow('Change due', money(change)),
-      ],
+      payment: DuePayments.isDueSale(sale)
+          ? duePaymentRows(sale, money)
+          : [
+              ReceiptRow(
+                'Payment',
+                sale['paymentMethod']?.toString() ?? fallbackPaymentMethod,
+              ),
+              if (SalePayments.isSplit(sale))
+                for (final TenderPart t in SalePayments.of(sale))
+                  ReceiptRow('  ${t.method}', money(t.amount)),
+              ReceiptRow('Tendered', money(tendered)),
+              ReceiptRow('Change due', money(change)),
+            ],
       sections: sections,
       footerLines: [
         returnPolicyText(store),

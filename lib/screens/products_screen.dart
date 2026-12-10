@@ -3,6 +3,7 @@ import 'package:shopkeeper/products/catalog_widgets.dart';
 import 'package:shopkeeper/products/category_widgets.dart';
 import 'package:shopkeeper/products/products_grid.dart';
 import 'package:shopkeeper/products/product_categories.dart';
+import 'package:shopkeeper/payments/due_payments_ui.dart';
 import 'package:shopkeeper/reports/reports_screen.dart';
 import 'package:shopkeeper/services/app_data.dart';
 import 'package:shopkeeper/stock/stock_screen.dart';
@@ -192,7 +193,9 @@ class _ProductsScreenState extends State<ProductsScreen> {
         [Icons.search_rounded, 'Search', 3],
       ],
       [
-        [Icons.inventory_rounded, 'Stock Control', 4],
+        // Due Payment (what customers owe); stock control is under
+        // Reorder → All products.
+        [Icons.pending_actions_rounded, 'Due Payment', 4],
         [Icons.playlist_add_check_rounded, 'Reorder', 5],
         [Icons.insights_rounded, 'Reports', 6],
         [Icons.label_rounded, 'Categories', 7],
@@ -202,19 +205,31 @@ class _ProductsScreenState extends State<ProductsScreen> {
       children: [
         for (int r = 0; r < rows.length; r++) ...[
           if (r > 0) const SizedBox(height: 8),
-          Row(
-            children: [
-              for (int i = 0; i < rows[r].length; i++) ...[
-                if (i > 0) const SizedBox(width: 8),
-                Expanded(
-                  child: rowSingleItemCard(
-                    icon: rows[r][i][0] as IconData,
-                    title: rows[r][i][1] as String,
-                    index: rows[r][i][2] as int,
+          // Tiles of a row share one height (Due Payment has an extra
+          // amount line).
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (int i = 0; i < rows[r].length; i++) ...[
+                  if (i > 0) const SizedBox(width: 8),
+                  Expanded(
+                    child: rows[r][i][2] == 4
+                        ? KeyedSubtree(
+                            key: const Key('products-action-4'),
+                            child: DuePaymentTile(
+                              onTap: () => _open(const DuePaymentsScreen()),
+                            ),
+                          )
+                        : rowSingleItemCard(
+                            icon: rows[r][i][0] as IconData,
+                            title: rows[r][i][1] as String,
+                            index: rows[r][i][2] as int,
+                          ),
                   ),
-                ),
+                ],
               ],
-            ],
+            ),
           ),
         ],
       ],
@@ -251,8 +266,6 @@ class _ProductsScreenState extends State<ProductsScreen> {
           case 3:
             searchProductModalBottomSheet();
             break;
-          case 4:
-            _open(const StockScreen(reorderFirst: false));
           case 5:
             _open(const StockScreen());
           case 6:
@@ -262,6 +275,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
         }
       },
       child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
         children: [
           IconBadge(icon, size: 36),
           const SizedBox(height: 8),

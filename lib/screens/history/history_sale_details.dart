@@ -139,6 +139,33 @@ extension _HistorySaleDetails on _HistoryScreenState {
                 'Date: ${_formatDateTime(sale['completedAt'] ?? sale['date'] ?? sale['createdAt'] ?? sale['timestamp'])}',
               ),
               Text('Payment: ${sale['paymentMethod'] ?? 'Cash'}'),
+              if (DuePayments.isDueSale(sale))
+                Text(
+                  [
+                    'Customer: ${DuePayments.customerName(sale)}',
+                    if (DuePayments.customerPhone(sale).isNotEmpty)
+                      DuePayments.customerPhone(sale),
+                  ].join(' · '),
+                  key: const Key('history-due-customer'),
+                ),
+              if (DuePayments.isOutstanding(sale))
+                Text(
+                  'Due: $currency'
+                  '${DuePayments.amountOf(sale).toStringAsFixed(2)} '
+                  '(not paid yet)',
+                  key: const Key('history-due-status'),
+                  style: TextStyle(
+                    color: p.warning,
+                    fontWeight: FontWeight.w700,
+                  ),
+                )
+              else if (DuePayments.isPaid(sale))
+                Text(
+                  'Paid later by ${DuePayments.paidMethod(sale)}'
+                  '${DuePayments.paidAt(sale) == null ? '' : ' on ${_formatDateTime(DuePayments.paidAt(sale))}'}',
+                  key: const Key('history-due-status'),
+                  style: TextStyle(color: p.success),
+                ),
               if ((sale['memberName']?.toString() ?? '').isNotEmpty)
                 Text(
                   'Member: ${sale['memberName']}'
@@ -277,15 +304,30 @@ extension _HistorySaleDetails on _HistoryScreenState {
               },
               child: Text('Void', style: TextStyle(color: p.warning)),
             ),
-            TextButton(
-              onPressed: () async {
-                Navigator.of(dialogCtx).pop();
-                if (await _confirmOutsideReturnWindow(sale)) {
-                  _openRefundOrReplaceDialog(sale);
-                }
-              },
-              child: Text('Refund/Replace', style: TextStyle(color: p.danger)),
-            ),
+            // Not paid yet: take the payment first (a refund would give
+            // back money that never came in).
+            if (DuePayments.isOutstanding(sale))
+              TextButton(
+                key: const Key('history-due-complete'),
+                onPressed: () {
+                  Navigator.of(dialogCtx).pop();
+                  completeDuePayment(context, sale);
+                },
+                child: const Text('Complete payment'),
+              )
+            else
+              TextButton(
+                onPressed: () async {
+                  Navigator.of(dialogCtx).pop();
+                  if (await _confirmOutsideReturnWindow(sale)) {
+                    _openRefundOrReplaceDialog(sale);
+                  }
+                },
+                child: Text(
+                  'Refund/Replace',
+                  style: TextStyle(color: p.danger),
+                ),
+              ),
           ],
           TextButton(
             onPressed: () => Navigator.of(dialogCtx).pop(),

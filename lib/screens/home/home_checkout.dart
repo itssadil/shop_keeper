@@ -197,13 +197,25 @@ extension _HomeCheckout on _HomeScreenState {
       }
     }
 
+    // Due Payment: the customer pays later. Ask who owes it.
+    final bool due = tenders == null && DuePayments.isMethod(paymentMethod);
+    DueCustomer? customer;
+    if (due) {
+      customer = await showDueCustomerDialog(context, amount: _grandTotal);
+      if (!mounted || customer == null) return;
+    }
+
+    final double tendered = due ? 0.0 : amountTendered;
     final DateTime now = DateTime.now();
     final Map<String, dynamic> saleRecord = _buildSaleRecord(
       now,
-      amountTendered: amountTendered,
+      amountTendered: tendered,
       paymentMethod: paymentMethod,
     );
     if (tenders != null) SalePayments.write(saleRecord, tenders);
+    if (customer != null) {
+      DuePayments.stamp(saleRecord, name: customer.name, phone: customer.phone);
+    }
     // Customer displays switch to "thank you" (before the cart is cleared,
     // while members-only discounts are still recognised).
     CustomerDisplay.instance.publishSale(saleRecord);
@@ -265,7 +277,7 @@ extension _HomeCheckout on _HomeScreenState {
       ReceiptPrinter.instance
           .printSale(
             saleRecord,
-            amountTendered: amountTendered,
+            amountTendered: tendered,
             fallbackPaymentMethod: paymentMethod,
           )
           .then((result) {
@@ -285,7 +297,7 @@ extension _HomeCheckout on _HomeScreenState {
             child: PrintReceiptWidget(
               sale: saleRecord,
               buttonLabel: 'Print Receipt',
-              amountTendered: amountTendered,
+              amountTendered: tendered,
               paymentMethod: paymentMethod,
             ),
           ),
