@@ -56,8 +56,7 @@ class ProductDiscount {
     // A minimum spend above one unit: only a bigger cart line gets it.
     if (!ProductPricingHelper.meetsMinSpend(product, price)) return none;
 
-    final bool membersOnly =
-        product['membersOnly'] == true && Membership.isOn;
+    final bool membersOnly = product['membersOnly'] == true && Membership.isOn;
     final bool unlocked = Membership.discountUnlocked(product);
     if (!unlocked && !memberPreview) return none;
 
@@ -82,6 +81,79 @@ class ProductDiscount {
           ? '${percentShown.toStringAsFixed(percentShown % 1 == 0 ? 0 : 1)}% OFF'
           : '$cur${off.toStringAsFixed(2)} OFF',
       membersOnly: membersOnly,
+    );
+  }
+}
+
+/// The member price of [product]: its members-only discount as a member
+/// would get it (with a verified member's tier extra once one is on the
+/// sale). Null when it has no members-only discount, or Membership is off.
+ProductDiscount? memberOffer(dynamic product) {
+  final ProductDiscount d = ProductDiscount.of(product, memberPreview: true);
+  return d.applies && d.membersOnly ? d : null;
+}
+
+/// The compact round "M" that marks a member price.
+class MemberBadge extends StatelessWidget {
+  const MemberBadge({super.key, this.size = 15});
+
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final AppPalette p = context.pal;
+    return Semantics(
+      label: 'Member price',
+      child: Container(
+        width: size,
+        height: size,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(color: p.primary, shape: BoxShape.circle),
+        child: Text(
+          'M',
+          maxLines: 1,
+          textScaler: TextScaler.noScaling,
+          style: TextStyle(
+            // Legible on the light theme's deep and the dark theme's pale
+            // primary alike.
+            color: p.primary.computeLuminance() > 0.4
+                ? const Color(0xFF0B1A2E)
+                : Colors.white,
+            fontSize: size * 0.62,
+            height: 1,
+            fontWeight: FontWeight.w900,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// "Ⓜ £4.00": [MemberBadge] then [price] in [style], tight, one line.
+class MemberPrice extends StatelessWidget {
+  const MemberPrice({
+    super.key,
+    required this.price,
+    required this.style,
+    this.badgeKey,
+    this.priceKey,
+  });
+
+  final String price;
+  final TextStyle style;
+  final Key? badgeKey;
+  final Key? priceKey;
+
+  @override
+  Widget build(BuildContext context) {
+    final double size = (style.fontSize ?? 14) * 1.05;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        MemberBadge(key: badgeKey, size: size),
+        const SizedBox(width: 3),
+        Text(price, key: priceKey, maxLines: 1, style: style),
+      ],
     );
   }
 }

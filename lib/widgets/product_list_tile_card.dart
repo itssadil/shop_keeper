@@ -388,16 +388,29 @@ class ProductListTileCard extends StatelessWidget {
                   ),
                   const SizedBox(height: 4),
                 ],
-                Text(
-                  trailingMainText,
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.bold,
-                    color: isInactiveDiscount
-                        ? p.textMuted
-                        : (isDiscount ? p.success : p.primary),
+                // A members-only discount: "Ⓜ £4.00", the member price.
+                if (hasPriceDiscount && deal.membersOnly)
+                  MemberPrice(
+                    price: trailingMainText,
+                    badgeKey: const ValueKey('product-member-badge'),
+                    priceKey: const ValueKey('product-member-price'),
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.bold,
+                      color: p.primary,
+                    ),
+                  )
+                else
+                  Text(
+                    trailingMainText,
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.bold,
+                      color: isInactiveDiscount
+                          ? p.textMuted
+                          : (isDiscount ? p.success : p.primary),
+                    ),
                   ),
-                ),
                 if (trailingSubText != null)
                   Text(
                     trailingSubText,

@@ -208,6 +208,8 @@ class _QuickKeyTile extends StatelessWidget {
     final int? stock = StockAlerts.stockOf(product);
     final bool out = stock != null && stock <= 0;
     final ProductDiscount deal = ProductDiscount.of(product);
+    // A members-only discount: its member price ("Ⓜ £4.00").
+    final ProductDiscount? member = memberOffer(product);
     String money(double v) => '$currency${v.toStringAsFixed(2)}';
     Widget photo = ProductThumbnail.background(
       key: Key('quick-key-thumbnail-$code'),
@@ -282,10 +284,30 @@ class _QuickKeyTile extends StatelessWidget {
                           text: money(deal.finalPrice),
                           struck: deal.applies ? money(deal.price) : null,
                           struckKey: Key('quick-key-was-$code'),
+                          // A member on the sale: the price is theirs.
+                          memberKey: member != null && deal.membersOnly
+                              ? Key('quick-key-member-$code')
+                              : null,
                           background: QuickKeyGrid.pricePillColor,
                           foreground: QuickKeyGrid.pricePillTextColor,
                         ),
                 ),
+                // No member yet: the till price is the regular one, the
+                // member price in its own pill under it.
+                if (!out && member != null && !deal.membersOnly) ...[
+                  const SizedBox(height: 3),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.topRight,
+                    child: _pill(
+                      key: Key('quick-key-member-price-$code'),
+                      text: money(member.finalPrice),
+                      memberKey: Key('quick-key-member-$code'),
+                      background: QuickKeyGrid.pricePillColor,
+                      foreground: QuickKeyGrid.pricePillTextColor,
+                    ),
+                  ),
+                ],
                 if (!out && deal.applies) ...[
                   const SizedBox(height: 3),
                   FittedBox(
@@ -324,7 +346,8 @@ class _QuickKeyTile extends StatelessWidget {
   static const double radius = 12;
 
   /// A floating pill; with [struck], the original price struck through
-  /// under [text] (the discounted price).
+  /// under [text] (the discounted price); with [memberKey], an "M" badge
+  /// before [text] (a member price).
   static Widget _pill({
     required Key key,
     required String text,
@@ -332,8 +355,9 @@ class _QuickKeyTile extends StatelessWidget {
     required Color foreground,
     String? struck,
     Key? struckKey,
+    Key? memberKey,
   }) {
-    final Widget main = Text(
+    final Widget label = Text(
       text,
       maxLines: 1,
       style: TextStyle(
@@ -342,6 +366,16 @@ class _QuickKeyTile extends StatelessWidget {
         color: foreground,
       ),
     );
+    final Widget main = memberKey == null
+        ? label
+        : Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              MemberBadge(key: memberKey, size: 12),
+              const SizedBox(width: 3),
+              label,
+            ],
+          );
     return Container(
       key: key,
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),

@@ -251,6 +251,12 @@ class CatalogCard extends StatelessWidget {
     final List<String> cats = ProductCategories.of(product);
     final bool out = isOut(product);
     String k(String part) => '$keyPrefix-$part-$code';
+    final ProductDiscount? member = memberOffer(product);
+    final TextStyle priceStyle = TextStyle(
+      fontSize: 15,
+      fontWeight: FontWeight.w800,
+      color: out ? p.textMuted : p.primary,
+    );
 
     Widget photo = ProductThumbnail.background(product: product);
     if (out) {
@@ -362,17 +368,39 @@ class CatalogCard extends StatelessWidget {
                               FittedBox(
                                 fit: BoxFit.scaleDown,
                                 alignment: Alignment.centerLeft,
-                                child: Text(
-                                  money(deal.finalPrice),
-                                  key: Key(k('price')),
-                                  maxLines: 1,
-                                  style: TextStyle(
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.w800,
-                                    color: out ? p.textMuted : p.primary,
+                                // The price shown is the member price: "Ⓜ".
+                                child: member != null && deal.membersOnly
+                                    ? MemberPrice(
+                                        price: money(deal.finalPrice),
+                                        style: priceStyle,
+                                        badgeKey: Key(k('member')),
+                                        priceKey: Key(k('price')),
+                                      )
+                                    : Text(
+                                        money(deal.finalPrice),
+                                        key: Key(k('price')),
+                                        maxLines: 1,
+                                        style: priceStyle,
+                                      ),
+                              ),
+                              // The till price is the regular one until a
+                              // member is on the sale: the member price
+                              // under it.
+                              if (member != null && !deal.membersOnly)
+                                FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  alignment: Alignment.centerLeft,
+                                  child: MemberPrice(
+                                    price: money(member.finalPrice),
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: out ? p.textMuted : p.primary,
+                                    ),
+                                    badgeKey: Key(k('member')),
+                                    priceKey: Key(k('member-price')),
                                   ),
                                 ),
-                              ),
                               if (deal.applies)
                                 FittedBox(
                                   fit: BoxFit.scaleDown,
