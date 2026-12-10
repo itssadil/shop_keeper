@@ -6,6 +6,7 @@ import 'package:shopkeeper/products/product_categories.dart';
 import 'package:shopkeeper/reports/reports_screen.dart';
 import 'package:shopkeeper/services/app_data.dart';
 import 'package:shopkeeper/stock/stock_screen.dart';
+import 'package:shopkeeper/stock/stock_value.dart';
 import 'package:shopkeeper/theme/app_theme.dart';
 import 'package:shopkeeper/theme/app_widgets.dart';
 import 'package:shopkeeper/utils/custom_texts.dart';
@@ -134,6 +135,9 @@ class _ProductsScreenState extends State<ProductsScreen> {
         children: [
           const SizedBox(height: 4),
           inventory(lowStockCount),
+          const SizedBox(height: 10),
+          // Every product's stock, whatever category is chosen below.
+          StockValueCard(value: StockValue.of(Products.products)),
           const SizedBox(height: 12),
           rowItems(),
           const SizedBox(height: 16),
