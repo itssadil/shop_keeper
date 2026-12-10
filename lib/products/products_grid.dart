@@ -13,6 +13,7 @@ import 'package:shopkeeper/utils/lists.dart';
 import 'package:shopkeeper/utils/stock_alerts.dart';
 import 'package:shopkeeper/widgets/add_to_cart_dialog.dart';
 import 'package:shopkeeper/widgets/edit_product_dialog.dart';
+import 'package:shopkeeper/widgets/incremental_pager.dart';
 import 'package:shopkeeper/utils/product_pricing_helper.dart';
 
 /// What a Products card's menu can do.
@@ -52,15 +53,23 @@ class ProductsGrid extends StatelessWidget {
         ),
       );
     }
-    return GridView.builder(
-      key: const Key('products-grid'),
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      padding: EdgeInsets.zero,
-      gridDelegate: CatalogProducts.gridDelegate(CatalogCard.heightWithMeta),
-      itemCount: items.length,
-      itemBuilder: (context, i) =>
-          ProductManageCard(product: items[i], onChanged: onChanged),
+    // 25 cards at a time, more as the list scrolls (back to 25 when the
+    // category changes).
+    return IncrementalPager(
+      key: const Key('products-pager'),
+      keyPrefix: 'products-page',
+      total: items.length,
+      resetKey: category,
+      builder: (context, shown) => GridView.builder(
+        key: const Key('products-grid'),
+        shrinkWrap: true,
+        physics: const NeverScrollableScrollPhysics(),
+        padding: EdgeInsets.zero,
+        gridDelegate: CatalogProducts.gridDelegate(CatalogCard.heightWithMeta),
+        itemCount: shown,
+        itemBuilder: (context, i) =>
+            ProductManageCard(product: items[i], onChanged: onChanged),
+      ),
     );
   }
 }

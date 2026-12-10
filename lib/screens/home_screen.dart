@@ -387,6 +387,7 @@ class _HomeScreenState extends State<HomeScreen> {
               category: category,
               onAdd: (product) => _scan('${product['barcode'] ?? ''}'),
               onRemoveOne: _removeOne,
+              query: _searchQuery,
             ),
           ],
         ),

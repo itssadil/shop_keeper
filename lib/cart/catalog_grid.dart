@@ -4,6 +4,7 @@ import 'package:shopkeeper/products/product_discount.dart';
 import 'package:shopkeeper/theme/app_theme.dart';
 import 'package:shopkeeper/utils/lists.dart';
 import 'package:shopkeeper/utils/product_pricing_helper.dart';
+import 'package:shopkeeper/widgets/incremental_pager.dart';
 
 export 'package:shopkeeper/products/catalog_widgets.dart' show CategoryStrip;
 
@@ -47,9 +48,25 @@ class CatalogGrid extends StatelessWidget {
     required this.category,
     required this.onAdd,
     required this.onRemoveOne,
+    this.query = '',
   });
 
   final String? category;
+
+  /// The till's search text: only products whose name or barcode has it
+  /// (from the whole catalogue, not just the cards shown so far).
+  final String query;
+
+  /// [items] whose name or barcode contains [query] (any case).
+  static List<Map> matching(List<Map> items, String query) {
+    final String q = query.trim().toLowerCase();
+    if (q.isEmpty) return items;
+    return items.where((p) {
+      final String name = (p['name']?.toString() ?? '').toLowerCase();
+      final String code = (p['barcode']?.toString() ?? '').toLowerCase();
+      return name.contains(q) || code.contains(q);
+    }).toList();
+  }
 
   /// Add one of this product (the till's scan: stock rules apply).
   final void Function(Map product) onAdd;
@@ -63,7 +80,10 @@ class CatalogGrid extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final AppPalette p = context.pal;
-    final List<Map> items = CatalogProducts.inCategory(category);
+    final List<Map> items = matching(
+      CatalogProducts.inCategory(category),
+      query,
+    );
     if (items.isEmpty) {
       return Padding(
         key: const Key('catalog-empty'),
@@ -71,19 +91,33 @@ class CatalogGrid extends StatelessWidget {
         child: Text(
           Products.products.isEmpty
               ? 'No products yet. Add them in Products.'
+              : query.trim().isNotEmpty
+              ? 'No products match "${query.trim()}"'
               : 'No products in $category',
           textAlign: TextAlign.center,
           style: TextStyle(color: p.textMuted),
         ),
       );
     }
+    // 25 cards at a time, more as the pane scrolls (back to 25 when the
+    // category or search changes).
+    return IncrementalPager(
+      key: const Key('catalog-pager'),
+      keyPrefix: 'catalog-page',
+      total: items.length,
+      resetKey: '${category ?? ''}\u0000${query.trim().toLowerCase()}',
+      builder: (context, shown) => _grid(items, shown),
+    );
+  }
+
+  Widget _grid(List<Map> items, int shown) {
     return GridView.builder(
       key: const Key('catalog-grid'),
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
       padding: EdgeInsets.zero,
       gridDelegate: CatalogProducts.gridDelegate(cardHeight),
-      itemCount: items.length,
+      itemCount: shown,
       itemBuilder: (context, i) {
         final Map product = items[i];
         final String code = product['barcode']?.toString() ?? '';

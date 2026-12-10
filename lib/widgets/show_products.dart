@@ -7,6 +7,7 @@ import 'package:shopkeeper/utils/lists.dart';
 import 'package:shopkeeper/utils/product_pricing_helper.dart';
 import 'package:shopkeeper/widgets/add_to_cart_dialog.dart';
 import 'package:shopkeeper/widgets/edit_product_dialog.dart';
+import 'package:shopkeeper/widgets/incremental_pager.dart';
 import 'package:shopkeeper/widgets/product_list_tile_card.dart';
 import 'package:shopkeeper/theme/app_theme.dart';
 
@@ -22,7 +23,12 @@ class ShowProducts extends StatefulWidget {
     required this.filteredCondition,
     this.child,
     this.receipt = false,
+    this.resetKey,
   });
+
+  /// Product lists (not the cart) show 25 at a time; a new [resetKey]
+  /// (e.g. the search text) goes back to the first 25.
+  final Object? resetKey;
 
   final List products;
   final Function(Map<String, double>)? onTotalsChanged;
@@ -499,6 +505,14 @@ class _ShowProductsState extends State<ShowProducts> {
         .where((p) => !_isAdditionalDiscountRow(p))
         .length;
 
+    Widget tile(dynamic item) => ProductListTileCard(
+      item: item,
+      isForCart: widget.isForCart,
+      receipt: widget.receipt,
+      onTap: () => _showEditDialog(item),
+      onCartAction: () => _handleCartButton(item),
+    );
+
     final String subtitle = widget.subTitle.isNotEmpty
         ? widget.subTitle
         : (widget.products.isNotEmpty
@@ -526,15 +540,21 @@ class _ShowProductsState extends State<ShowProducts> {
           ],
         ),
         if (widget.isForCart) UnknownItemsCheckbox(onAdd: _addUnknownItem),
-        ...visible.map(
-          (item) => ProductListTileCard(
-            item: item,
-            isForCart: widget.isForCart,
-            receipt: widget.receipt,
-            onTap: () => _showEditDialog(item),
-            onCartAction: () => _handleCartButton(item),
+        if (widget.isForCart)
+          ...visible.map(tile)
+        else
+          // Product lists (search, low / out of stock) 25 at a time, more
+          // as the sheet scrolls; back to 25 when the search changes.
+          IncrementalPager(
+            key: const Key('show-products-pager'),
+            keyPrefix: 'show-products-page',
+            total: visible.length,
+            resetKey: widget.resetKey,
+            builder: (context, shown) => Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: visible.take(shown).map(tile).toList(),
+            ),
           ),
-        ),
         if (widget.isForCart)
           ...Cart.cart
               .where(

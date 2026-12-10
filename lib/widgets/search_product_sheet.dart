@@ -75,6 +75,7 @@ class _SearchProductSheetState extends State<SearchProductSheet> {
                   isForCart: false,
                   subTitle: 'Tap to Edit',
                   filteredCondition: _matchesQuery,
+                  resetKey: _query.trim().toLowerCase(),
                   products: widget.products,
                   onTotalsChanged: (_) => widget.onProductUpdated(),
                 ),
