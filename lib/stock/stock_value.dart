@@ -94,69 +94,77 @@ class StockValue {
 }
 
 /// Products screen: the total cost of the stock (cost price × units),
-/// with the units and products under it. Tap it for the
-/// full breakdown. Scales down rather than overflowing a phone.
+/// with the units and products under it. Tap it for the full breakdown.
+/// [compact] (a phone, three cards in a row) drops the icons, tightens the
+/// padding and puts units and products on a line each. Scales down rather
+/// than overflowing.
 class StockValueCard extends StatelessWidget {
-  const StockValueCard({super.key, required this.value});
+  const StockValueCard({super.key, required this.value, this.compact = false});
 
   final StockValue value;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
     final AppPalette p = context.pal;
     final String detail =
-        '${StockValue.count(value.units, 'unit')} · '
+        '${StockValue.count(value.units, 'unit')}${compact ? '\n' : ' · '}'
         '${StockValue.count(value.products, 'product')}';
+    final Widget text = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Total cost',
+          maxLines: compact ? 2 : 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(color: p.textMuted, fontSize: compact ? 11 : 12),
+        ),
+        SizedBox(height: compact ? 4 : 2),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Text(
+            StockValue.money(value.cost),
+            key: const Key('stock-value-cost'),
+            maxLines: 1,
+            style: TextStyle(
+              color: p.textPrimary,
+              fontSize: compact ? 16 : 18,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          detail,
+          key: const Key('stock-value-detail'),
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(color: p.textMuted, fontSize: compact ? 10 : 11.5),
+        ),
+      ],
+    );
     return Semantics(
       button: true,
       hint: 'Shows the stock breakdown',
       child: SurfaceCard(
         key: const Key('stock-value'),
-        padding: const EdgeInsets.all(16),
+        padding: EdgeInsets.all(compact ? 10 : 16),
         onTap: () => showStockBreakdown(context, value),
-        child: Row(
-          children: [
-            Icon(Icons.inventory_2_outlined, size: 22, color: p.primary),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+        child: compact
+            ? text
+            : Row(
                 children: [
-                  Text(
-                    'Total cost',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(color: p.textMuted, fontSize: 12),
-                  ),
-                  const SizedBox(height: 2),
-                  FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      StockValue.money(value.cost),
-                      key: const Key('stock-value-cost'),
-                      maxLines: 1,
-                      style: TextStyle(
-                        color: p.textPrimary,
-                        fontSize: 18,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    detail,
-                    key: const Key('stock-value-detail'),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(color: p.textMuted, fontSize: 11.5),
+                  Icon(Icons.inventory_2_outlined, size: 22, color: p.primary),
+                  const SizedBox(width: 12),
+                  Expanded(child: text),
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    size: 20,
+                    color: p.textMuted,
                   ),
                 ],
               ),
-            ),
-            Icon(Icons.chevron_right_rounded, size: 20, color: p.textMuted),
-          ],
-        ),
       ),
     );
   }

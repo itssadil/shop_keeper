@@ -295,121 +295,129 @@ class _ProductsScreenState extends State<ProductsScreen> {
     );
   }
 
-  /// Below this width the summary cards stack; at or above it they share
-  /// one row.
-  static const double summaryRowMinWidth = 600;
+  /// Below this width the summary cards go compact (less padding, smaller
+  /// labels, no icons beside the stock value) so all three still share one
+  /// row on a phone.
+  static const double summaryCompactBelow = 600;
 
   /// The summary cards, in order: Today's Sales, Stock value (every
   /// product's stock, whatever category is chosen below), Low Stock. One
-  /// row of equal-height cards on a tablet or desktop; stacked full width
-  /// on a phone, in the same order.
+  /// row of equal-width, equal-height cards on every width, phones too.
   Widget inventory(int lowStockCount) {
     final p = context.pal;
     final bool hasLow = lowStockCount > 0;
     final Color alert = hasLow ? p.warning : p.success;
-    final Widget sales = Container(
-      key: const Key('summary-sales'),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [p.heroTop, p.heroBottom],
-        ),
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: const Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            "Today's Sales",
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(color: Colors.white70, fontSize: 12),
-          ),
-          SizedBox(height: 4),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: TodaysSalesValueText(
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: 18,
-                fontWeight: FontWeight.w800,
-              ),
+    return LayoutBuilder(
+      builder: (context, box) {
+        final bool compact = box.maxWidth < summaryCompactBelow;
+        final EdgeInsets pad = EdgeInsets.all(compact ? 10 : 16);
+        final double labelSize = compact ? 11 : 12;
+        final double amountSize = compact ? 16 : 18;
+        final int labelLines = compact ? 2 : 1;
+        final double gap = compact ? 6 : 10;
+        final Widget sales = Container(
+          key: const Key('summary-sales'),
+          padding: pad,
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [p.heroTop, p.heroBottom],
             ),
+            borderRadius: BorderRadius.circular(16),
           ),
-        ],
-      ),
-    );
-    final Widget stockValue = StockValueCard(
-      value: StockValue.of(Products.products),
-    );
-    final Widget lowStock = SurfaceCard(
-      key: const Key('summary-low-stock'),
-      padding: const EdgeInsets.all(16),
-      borderColor: alert.withValues(alpha: 0.5),
-      onTap: () => lowStockModalBottomSheet(),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(
-                hasLow
-                    ? Icons.warning_amber_rounded
-                    : Icons.check_circle_outline_rounded,
-                size: 14,
-                color: alert,
+              Text(
+                "Today's Sales",
+                maxLines: labelLines,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: Colors.white70, fontSize: labelSize),
               ),
-              const SizedBox(width: 4),
-              Flexible(
-                child: Text(
-                  'Low Stock Alert',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: p.textMuted, fontSize: 12),
+              const SizedBox(height: 4),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: TodaysSalesValueText(
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: amountSize,
+                    fontWeight: FontWeight.w800,
+                  ),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 4),
-          Text(
-            '$lowStockCount Items',
-            maxLines: 1,
-            style: TextStyle(
-              color: alert,
-              fontSize: 18,
-              fontWeight: FontWeight.w800,
-            ),
-          ),
-        ],
-      ),
-    );
-    return LayoutBuilder(
-      builder: (context, box) => box.maxWidth >= summaryRowMinWidth
-          ? IntrinsicHeight(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+        );
+        final Widget stockValue = StockValueCard(
+          value: StockValue.of(Products.products),
+          compact: compact,
+        );
+        final Widget lowStock = SurfaceCard(
+          key: const Key('summary-low-stock'),
+          padding: pad,
+          borderColor: alert.withValues(alpha: 0.5),
+          onTap: () => lowStockModalBottomSheet(),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Expanded(child: sales),
-                  const SizedBox(width: 10),
-                  Expanded(child: stockValue),
-                  const SizedBox(width: 10),
-                  Expanded(child: lowStock),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 1),
+                    child: Icon(
+                      hasLow
+                          ? Icons.warning_amber_rounded
+                          : Icons.check_circle_outline_rounded,
+                      size: compact ? 12 : 14,
+                      color: alert,
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  Flexible(
+                    child: Text(
+                      'Low Stock Alert',
+                      maxLines: labelLines,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: p.textMuted, fontSize: labelSize),
+                    ),
+                  ),
                 ],
               ),
-            )
-          : Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                sales,
-                const SizedBox(height: 10),
-                stockValue,
-                const SizedBox(height: 10),
-                lowStock,
-              ],
-            ),
+              const SizedBox(height: 4),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  '$lowStockCount Items',
+                  key: const Key('summary-low-stock-count'),
+                  maxLines: 1,
+                  style: TextStyle(
+                    color: alert,
+                    fontSize: amountSize,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+        return IntrinsicHeight(
+          key: const Key('summary-row'),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(child: sales),
+              SizedBox(width: gap),
+              Expanded(child: stockValue),
+              SizedBox(width: gap),
+              Expanded(child: lowStock),
+            ],
+          ),
+        );
+      },
     );
   }
 

@@ -144,51 +144,63 @@ void main() {
       );
     });
 
-    // Today's Sales → Stock value → Low Stock: one row from 600 px, stacked
-    // below it, both themes, no overflow.
+    // Today's Sales → Stock value → Low Stock: one row of equal cards on
+    // every width (compact below 600 px, 6 px apart; 10 px above), both
+    // themes, no overflow, and only one stock card.
     for (final (String name, double width, bool dark) in [
       ('320 px', 320, false),
+      ('320 px dark', 320, true),
       ('360 px', 360, false),
       ('360 px dark', 360, true),
+      ('390 px', 390, false),
+      ('412 px dark', 412, true),
       ('600 px', 600, false),
       ('768 px', 768, false),
       ('1280 px', 1280, false),
       ('1280 px dark', 1280, true),
     ]) {
-      testWidgets('$name: Today\'s Sales, Stock value, Low Stock in order', (
+      testWidgets('$name: Today\'s Sales, Stock value, Low Stock in a row', (
         tester,
       ) async {
         Products.products.addAll(shop());
         await pump(tester, size: Size(width, 1400), dark: dark);
         expect(tester.takeException(), isNull);
+        expect(find.byType(StockValueCard), findsOneWidget);
+        expect(k('stock-value'), findsOneWidget);
         final Rect sales = tester.getRect(k('summary-sales'));
         final Rect value = tester.getRect(k('stock-value'));
         final Rect low = tester.getRect(k('summary-low-stock'));
         expect(find.text("Today's Sales"), findsOneWidget);
+        expect(find.text('Total cost'), findsOneWidget);
         expect(find.text('Low Stock Alert'), findsOneWidget);
-        if (width >= 600 + 32) {
-          // One row, left to right, the same height, 10 px apart.
-          expect(value.left, closeTo(sales.right + 10, 0.5));
-          expect(low.left, closeTo(value.right + 10, 0.5));
-          expect(value.top, closeTo(sales.top, 0.5));
-          expect(low.top, closeTo(sales.top, 0.5));
-          expect(value.height, closeTo(sales.height, 0.5));
-          expect(low.height, closeTo(sales.height, 0.5));
-          expect(value.width, closeTo(sales.width, 0.5));
-        } else {
-          // Stacked, top to bottom, full width, 10 px apart.
-          expect(value.top, closeTo(sales.bottom + 10, 0.5));
-          expect(low.top, closeTo(value.bottom + 10, 0.5));
-          for (final Rect r in [value, low]) {
-            expect(r.left, closeTo(sales.left, 0.5));
-            expect(r.width, closeTo(sales.width, 0.5));
-          }
-        }
+        final double gap = width - 32 < 600 ? 6 : 10;
+        // One row, left to right, the same size, [gap] apart.
+        expect(value.left, closeTo(sales.right + gap, 0.5));
+        expect(low.left, closeTo(value.right + gap, 0.5));
+        expect(value.top, closeTo(sales.top, 0.5));
+        expect(low.top, closeTo(sales.top, 0.5));
+        expect(value.center.dy, closeTo(sales.center.dy, 0.5));
+        expect(low.center.dy, closeTo(sales.center.dy, 0.5));
+        expect(value.height, closeTo(sales.height, 0.5));
+        expect(low.height, closeTo(sales.height, 0.5));
+        expect(value.width, closeTo(sales.width, 0.5));
+        expect(low.width, closeTo(sales.width, 0.5));
         // Inside the 16 px page margins; above the buttons and the grid.
         for (final Rect r in [sales, value, low]) {
           expect(r.left, greaterThanOrEqualTo(16 - 0.5));
           expect(r.right, lessThanOrEqualTo(width - 16 + 0.5));
           expect(r.bottom, lessThan(tester.getRect(k('products-catalog')).top));
+        }
+        // The amounts stay inside their cards.
+        for (final (String amount, Rect card) in [
+          ('stock-value-cost', value),
+          ('summary-low-stock-count', low),
+        ]) {
+          final Rect box = tester.getRect(
+            find.ancestor(of: k(amount), matching: find.byType(FittedBox)),
+          );
+          expect(box.left, greaterThanOrEqualTo(card.left));
+          expect(box.right, lessThanOrEqualTo(card.right));
         }
       });
     }
@@ -258,7 +270,7 @@ void main() {
         expect(amount.right, lessThanOrEqualTo(card.right));
         expect(
           textOf(tester, 'stock-value-detail'),
-          contains('1006 units · 2 products'),
+          '1006 units\n2 products',
         );
       });
     }

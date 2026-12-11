@@ -219,6 +219,8 @@ void main() {
       ('320 px dark', 320, true),
       ('360 px', 360, false),
       ('360 px dark', 360, true),
+      ('390 px', 390, false),
+      ('412 px dark', 412, true),
       ('768 px', 768, false),
       ('1280 px', 1280, false),
       ('1280 px dark', 1280, true),
@@ -235,16 +237,14 @@ void main() {
         final Rect sales = tester.getRect(k('summary-sales'));
         final Rect stock = tester.getRect(k('stock-value'));
         final Rect low = tester.getRect(k('summary-low-stock'));
-        if (width >= 600 + 32) {
-          expect(stock.left, greaterThan(sales.right));
-          expect(low.left, greaterThan(stock.right));
-          expect(stock.top, closeTo(sales.top, 0.5));
-          expect(low.top, closeTo(sales.top, 0.5));
-        } else {
-          expect(stock.top, greaterThan(sales.bottom));
-          expect(low.top, greaterThan(stock.bottom));
-          expect(stock.width, closeTo(sales.width, 0.5));
-          expect(low.width, closeTo(sales.width, 0.5));
+        // One row on every width, phones too: same top and centre line.
+        expect(find.byType(StockValueCard), findsOneWidget);
+        expect(stock.left, greaterThan(sales.right));
+        expect(low.left, greaterThan(stock.right));
+        for (final Rect r in [stock, low]) {
+          expect(r.top, closeTo(sales.top, 0.5));
+          expect(r.center.dy, closeTo(sales.center.dy, 0.5));
+          expect(r.width, closeTo(sales.width, 0.5));
         }
         for (final Rect r in [sales, stock, low]) {
           expect(r.right, lessThanOrEqualTo(width));
@@ -253,6 +253,21 @@ void main() {
         await openBreakdown(tester);
         expect(tester.takeException(), isNull);
         expect(textOf(tester, 'stock-breakdown-cost-value'), '£89910000032.00');
+        for (final String label in [
+          'Total units',
+          'Total products',
+          'Total cost',
+          'Total selling price',
+          'Total discounts price (excluding membership)',
+        ]) {
+          expect(
+            find.descendant(
+              of: k('stock-breakdown'),
+              matching: find.text(label),
+            ),
+            findsOneWidget,
+          );
+        }
         for (final String key in [
           'units',
           'products',
