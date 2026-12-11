@@ -286,7 +286,8 @@ void main() {
                   ),
                 )
                 .right,
-            lessThanOrEqualTo(row.right),
+            closeTo(row.right, 0.5),
+            reason: 'amounts line up on the right',
           );
         }
       });

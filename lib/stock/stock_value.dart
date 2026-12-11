@@ -235,24 +235,29 @@ class StockBreakdown extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
                     Expanded(
+                      flex: 3,
                       child: Text(
                         label,
                         style: TextStyle(color: p.textMuted, fontSize: 14),
                       ),
                     ),
                     const SizedBox(width: 12),
-                    Flexible(
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
+                    Expanded(
+                      flex: 2,
+                      child: Align(
                         alignment: Alignment.centerRight,
-                        child: Text(
-                          shown,
-                          key: Key('stock-breakdown-$key-value'),
-                          maxLines: 1,
-                          style: TextStyle(
-                            color: p.textPrimary,
-                            fontSize: 15,
-                            fontWeight: FontWeight.w700,
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerRight,
+                          child: Text(
+                            shown,
+                            key: Key('stock-breakdown-$key-value'),
+                            maxLines: 1,
+                            style: TextStyle(
+                              color: p.textPrimary,
+                              fontSize: 15,
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
                         ),
                       ),
