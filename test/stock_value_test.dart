@@ -1,5 +1,5 @@
-// Products screen: the total value of the stock on hand, at selling price
-// (with the value at cost and the units under it), across every product.
+// Products screen: the stock on hand, across every product. The card shows
+// the total unit price; tapping it opens the full breakdown.
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -131,12 +131,12 @@ void main() {
       Products.products.addAll(shop());
       await pump(tester);
       expect(k('stock-value'), findsOneWidget);
-      expect(textOf(tester, 'stock-value-retail'), '£30.00');
+      expect(textOf(tester, 'stock-value-unit-price'), '£3.75');
       final String detail = textOf(tester, 'stock-value-detail');
-      expect(detail, contains('At cost £12.00'));
+
       expect(detail, contains('14 units'));
       expect(detail, contains('2 products'));
-      expect(find.text('Stock value (selling price)'), findsOneWidget);
+      expect(find.text('Total unit price'), findsOneWidget);
       // Above the product grid.
       expect(
         tester.getRect(k('stock-value')).bottom,
@@ -198,12 +198,12 @@ void main() {
       await pump(tester);
       await tester.tap(k('category-filter-Drinks'));
       await tester.pumpAndSettle();
-      expect(textOf(tester, 'stock-value-retail'), '£30.00');
+      expect(textOf(tester, 'stock-value-unit-price'), '£3.75');
     });
 
     testWidgets('no products: £0.00, no cost line', (tester) async {
       await pump(tester);
-      expect(textOf(tester, 'stock-value-retail'), '£0.00');
+      expect(textOf(tester, 'stock-value-unit-price'), '£0.00');
       expect(textOf(tester, 'stock-value-detail'), '0 units · 0 products');
     });
 
@@ -212,13 +212,13 @@ void main() {
     ) async {
       Products.products.addAll(shop());
       await pump(tester);
-      expect(textOf(tester, 'stock-value-retail'), '£30.00');
+      expect(textOf(tester, 'stock-value-unit-price'), '£3.75');
 
       // Another till sold 4 teas (synced in).
       Products.products.first['stock'] = 6;
       AppData.instance.remoteChanges.value++;
       await tester.pumpAndSettle();
-      expect(textOf(tester, 'stock-value-retail'), '£20.00');
+      expect(textOf(tester, 'stock-value-detail'), contains('10 units'));
 
       // Deleted here: Soap.
       await tester.ensureVisible(k('product-card-menu-S1'));
@@ -228,7 +228,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(ElevatedButton, 'Delete'));
       await tester.pumpAndSettle();
-      expect(textOf(tester, 'stock-value-retail'), '£15.00');
+      expect(textOf(tester, 'stock-value-unit-price'), '£2.50');
       expect(textOf(tester, 'stock-value-detail'), contains('6 units'));
     });
 
@@ -244,20 +244,20 @@ void main() {
         ]);
         await pump(tester, size: Size(width, 1400), dark: dark);
         expect(tester.takeException(), isNull);
-        expect(textOf(tester, 'stock-value-retail'), '£98666685.57');
+        expect(textOf(tester, 'stock-value-unit-price'), '£98768.43');
         final Rect card = tester.getRect(k('stock-value'));
         expect(card.right, lessThanOrEqualTo(width));
         // The amount is drawn inside the card (scaled down if needed).
         final Rect amount = tester.getRect(
           find.ancestor(
-            of: k('stock-value-retail'),
+            of: k('stock-value-unit-price'),
             matching: find.byType(FittedBox),
           ),
         );
         expect(amount.right, lessThanOrEqualTo(card.right));
         expect(
           textOf(tester, 'stock-value-detail'),
-          contains('1 without a cost price'),
+          contains('1006 units · 2 products'),
         );
       });
     }
