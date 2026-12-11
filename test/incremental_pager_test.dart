@@ -185,8 +185,8 @@ void main() {
 
       // Stock value and low stock count every product, not the 25 shown.
       expect(
-        tester.widget<Text>(k('stock-value-unit-price')).data,
-        StockValue.money(100 * 10),
+        tester.widget<Text>(k('stock-value-cost')).data,
+        StockValue.money(1830 * 4),
       );
       expect(
         tester.widget<Text>(k('stock-value-detail')).data,

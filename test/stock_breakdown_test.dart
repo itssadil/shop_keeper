@@ -1,7 +1,7 @@
-// Products screen: the stock card shows the total unit price; tapping it
-// opens the breakdown (units, products, unit price, selling price and
-// discounts without members-only ones). Today's Sales → stock card → Low
-// Stock on every width, light and dark.
+// Products screen: the stock card shows the total cost (cost price ×
+// units); tapping it opens the breakdown (units, products, cost, selling
+// price and discounts without members-only ones). Today's Sales → stock
+// card → Low Stock on every width, light and dark.
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -18,6 +18,7 @@ Map<String, dynamic> item(
   String name,
   String code, {
   Object? price,
+  Object? cost = 0,
   Object? stock,
   String? discountType,
   Object? discountValue,
@@ -27,7 +28,7 @@ Map<String, dynamic> item(
   'name': name,
   'barcode': code,
   'price': price,
-  'ogPrice': 0,
+  'ogPrice': cost,
   'stock': ?stock,
   'quantity': 1,
   'discountType': ?discountType,
@@ -35,14 +36,16 @@ Map<String, dynamic> item(
   if (membersOnly) 'membersOnly': true,
 };
 
-/// In stock: Tea 10 × £2.50 (10% off), Soap 4 × £1.25 (£0.25 off), Mug
-/// 2 × £8 (50% off, members only), Card 5 × £3 (free item promo), Bag
-/// 3 with no price. Out of stock: Rice (10% off).
+/// In stock: Tea 10 × £2.50 (cost £1, 10% off), Soap 4 × £1.25 (cost
+/// £0.50, £0.25 off), Mug 2 × £8 (cost £5, 50% off, members only), Card
+/// 5 × £3 (cost £2, free item promo), Bag 3 with no price or cost. Out of
+/// stock: Rice (cost £6, 10% off).
 List<Map<String, dynamic>> shop() => [
   item(
     'Tea',
     'T1',
     price: 2.5,
+    cost: 1,
     stock: 10,
     discountType: 'percentages',
     discountValue: 10,
@@ -51,6 +54,7 @@ List<Map<String, dynamic>> shop() => [
     'Soap',
     'S1',
     price: 1.25,
+    cost: 0.5,
     stock: 4,
     discountType: 'amount',
     discountValue: 0.25,
@@ -59,6 +63,7 @@ List<Map<String, dynamic>> shop() => [
     'Mug',
     'M1',
     price: 8,
+    cost: 5,
     stock: 2,
     discountType: 'percentages',
     discountValue: 50,
@@ -68,15 +73,17 @@ List<Map<String, dynamic>> shop() => [
     'Card',
     'C1',
     price: 3,
+    cost: 2,
     stock: 5,
     discountType: 'free item',
     discountValue: 1,
   ),
-  item('Bag', 'B1', price: '', stock: 3),
+  item('Bag', 'B1', price: '', cost: '', stock: 3),
   item(
     'Rice',
     'R1',
     price: 9,
+    cost: 6,
     stock: 0,
     discountType: 'percentages',
     discountValue: 10,
@@ -99,25 +106,26 @@ void main() {
   tearDown(Products.products.clear);
 
   group('StockValue totals', () {
-    test('unit price, selling price and non-member discounts', () {
+    test('cost, selling price and non-member discounts', () {
       final StockValue v = StockValue.of(shop());
       expect(v.units, 24); // 10 + 4 + 2 + 5 + 3
       expect(v.products, 5);
-      expect(v.unitPrice, 14.75); // 2.50 + 1.25 + 8 + 3 (+ Bag: no price)
+      expect(v.cost, 32); // 10 × 1 + 4 × 0.50 + 2 × 5 + 5 × 2 (+ Bag: none)
+      expect(v.uncosted, 1, reason: 'Bag has no cost price');
       expect(v.retail, 61); // 25 + 5 + 16 + 15
       // Tea 0.25 × 10 + Soap 0.25 × 4; the members-only Mug, the free-item
       // Card and the out-of-stock Rice add nothing.
       expect(v.discounts, 3.5);
     });
 
-    test('blank, text and NaN prices count as 0', () {
+    test('blank, text and NaN prices and costs count as 0', () {
       final StockValue v = StockValue.of([
-        item('A', 'A1', price: null, stock: 2),
-        item('B', 'B1', price: 'abc', stock: 1),
-        item('C', 'C1', price: double.nan, stock: 1),
-        item('D', 'D1', price: '1.10', stock: '2'),
+        item('A', 'A1', price: null, cost: null, stock: 2),
+        item('B', 'B1', price: 'abc', cost: 'abc', stock: 1),
+        item('C', 'C1', price: double.nan, cost: double.nan, stock: 1),
+        item('D', 'D1', price: '1.10', cost: '0.55', stock: '2'),
       ]);
-      expect(v.unitPrice, 1.1);
+      expect(v.cost, 1.1);
       expect(v.retail, 2.2);
       expect(v.discounts, 0);
       expect(v.units, 6);
@@ -157,11 +165,11 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('the card shows the total unit price', (tester) async {
+    testWidgets('the card shows the total cost', (tester) async {
       Products.products.addAll(shop());
       await pump(tester);
-      expect(find.text('Total unit price'), findsOneWidget);
-      expect(textOf(tester, 'stock-value-unit-price'), '£14.75');
+      expect(find.text('Total cost'), findsOneWidget);
+      expect(textOf(tester, 'stock-value-cost'), '£32.00');
       expect(textOf(tester, 'stock-value-detail'), '24 units · 5 products');
       expect(k('stock-breakdown'), findsNothing);
     });
@@ -174,7 +182,7 @@ void main() {
       final Map<String, (String, String)> expected = {
         'units': ('Total units', '24'),
         'products': ('Total products', '5'),
-        'unit-price': ('Total unit price', '£14.75'),
+        'cost': ('Total cost', '£32.00'),
         'selling-price': ('Total selling price', '£61.00'),
         'discounts': ('Total discounts price (excluding membership)', '£3.50'),
       };
@@ -196,9 +204,9 @@ void main() {
 
     testWidgets('empty store: zeros, no NaN', (tester) async {
       await pump(tester);
-      expect(textOf(tester, 'stock-value-unit-price'), '£0.00');
+      expect(textOf(tester, 'stock-value-cost'), '£0.00');
       await openBreakdown(tester);
-      for (final String key in ['unit-price', 'selling-price', 'discounts']) {
+      for (final String key in ['cost', 'selling-price', 'discounts']) {
         expect(textOf(tester, 'stock-breakdown-$key-value'), '£0.00');
       }
       expect(textOf(tester, 'stock-breakdown-units-value'), '0');
@@ -220,7 +228,7 @@ void main() {
       ) async {
         Products.products.addAll([
           ...shop(),
-          item('Gold bar', 'GB', price: 98765432.1, stock: 999),
+          item('Gold bar', 'GB', price: 98765432.1, cost: 90000000, stock: 999),
         ]);
         await pump(tester, size: Size(width, 1000), dark: dark);
         expect(tester.takeException(), isNull);
@@ -244,14 +252,11 @@ void main() {
 
         await openBreakdown(tester);
         expect(tester.takeException(), isNull);
-        expect(
-          textOf(tester, 'stock-breakdown-unit-price-value'),
-          '£98765446.85',
-        );
+        expect(textOf(tester, 'stock-breakdown-cost-value'), '£89910000032.00');
         for (final String key in [
           'units',
           'products',
-          'unit-price',
+          'cost',
           'selling-price',
           'discounts',
         ]) {

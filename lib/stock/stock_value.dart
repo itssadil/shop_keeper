@@ -10,11 +10,11 @@ import 'package:shopkeeper/utils/stock_alerts.dart';
 /// products actually in stock count: products at 0 or below (or not
 /// tracking stock) and discount rows add nothing.
 ///
-/// * [unitPrice]: each product's selling price once (one of each).
 /// * [retail]: at selling prices (price × units).
 /// * [discounts]: the products' own discounts on those units (price ×
 ///   units off), members-only discounts left out.
-/// * [cost]: at cost prices (`ogPrice` × units).
+/// * [cost]: at cost prices (`ogPrice` × units); products with no cost
+///   price add 0.
 @immutable
 class StockValue {
   const StockValue({
@@ -23,13 +23,11 @@ class StockValue {
     required this.units,
     required this.products,
     required this.uncosted,
-    this.unitPrice = 0,
     this.discounts = 0,
   });
 
   final double retail;
   final double cost;
-  final double unitPrice;
   final double discounts;
 
   /// Units in stock, and how many products they belong to.
@@ -48,7 +46,7 @@ class StockValue {
   );
 
   static StockValue of([List? list]) {
-    double retail = 0, cost = 0, unitPrice = 0, discounts = 0;
+    double retail = 0, cost = 0, discounts = 0;
     int units = 0, products = 0, uncosted = 0;
     for (final dynamic p in list ?? Products.products) {
       if (p is! Map || ProductPricingHelper.isDiscountRow(p)) continue;
@@ -60,7 +58,6 @@ class StockValue {
       products++;
       if (price > 0) {
         retail += price * stock;
-        unitPrice += price;
         if (p['membersOnly'] != true) {
           discounts += ProductPricingHelper.unitDiscount(p, price) * stock;
         }
@@ -74,7 +71,6 @@ class StockValue {
     return StockValue(
       retail: ProductPricingHelper.roundMoney(retail),
       cost: ProductPricingHelper.roundMoney(cost),
-      unitPrice: ProductPricingHelper.roundMoney(unitPrice),
       discounts: ProductPricingHelper.roundMoney(discounts),
       units: units,
       products: products,
@@ -97,8 +93,8 @@ class StockValue {
   static String count(int n, String noun) => '$n $noun${n == 1 ? '' : 's'}';
 }
 
-/// Products screen: the total unit price of the stock (each product's
-/// price once), with the units and products under it. Tap it for the
+/// Products screen: the total cost of the stock (cost price × units),
+/// with the units and products under it. Tap it for the
 /// full breakdown. Scales down rather than overflowing a phone.
 class StockValueCard extends StatelessWidget {
   const StockValueCard({super.key, required this.value});
@@ -127,7 +123,7 @@ class StockValueCard extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Total unit price',
+                    'Total cost',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(color: p.textMuted, fontSize: 12),
@@ -137,8 +133,8 @@ class StockValueCard extends StatelessWidget {
                     fit: BoxFit.scaleDown,
                     alignment: Alignment.centerLeft,
                     child: Text(
-                      StockValue.money(value.unitPrice),
-                      key: const Key('stock-value-unit-price'),
+                      StockValue.money(value.cost),
+                      key: const Key('stock-value-cost'),
                       maxLines: 1,
                       style: TextStyle(
                         color: p.textPrimary,
@@ -166,7 +162,7 @@ class StockValueCard extends StatelessWidget {
   }
 }
 
-/// The stock breakdown sheet: units, products, total unit price, total
+/// The stock breakdown sheet: units, products, total cost, total
 /// selling price and the product discounts (members-only ones left out).
 Future<void> showStockBreakdown(BuildContext context, StockValue value) {
   return showModalBottomSheet<void>(
@@ -186,7 +182,7 @@ class StockBreakdown extends StatelessWidget {
   static List<(String, String, String)> rows(StockValue v) => [
     ('units', 'Total units', '${v.units}'),
     ('products', 'Total products', '${v.products}'),
-    ('unit-price', 'Total unit price', StockValue.money(v.unitPrice)),
+    ('cost', 'Total cost', StockValue.money(v.cost)),
     ('selling-price', 'Total selling price', StockValue.money(v.retail)),
     (
       'discounts',
