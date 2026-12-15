@@ -128,3 +128,6 @@ requests come to the policy's contact address. Delete within 30 days:
 
 `docs/store/play-icon-512.png` is the 512×512 icon for the store listing. It
 matches the launcher icon in `android/app/src/main/res/mipmap-*`.
+
+`docs/store/feature-graphic-1024x500.png` is the feature graphic for the store
+listing, made from demo store screens.
