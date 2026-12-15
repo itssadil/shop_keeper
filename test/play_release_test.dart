@@ -132,4 +132,11 @@ void main() {
     expect(html, contains('Google Drive'));
     expect(html, contains('anyone who has its link'));
   });
+
+  test('the name under the launcher icon is Shopkeeper', () {
+    expect(
+      File('$main/AndroidManifest.xml').readAsStringSync(),
+      contains('android:label="Shopkeeper"'),
+    );
+  });
 }
