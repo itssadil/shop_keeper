@@ -429,14 +429,19 @@ EodSummary summarizeDay({
 
   // 5. The cash book of the till's devices.
   for (final CashEntry e in entries) {
-    if (!inWindow(e.at)) continue;
+    // Expenses not paid from a drawer are not part of any till's cash.
+    if (!e.inDrawer || !inWindow(e.at)) continue;
     if (tillId != null && !deviceIds.contains(e.deviceId)) continue;
     s.cashEntries.add(e);
     switch (e.type) {
       case CashEntryType.shiftOpen:
         s.openingFloat += e.amount;
       case CashEntryType.cashIn:
-        s.cashIn += e.amount;
+        if (e.removes.isEmpty) {
+          s.cashIn += e.amount;
+        } else {
+          s.expenses -= e.amount; // an expense taken back
+        }
       case CashEntryType.cashOut:
         s.cashOut += e.amount;
       case CashEntryType.expense:
@@ -604,6 +609,7 @@ ReceiptData buildEodReport(
 }
 
 String _entryLabel(CashEntry e) => switch (e.type) {
+  CashEntryType.cashIn when e.removes.isNotEmpty => 'Expense removed',
   CashEntryType.cashIn => 'Cash in',
   CashEntryType.cashOut => 'Cash out',
   CashEntryType.expense =>

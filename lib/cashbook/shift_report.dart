@@ -107,6 +107,7 @@ ReceiptData buildShiftReport(
 }
 
 String _label(CashEntry e) => switch (e.type) {
+  CashEntryType.cashIn when e.removes.isNotEmpty => 'Expense removed',
   CashEntryType.cashIn => 'Cash in',
   CashEntryType.cashOut => 'Cash out',
   CashEntryType.expense =>

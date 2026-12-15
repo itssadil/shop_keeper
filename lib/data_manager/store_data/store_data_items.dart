@@ -89,7 +89,8 @@ class _DataItem {
         return [
           for (final CashEntry e in cash)
             _DataItem(
-              title: '${_cashLabel(e.type)} · ${_money(e.amount)}',
+              title:
+                  '${e.removes.isEmpty ? _cashLabel(e.type) : 'Expense removed'} · ${_money(e.amount)}',
               subtitle: [
                 ReceiptData.formatDate(e.at),
                 if (e.note.isNotEmpty) e.note,

@@ -16,16 +16,28 @@ class CashBook {
 
   /// Expense categories offered in the expense form.
   static const List<String> expenseCategories = [
+    'Rent',
+    'Bill',
+    'Staff salary',
     'Stock purchase',
     'Supplies',
-    'Rent',
-    'Utilities',
-    'Wages',
     'Transport',
     'Food & drink',
     'Repairs',
     'Other',
   ];
+
+  /// Names earlier versions used for the same categories.
+  static const Map<String, String> _renamedCategories = {
+    'Utilities': 'Bill',
+    'Wages': 'Staff salary',
+  };
+
+  /// [raw] as it is shown and added up now; "Other" when empty.
+  static String expenseCategory(String raw) {
+    final String c = raw.trim();
+    return c.isEmpty ? 'Other' : _renamedCategories[c] ?? c;
+  }
 
   final ValueNotifier<List<CashEntry>> entries = ValueNotifier(const []);
 
@@ -63,6 +75,8 @@ class CashBook {
     required String shiftId,
     String note = '',
     String category = '',
+    String removes = '',
+    CashEntry? onTillOf,
     String? id,
     DateTime? at,
   }) {
@@ -71,12 +85,13 @@ class CashBook {
       id: id ?? _newId(when),
       type: type,
       at: when,
-      deviceId: _deviceId,
-      deviceName: LocalStore.instance.deviceName,
+      deviceId: onTillOf?.deviceId ?? _deviceId,
+      deviceName: onTillOf?.deviceName ?? LocalStore.instance.deviceName,
       shiftId: shiftId,
       amount: amount.abs(),
       note: note.trim(),
       category: category,
+      removes: removes,
     );
     entries.value = [...entries.value, entry];
     return entry;
@@ -123,6 +138,59 @@ class CashBook {
       note: note,
       category: category,
     );
+  }
+
+  /// Records an expense. [fromDrawer]: paid with cash from this till's
+  /// drawer, so it belongs to the open shift and lowers the cash expected
+  /// in it; otherwise (bank, owner's pocket) no shift is needed and no
+  /// drawer changes. Stock and sales are never touched.
+  CashEntry recordExpense({
+    required double amount,
+    required String category,
+    String note = '',
+    DateTime? at,
+    bool fromDrawer = false,
+  }) {
+    if (!amount.isFinite || amount <= 0) {
+      throw ArgumentError('Amount must be more than zero.');
+    }
+    final DateTime when = at ?? DateTime.now();
+    final Shift? shift = fromDrawer ? currentShift : null;
+    if (fromDrawer && (shift == null || when.isBefore(shift.openedAt))) {
+      throw StateError('No shift was open at that time.');
+    }
+    return _add(
+      type: CashEntryType.expense,
+      amount: amount,
+      shiftId: shift?.id ?? '',
+      category: category,
+      note: note,
+      at: when,
+    );
+  }
+
+  /// Takes the expense [id] back. The book is append-only, so this adds an
+  /// opposite entry: the money returns to the drawer when its shift is
+  /// still open; a closed shift was already counted and stays as it was.
+  /// Returns false when there is no such expense (or it was removed).
+  bool removeExpense(String id) {
+    final List<CashEntry> all = entries.value;
+    final CashEntry? e = all
+        .where((e) => e.id == id && e.type == CashEntryType.expense)
+        .firstOrNull;
+    if (e == null || all.any((x) => x.removes == id)) return false;
+    final bool open =
+        e.inDrawer && shiftsFrom(all).any((s) => s.id == e.shiftId && s.isOpen);
+    _add(
+      type: CashEntryType.cashIn,
+      amount: e.amount,
+      shiftId: open ? e.shiftId : '',
+      category: e.category,
+      note: e.note,
+      removes: id,
+      onTillOf: e, // the till whose drawer paid it
+    );
+    return true;
   }
 
   /// Closes the open shift with the cash counted in the drawer and returns

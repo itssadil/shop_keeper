@@ -16,7 +16,7 @@ enum CashEntryType {
   /// Money taken out that isn't an expense (e.g. banking the takings).
   cashOut,
 
-  /// A business expense paid from the drawer.
+  /// A business expense (paid from the drawer when it belongs to a shift).
   expense,
 }
 
@@ -33,6 +33,7 @@ class CashEntry {
     this.category = '',
     this.deviceName = '',
     this.createdBy = '',
+    this.removes = '',
   });
 
   final String id;
@@ -44,6 +45,7 @@ class CashEntry {
   final String deviceName;
 
   /// The shift this entry belongs to (the id of its [CashEntryType.shiftOpen]).
+  /// Empty: an expense not paid from a till's cash drawer.
   final String shiftId;
 
   /// Always positive. For shiftOpen: opening float; shiftClose: counted cash.
@@ -54,14 +56,24 @@ class CashEntry {
   final String category;
   final String createdBy;
 
+  /// The id of the expense this entry takes back (a removed expense). Saved
+  /// as a cash in, so app versions without this field still count the
+  /// drawer correctly.
+  final String removes;
+
+  /// Whether the money moved through a till's cash drawer.
+  bool get inDrawer => shiftId.isNotEmpty;
+
   /// Effect on the cash in the drawer (opening float counts as cash in).
-  double get drawerEffect => switch (type) {
-    CashEntryType.shiftOpen => amount,
-    CashEntryType.cashIn => amount,
-    CashEntryType.cashOut => -amount,
-    CashEntryType.expense => -amount,
-    CashEntryType.shiftClose => 0.0,
-  };
+  double get drawerEffect => !inDrawer
+      ? 0.0
+      : switch (type) {
+          CashEntryType.shiftOpen => amount,
+          CashEntryType.cashIn => amount,
+          CashEntryType.cashOut => -amount,
+          CashEntryType.expense => -amount,
+          CashEntryType.shiftClose => 0.0,
+        };
 
   Map<String, dynamic> toJson() => {
     'id': id,
@@ -74,6 +86,7 @@ class CashEntry {
     'note': note,
     'category': category,
     'createdBy': createdBy,
+    if (removes.isNotEmpty) 'removes': removes,
   };
 
   static CashEntry? fromJson(Map json) {
@@ -98,6 +111,7 @@ class CashEntry {
       note: json['note']?.toString() ?? '',
       category: json['category']?.toString() ?? '',
       createdBy: json['createdBy']?.toString() ?? '',
+      removes: json['removes']?.toString() ?? '',
     );
   }
 }

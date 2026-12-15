@@ -96,7 +96,13 @@ class DataCleanup {
       e.at.isBefore(latestDeletable(now: now)) &&
       e.type != CashEntryType.shiftOpen &&
       e.type != CashEntryType.shiftClose &&
-      !_openShiftIds().contains(e.shiftId);
+      !_openShiftIds().contains(e.shiftId) &&
+      !_takesBackKept(e);
+
+  /// Deleting a removal before its expense would bring the expense back.
+  static bool _takesBackKept(CashEntry e) =>
+      e.removes.isNotEmpty &&
+      CashBook.instance.entries.value.any((x) => x.id == e.removes);
 
   /// [cutoff] moved earlier so that no shift is cut in two and no open
   /// shift is touched, and never later than [latestDeletable].

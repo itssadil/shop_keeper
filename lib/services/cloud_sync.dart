@@ -926,6 +926,10 @@ class CloudSync {
   // Data cleanup (settings/dataCleanup): deleted sales and cash book entries
   // ---------------------------------------------------------------------------
 
+  /// Cash book entries made before this were deleted by the owner; a new
+  /// entry dated earlier would not be kept.
+  DateTime? get cashDeletedBefore => _state.cleanup.cashBefore;
+
   /// Document id of the cleanup marks in `settings`.
   static const String dataCleanupDoc = 'dataCleanup';
 

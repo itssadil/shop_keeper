@@ -173,6 +173,10 @@ extension _CashbookCards on _CashbookScreenState {
     final (IconData icon, String label) = switch (e.type) {
       CashEntryType.shiftOpen => (Icons.lock_open_rounded, 'Shift opened'),
       CashEntryType.shiftClose => (Icons.lock_rounded, 'Shift closed'),
+      CashEntryType.cashIn when e.removes.isNotEmpty => (
+        Icons.undo_rounded,
+        'Expense removed · ${CashBook.expenseCategory(e.category)}',
+      ),
       CashEntryType.cashIn => (Icons.add_circle_outline, 'Cash in'),
       CashEntryType.cashOut => (Icons.remove_circle_outline, 'Cash out'),
       CashEntryType.expense => (

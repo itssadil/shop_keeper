@@ -1,3 +1,4 @@
+import 'package:shopkeeper/cashbook/cash_book.dart';
 import 'package:shopkeeper/cart/unknown_items.dart';
 import 'package:shopkeeper/cashbook/cash_entry.dart';
 import 'package:shopkeeper/payments/due_payments.dart';
@@ -274,17 +275,25 @@ ShiftSummary summarizeShift({
       case CashEntryType.shiftOpen:
         s.openingFloat += e.amount;
       case CashEntryType.cashIn:
-        s.cashIn += e.amount;
+        if (e.removes.isEmpty) {
+          s.cashIn += e.amount;
+        } else {
+          // An expense taken back.
+          s.expenses -= e.amount;
+          final String c = CashBook.expenseCategory(e.category);
+          s.expensesByCategory[c] = (s.expensesByCategory[c] ?? 0) - e.amount;
+        }
       case CashEntryType.cashOut:
         s.cashOut += e.amount;
       case CashEntryType.expense:
         s.expenses += e.amount;
-        final String c = e.category.isEmpty ? 'Other' : e.category;
+        final String c = CashBook.expenseCategory(e.category);
         s.expensesByCategory[c] = (s.expensesByCategory[c] ?? 0) + e.amount;
       case CashEntryType.shiftClose:
         break;
     }
   }
+  s.expensesByCategory.removeWhere((_, v) => v.abs() < 0.005);
   s.entries.sort((a, b) => a.at.compareTo(b.at));
 
   for (final dynamic raw in sales) {

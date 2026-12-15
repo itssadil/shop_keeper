@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:shopkeeper/cashbook/expenses_screen.dart';
 import 'package:shopkeeper/products/catalog_widgets.dart';
 import 'package:shopkeeper/products/category_widgets.dart';
 import 'package:shopkeeper/products/products_grid.dart';
@@ -138,6 +139,8 @@ class _ProductsScreenState extends State<ProductsScreen> {
           inventory(lowStockCount),
           const SizedBox(height: 12),
           rowItems(),
+          const SizedBox(height: 8),
+          ExpensesButton(onTap: () => _open(const ExpensesScreen())),
           const SizedBox(height: 16),
           _productsWithCategories(),
           const SizedBox(height: 10),

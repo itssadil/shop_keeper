@@ -1,13 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shopkeeper/cart/unknown_items.dart';
+import 'package:shopkeeper/cashbook/cash_entry.dart';
+import 'package:shopkeeper/cashbook/expense_form.dart';
 import 'package:shopkeeper/printing/receipt_data.dart';
-import 'package:shopkeeper/services/store_profile.dart';
-import 'package:shopkeeper/utils/time_format.dart';
 import 'package:shopkeeper/theme/app_theme.dart';
 import 'package:shopkeeper/utils/currencies.dart';
 import 'package:shopkeeper/utils/lists.dart';
 import 'package:shopkeeper/utils/product_pricing_helper.dart';
+import 'package:shopkeeper/widgets/past_date_time_picker.dart';
 
 /// Opens the Unknown item form: a new item for [cart], or [existing] to
 /// change. Returns the cart line, or null when cancelled. [now] is for
@@ -50,6 +51,10 @@ class _UnknownItemDialogState extends State<UnknownItemDialog> {
   late final TextEditingController _discount;
   late DateTime _soldAt;
 
+  /// Recording an expense (rent, a bill...) instead of selling an item.
+  bool _isExpense = false;
+  final GlobalKey<ExpenseFormState> _expense = GlobalKey<ExpenseFormState>();
+
   @override
   void initState() {
     super.initState();
@@ -86,33 +91,23 @@ class _UnknownItemDialogState extends State<UnknownItemDialog> {
 
   Future<void> _pickDate() async {
     final DateTime now = widget.now();
-    final DateTime? day = await showDatePicker(
-      context: context,
-      initialDate: _soldAt.isAfter(now) ? now : _soldAt,
-      firstDate: now.subtract(UnknownItems.maxBackdate),
-      lastDate: now,
-      helpText: 'Date of the sale',
+    final DateTime? picked = await pickPastDateTime(
+      context,
+      initial: _soldAt,
+      now: now,
+      earliest: now.subtract(UnknownItems.maxBackdate),
+      of: 'sale',
     );
-    if (day == null || !mounted) return;
-    final TimeOfDay? time = await showTimePicker(
-      context: context,
-      initialTime: TimeOfDay.fromDateTime(_soldAt),
-      helpText: 'Time of the sale',
-      // The clock face follows the store's 12hr / 24hr setting.
-      builder: (context, child) => MediaQuery(
-        data: MediaQuery.of(context).copyWith(
-          alwaysUse24HourFormat:
-              StoreProfileState.current.timeFormat == TimeFormat.h24,
-        ),
-        child: child!,
-      ),
-    );
-    if (!mounted) return;
-    final TimeOfDay t = time ?? TimeOfDay.fromDateTime(_soldAt);
-    DateTime picked = DateTime(day.year, day.month, day.day, t.hour, t.minute);
-    // Never in the future.
-    if (picked.isAfter(now)) picked = now;
-    setState(() => _soldAt = picked);
+    if (picked != null && mounted) setState(() => _soldAt = picked);
+  }
+
+  /// Saved straight to the cash book; the cart gets nothing.
+  void _saveExpense() {
+    final CashEntry? saved = _expense.currentState?.save();
+    if (saved == null) return;
+    ScaffoldMessenger.maybeOf(context)
+        ?.showSnackBar(SnackBar(content: Text(expenseSavedText(saved))));
+    Navigator.of(context).pop();
   }
 
   void _add() {
@@ -130,8 +125,8 @@ class _UnknownItemDialogState extends State<UnknownItemDialog> {
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
+  /// The item being sold: name, quantity, prices and sale date.
+  Widget _itemFields() {
     final p = context.pal;
     final String cur = Currencies.selectedSymbol;
     final double? price = UnknownItems.parseMoney(_price.text);
@@ -145,115 +140,142 @@ class _UnknownItemDialogState extends State<UnknownItemDialog> {
       FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]')),
     ];
 
+    return Form(
+      key: _form,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TextFormField(
+            key: const Key('unknown-name'),
+            controller: _name,
+            maxLength: UnknownItems.maxNameLength,
+            textCapitalization: TextCapitalization.sentences,
+            decoration: const InputDecoration(
+              labelText: 'Item name',
+              counterText: '',
+            ),
+            validator: UnknownItems.validateName,
+          ),
+          const SizedBox(height: 8),
+          TextFormField(
+            key: const Key('unknown-qty'),
+            controller: _qty,
+            keyboardType: TextInputType.number,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+            decoration: const InputDecoration(labelText: 'Quantity'),
+            validator: UnknownItems.validateQuantity,
+          ),
+          const SizedBox(height: 8),
+          TextFormField(
+            key: const Key('unknown-price'),
+            controller: _price,
+            autofocus: widget.existing == null,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            inputFormatters: moneyOnly,
+            decoration: InputDecoration(
+              labelText: 'Price each *',
+              prefixText: cur,
+            ),
+            validator: UnknownItems.validatePrice,
+          ),
+          const SizedBox(height: 8),
+          TextFormField(
+            key: const Key('unknown-discount-price'),
+            controller: _discount,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            inputFormatters: moneyOnly,
+            decoration: InputDecoration(
+              labelText: 'Discount price each (optional)',
+              helperText: 'The lower price per unit it sold at.',
+              helperMaxLines: 2,
+              prefixText: cur,
+            ),
+            validator: (v) =>
+                UnknownItems.validateDiscountPrice(v, _price.text),
+          ),
+          if (showTotal) ...[
+            const SizedBox(height: 10),
+            Text(
+              'Line total: $cur${UnknownItems.lineTotal(price: price, quantity: qty, discountPrice: discount).toStringAsFixed(2)}',
+              key: const Key('unknown-line-total'),
+              style: TextStyle(
+                fontWeight: FontWeight.w700,
+                color: p.textPrimary,
+              ),
+            ),
+          ],
+          const SizedBox(height: 14),
+          Text('Sale date', style: TextStyle(fontSize: 12, color: p.textMuted)),
+          const SizedBox(height: 4),
+          OutlinedButton.icon(
+            key: const Key('unknown-date'),
+            onPressed: _pickDate,
+            icon: const Icon(Icons.event_rounded, size: 18),
+            label: Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                ReceiptData.formatDate(_soldAt),
+                key: const Key('unknown-date-text'),
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            earlier
+                ? 'The whole sale will be dated '
+                      '${ReceiptData.formatDate(_soldAt)}.'
+                : 'Change it to record an earlier sale: one made while '
+                      'the app was off or not working, or sold from home.',
+            key: const Key('unknown-date-note'),
+            style: TextStyle(
+              fontSize: 11,
+              color: earlier ? p.warning : p.textMuted,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
     return AlertDialog(
       key: const Key('unknown-item-dialog'),
       scrollable: true,
-      title: Text(widget.existing == null ? 'Unknown item' : 'Edit item'),
+      title: Text(
+        _isExpense
+            ? 'Expense'
+            : widget.existing == null
+            ? 'Unknown item'
+            : 'Edit item',
+      ),
       content: SizedBox(
         width: 380,
-        child: Form(
-          key: _form,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              TextFormField(
-                key: const Key('unknown-name'),
-                controller: _name,
-                maxLength: UnknownItems.maxNameLength,
-                textCapitalization: TextCapitalization.sentences,
-                decoration: const InputDecoration(
-                  labelText: 'Item name',
-                  counterText: '',
-                ),
-                validator: UnknownItems.validateName,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (widget.existing == null) ...[
+              SegmentedButton<bool>(
+                key: const Key('unknown-kind'),
+                showSelectedIcon: false,
+                segments: const [
+                  ButtonSegment(value: false, label: Text('Item')),
+                  ButtonSegment(value: true, label: Text('Expenses')),
+                ],
+                selected: {_isExpense},
+                onSelectionChanged: (s) =>
+                    setState(() => _isExpense = s.single),
               ),
-              const SizedBox(height: 8),
-              TextFormField(
-                key: const Key('unknown-qty'),
-                controller: _qty,
-                keyboardType: TextInputType.number,
-                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                decoration: const InputDecoration(labelText: 'Quantity'),
-                validator: UnknownItems.validateQuantity,
-              ),
-              const SizedBox(height: 8),
-              TextFormField(
-                key: const Key('unknown-price'),
-                controller: _price,
-                autofocus: widget.existing == null,
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
-                ),
-                inputFormatters: moneyOnly,
-                decoration: InputDecoration(
-                  labelText: 'Price each *',
-                  prefixText: cur,
-                ),
-                validator: UnknownItems.validatePrice,
-              ),
-              const SizedBox(height: 8),
-              TextFormField(
-                key: const Key('unknown-discount-price'),
-                controller: _discount,
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
-                ),
-                inputFormatters: moneyOnly,
-                decoration: InputDecoration(
-                  labelText: 'Discount price each (optional)',
-                  helperText: 'The lower price per unit it sold at.',
-                  helperMaxLines: 2,
-                  prefixText: cur,
-                ),
-                validator: (v) =>
-                    UnknownItems.validateDiscountPrice(v, _price.text),
-              ),
-              if (showTotal) ...[
-                const SizedBox(height: 10),
-                Text(
-                  'Line total: $cur${UnknownItems.lineTotal(price: price, quantity: qty, discountPrice: discount).toStringAsFixed(2)}',
-                  key: const Key('unknown-line-total'),
-                  style: TextStyle(
-                    fontWeight: FontWeight.w700,
-                    color: p.textPrimary,
-                  ),
-                ),
-              ],
-              const SizedBox(height: 14),
-              Text(
-                'Sale date',
-                style: TextStyle(fontSize: 12, color: p.textMuted),
-              ),
-              const SizedBox(height: 4),
-              OutlinedButton.icon(
-                key: const Key('unknown-date'),
-                onPressed: _pickDate,
-                icon: const Icon(Icons.event_rounded, size: 18),
-                label: Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    ReceiptData.formatDate(_soldAt),
-                    key: const Key('unknown-date-text'),
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                earlier
-                    ? 'The whole sale will be dated '
-                          '${ReceiptData.formatDate(_soldAt)}.'
-                    : 'Change it to record an earlier sale: one made while '
-                          'the app was off or not working, or sold from home.',
-                key: const Key('unknown-date-note'),
-                style: TextStyle(
-                  fontSize: 11,
-                  color: earlier ? p.warning : p.textMuted,
-                ),
-              ),
+              const SizedBox(height: 12),
             ],
-          ),
+            if (_isExpense)
+              ExpenseForm(key: _expense, now: widget.now)
+            else
+              _itemFields(),
+          ],
         ),
       ),
       actions: [
@@ -264,8 +286,14 @@ class _UnknownItemDialogState extends State<UnknownItemDialog> {
         ),
         FilledButton(
           key: const Key('unknown-add'),
-          onPressed: _add,
-          child: Text(widget.existing == null ? 'Add to cart' : 'Save'),
+          onPressed: _isExpense ? _saveExpense : _add,
+          child: Text(
+            _isExpense
+                ? 'Save expense'
+                : widget.existing == null
+                ? 'Add to cart'
+                : 'Save',
+          ),
         ),
       ],
     );
