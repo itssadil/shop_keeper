@@ -128,8 +128,14 @@ class ReceiptData {
 
   static String _two(int n) => n.toString().padLeft(2, '0');
 
+  /// Date and time, e.g. `15/12/2026 16:17`, with the time written the way
+  /// the store chose (12hr / 24hr).
   static String formatDate(DateTime d) =>
-      '${_two(d.day)}/${_two(d.month)}/${d.year} ${_two(d.hour)}:${_two(d.minute)}';
+      '${_two(d.day)}/${_two(d.month)}/${d.year} ${formatTime(d)}';
+
+  /// The time only, the way the store chose.
+  static String formatTime(DateTime d) =>
+      StoreProfileState.current.timeFormat.time(d);
 
   static DateTime? _parseDate(dynamic raw) {
     if (raw == null) return null;

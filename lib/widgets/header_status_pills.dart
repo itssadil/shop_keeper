@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:shopkeeper/printing/receipt_data.dart';
+import 'package:shopkeeper/services/store_profile.dart';
 import 'package:shopkeeper/services/app_flow.dart';
 import 'package:shopkeeper/services/cloud_sync.dart';
 import 'package:shopkeeper/theme/app_theme.dart';
@@ -155,7 +157,11 @@ class HeaderStatusPills extends StatelessWidget {
           },
         ),
         ListenableBuilder(
-          listenable: Listenable.merge([sync.lastError, sync.lastSyncedAt]),
+          listenable: Listenable.merge([
+            sync.lastError,
+            sync.lastSyncedAt,
+            StoreProfileState.notifier, // 12hr / 24hr
+          ]),
           builder: (context, _) {
             final SyncPillStatus s = SyncPillStatus.of(
               linked: sync.active,
@@ -171,7 +177,7 @@ class HeaderStatusPills extends StatelessWidget {
               showLabel: wide,
               tooltip: switch (s) {
                 SyncPillStatus.synced when at != null =>
-                  'Synced at ${TimeOfDay.fromDateTime(at.toLocal()).format(context)}',
+                  'Synced at ${ReceiptData.formatTime(at.toLocal())}',
                 SyncPillStatus.pending => sync.lastError.value ?? s.label,
                 SyncPillStatus.local => 'Saved on this device only',
                 _ => s.label,

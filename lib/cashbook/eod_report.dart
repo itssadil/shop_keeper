@@ -558,7 +558,7 @@ ReceiptData buildEodReport(
           for (final CashEntry e in s.cashEntries)
             if (e.type != CashEntryType.shiftClose)
               ReceiptRow(
-                '${ReceiptData.formatDate(e.at).substring(11)} '
+                '${ReceiptData.formatTime(e.at)} '
                 '${_entryLabel(e)}${e.note.isEmpty ? '' : ' - ${e.note}'}',
                 money(e.drawerEffect),
               ),
@@ -580,7 +580,7 @@ ReceiptData buildEodReport(
         ReceiptSection('ADJUSTMENTS', [
           for (final EodEvent e in adjustments) ...[
             ReceiptRow(
-              '${ReceiptData.formatDate(e.at).substring(11)} '
+              '${ReceiptData.formatTime(e.at)} '
               '${kindLabel(e.kind)} ${e.receipt}',
               money(e.amount),
             ),

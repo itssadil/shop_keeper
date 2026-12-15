@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:shopkeeper/tills/till.dart';
+import 'package:shopkeeper/utils/time_format.dart';
 
 /// The shop's own details, shown in headers, receipts and the profile page.
 ///
@@ -18,6 +19,7 @@ class StoreProfile {
     this.taxIncluded = true,
     this.defaultDiscountPercent = 0.0,
     this.currencyCode = 'GBP',
+    this.timeFormat = TimeFormat.h24,
     this.setupComplete = false,
     this.updatedAt,
     this.tills = const [],
@@ -46,6 +48,9 @@ class StoreProfile {
   final bool taxIncluded;
   final double defaultDiscountPercent;
   final String currencyCode;
+
+  /// How times are written on receipts and across the app.
+  final TimeFormat timeFormat;
 
   /// True once the owner has saved the store setup form.
   final bool setupComplete;
@@ -128,6 +133,7 @@ class StoreProfile {
     bool? taxIncluded,
     double? defaultDiscountPercent,
     String? currencyCode,
+    TimeFormat? timeFormat,
     bool? setupComplete,
     DateTime? updatedAt,
     List<Till>? tills,
@@ -148,6 +154,7 @@ class StoreProfile {
       defaultDiscountPercent:
           defaultDiscountPercent ?? this.defaultDiscountPercent,
       currencyCode: currencyCode ?? this.currencyCode,
+      timeFormat: timeFormat ?? this.timeFormat,
       setupComplete: setupComplete ?? this.setupComplete,
       updatedAt: updatedAt ?? this.updatedAt,
       tills: tills ?? this.tills,
@@ -169,6 +176,7 @@ class StoreProfile {
     'taxIncluded': taxIncluded,
     'defaultDiscountPercent': defaultDiscountPercent,
     'currencyCode': currencyCode,
+    'timeFormat': timeFormat.code,
     'setupComplete': setupComplete,
     'updatedAt': updatedAt?.toIso8601String(),
     'tills': [for (final Till t in tills) t.toJson()],
@@ -217,6 +225,7 @@ class StoreProfile {
         d.defaultDiscountPercent,
       ),
       currencyCode: str('currencyCode', d.currencyCode),
+      timeFormat: TimeFormat.fromCode(json['timeFormat']),
       setupComplete: json['setupComplete'] == true,
       updatedAt: rawUpdated is DateTime
           ? rawUpdated

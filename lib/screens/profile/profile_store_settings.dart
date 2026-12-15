@@ -190,8 +190,9 @@ extension _ProfileStoreSettings on _ProfileScreenState {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              '${e.at.toLocal()}'.substring(0, 19) +
-                                  (e.fatal ? '  · crash' : ''),
+                              '${'${e.at.toLocal()}'.substring(0, 10)} '
+                              '${StoreProfileState.current.timeFormat.time(e.at.toLocal(), seconds: true)}'
+                              '${e.fatal ? '  · crash' : ''}',
                               style: TextStyle(
                                 fontSize: 11,
                                 color: context.pal.textMuted,

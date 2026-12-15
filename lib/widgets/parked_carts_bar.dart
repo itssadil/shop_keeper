@@ -100,7 +100,7 @@ class ParkedCartsBar extends StatelessWidget {
                       ),
                       subtitle: Text(
                         [
-                          'Parked ${ReceiptData.formatDate(c.parkedAt).substring(11)}',
+                          'Parked ${ReceiptData.formatTime(c.parkedAt)}',
                           if (c.memberName.isNotEmpty) c.memberName,
                           if (c.note.isNotEmpty) c.note,
                         ].join(' · '),

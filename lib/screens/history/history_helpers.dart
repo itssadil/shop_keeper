@@ -14,12 +14,7 @@ extension _HistoryHelpers on _HistoryScreenState {
   String _formatDateTime(dynamic rawDate) {
     final DateTime? dt = _parseSaleDate(rawDate);
     if (dt == null) return 'Unknown date';
-    final String day = dt.day.toString().padLeft(2, '0');
-    final String month = dt.month.toString().padLeft(2, '0');
-    final String year = dt.year.toString();
-    final String hour = dt.hour.toString().padLeft(2, '0');
-    final String minute = dt.minute.toString().padLeft(2, '0');
-    return '$day/$month/$year $hour:$minute';
+    return ReceiptData.formatDate(dt);
   }
 
   String _formatMoney(double value) {

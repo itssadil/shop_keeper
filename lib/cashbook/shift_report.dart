@@ -56,7 +56,7 @@ ReceiptData buildShiftReport(
         for (final CashEntry e in s.entries)
           if (e.type != CashEntryType.shiftOpen &&
               e.type != CashEntryType.shiftClose)
-            '${ReceiptData.formatDate(e.at).substring(11)} '
+            '${ReceiptData.formatTime(e.at)} '
                 '${_label(e)} ${money(e.drawerEffect)}'
                 '${e.note.isEmpty ? '' : ' - ${e.note}'}',
       ]),

@@ -213,7 +213,7 @@ extension _CashbookCards on _CashbookScreenState {
       onTap: () => _showReport(s),
       leading: Icon(Icons.history_rounded, color: p.textMuted),
       title: Text(
-        '${_time(shift.openedAt)} – ${_time(shift.closedAt!).substring(11)}',
+        '${_time(shift.openedAt)} – ${ReceiptData.formatTime(shift.closedAt!)}',
       ),
       subtitle: Text(
         'Takings ${_money(s.netTakings)} · counted ${_money(s.countedCash ?? 0)}',

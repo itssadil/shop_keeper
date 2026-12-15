@@ -1,11 +1,13 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:shopkeeper/printing/receipt_data.dart';
 import 'package:shopkeeper/screens/store_profile_setup_screen.dart';
 import 'package:shopkeeper/services/app_flow.dart';
 import 'package:shopkeeper/services/auth_service.dart';
 import 'package:shopkeeper/services/cloud_sync.dart';
 import 'package:shopkeeper/services/firebase_service.dart';
 import 'package:shopkeeper/services/shopkeeper_accounts.dart';
+import 'package:shopkeeper/services/store_profile.dart';
 import 'package:shopkeeper/theme/app_theme.dart';
 import 'package:shopkeeper/theme/app_widgets.dart';
 import 'package:shopkeeper/widgets/account_avatar.dart';
@@ -93,9 +95,6 @@ class _AccountSyncCardState extends State<AccountSyncCard> {
       ),
     );
   }
-
-  String _formatTime(DateTime t) =>
-      '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
 
   @override
   Widget build(BuildContext context) {
@@ -201,13 +200,18 @@ class _AccountSyncCardState extends State<AccountSyncCard> {
                       ValueListenableBuilder<String?>(
                         valueListenable: CloudSync.instance.lastError,
                         builder: (context, error, _) {
-                          return ValueListenableBuilder<DateTime?>(
-                            valueListenable: CloudSync.instance.lastSyncedAt,
-                            builder: (context, syncedAt, _) {
+                          return ListenableBuilder(
+                            listenable: Listenable.merge([
+                              CloudSync.instance.lastSyncedAt,
+                              StoreProfileState.notifier, // 12hr / 24hr
+                            ]),
+                            builder: (context, _) {
+                              final DateTime? syncedAt =
+                                  CloudSync.instance.lastSyncedAt.value;
                               final String text =
                                   error ??
                                   (syncedAt != null
-                                      ? '${user.email ?? ''} · backed up ${_formatTime(syncedAt)}'
+                                      ? '${user.email ?? ''} · backed up ${ReceiptData.formatTime(syncedAt)}'
                                       : (user.email ?? 'Cloud backup on'));
                               return Text(
                                 text,

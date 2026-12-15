@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shopkeeper/cart/unknown_items.dart';
 import 'package:shopkeeper/printing/receipt_data.dart';
+import 'package:shopkeeper/services/store_profile.dart';
+import 'package:shopkeeper/utils/time_format.dart';
 import 'package:shopkeeper/theme/app_theme.dart';
 import 'package:shopkeeper/utils/currencies.dart';
 import 'package:shopkeeper/utils/lists.dart';
@@ -96,6 +98,14 @@ class _UnknownItemDialogState extends State<UnknownItemDialog> {
       context: context,
       initialTime: TimeOfDay.fromDateTime(_soldAt),
       helpText: 'Time of the sale',
+      // The clock face follows the store's 12hr / 24hr setting.
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(
+          alwaysUse24HourFormat:
+              StoreProfileState.current.timeFormat == TimeFormat.h24,
+        ),
+        child: child!,
+      ),
     );
     if (!mounted) return;
     final TimeOfDay t = time ?? TimeOfDay.fromDateTime(_soldAt);

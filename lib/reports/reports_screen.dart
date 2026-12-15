@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:shopkeeper/printing/receipt_data.dart';
+import 'package:shopkeeper/services/store_profile.dart';
 import 'package:shopkeeper/reports/sales_reports.dart';
 import 'package:shopkeeper/theme/app_theme.dart';
 import 'package:shopkeeper/theme/app_widgets.dart';
@@ -285,13 +286,13 @@ class _ReportsScreenState extends State<ReportsScreen> {
                 if (r.saleCount == 0) _empty('No sales in this period.'),
                 if (r.peakHour != null)
                   Text(
-                    'Busiest: ${r.peakHour.toString().padLeft(2, '0')}:00',
+                    'Busiest: ${StoreProfileState.current.timeFormat.hour(r.peakHour!)}',
                     style: TextStyle(fontSize: 12, color: p.textMuted),
                   ),
                 for (int h = 0; h < 24; h++)
                   if (r.salesByHour[h] > 0)
                     _bar(
-                      '${h.toString().padLeft(2, '0')}:00',
+                      StoreProfileState.current.timeFormat.hour(h),
                       maxHour == 0 ? 0 : r.revenueByHour[h] / maxHour,
                       '${_money(r.revenueByHour[h])} (${r.salesByHour[h]})',
                     ),

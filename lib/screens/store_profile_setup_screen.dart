@@ -8,6 +8,7 @@ import 'package:shopkeeper/theme/app_theme.dart';
 import 'package:shopkeeper/theme/app_widgets.dart';
 import 'package:shopkeeper/utils/currencies.dart';
 import 'package:shopkeeper/utils/custom_texts.dart';
+import 'package:shopkeeper/utils/time_format.dart';
 import 'package:shopkeeper/widgets/clearable_text_field.dart';
 import 'package:shopkeeper/widgets/setup_steps.dart';
 
@@ -38,6 +39,7 @@ class _StoreProfileSetupScreenState extends State<StoreProfileSetupScreen> {
   bool _noReturns = false;
   late final TextEditingController _discount;
   late String _selectedCurrency;
+  late TimeFormat _timeFormat;
   bool _saving = false;
 
   /// Why the owner landed here (e.g. signed in with a Google account that
@@ -66,6 +68,7 @@ class _StoreProfileSetupScreenState extends State<StoreProfileSetupScreen> {
       text: _formatNumber(profile.defaultDiscountPercent),
     );
     _selectedCurrency = profile.currencyCode;
+    _timeFormat = profile.timeFormat;
     _taxIncluded = profile.taxIncluded;
     _noReturns = profile.noReturns;
   }
@@ -104,6 +107,7 @@ class _StoreProfileSetupScreenState extends State<StoreProfileSetupScreen> {
       noReturns: _noReturns,
       defaultDiscountPercent: double.tryParse(_discount.text.trim()) ?? 0.0,
       currencyCode: _selectedCurrency,
+      timeFormat: _timeFormat,
     );
 
     if (widget.isEditing) {
@@ -442,6 +446,35 @@ class _StoreProfileSetupScreenState extends State<StoreProfileSetupScreen> {
                                 color: p.textMuted,
                               ),
                             ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    SurfaceCard(
+                      padding: const EdgeInsets.all(20),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          CustomTexts.titleText(title: 'Time format'),
+                          const SizedBox(height: 8),
+                          SegmentedButton<TimeFormat>(
+                            key: const Key('time-format'),
+                            showSelectedIcon: false,
+                            segments: [
+                              for (final TimeFormat f in TimeFormat.values)
+                                ButtonSegment(value: f, label: Text(f.code)),
+                            ],
+                            selected: {_timeFormat},
+                            onSelectionChanged: (s) =>
+                                setState(() => _timeFormat = s.single),
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            'Receipts and the app show times like '
+                            '${_timeFormat.time(DateTime(2000, 1, 1, 16, 17))}.',
+                            key: const Key('time-format-help'),
+                            style: TextStyle(fontSize: 12, color: p.textMuted),
                           ),
                         ],
                       ),
