@@ -1,3 +1,4 @@
+import 'package:shopkeeper/products/product_images.dart';
 import 'package:shopkeeper/services/store_profile.dart';
 import 'package:shopkeeper/sync/sync_logic.dart';
 import 'package:shopkeeper/tills/till.dart';
@@ -41,6 +42,7 @@ class DemoStore {
     {
       'type': 'product',
       'name': 'Wireless Headphones',
+      ProductImages.sampleKey: '${ProductImages.sampleFolder}headphones.jpg',
       'barcode': '8901000000011',
       'ogPrice': 99.85,
       'price': 120.0,
@@ -57,6 +59,7 @@ class DemoStore {
     {
       'type': 'product',
       'name': 'LED TV',
+      ProductImages.sampleKey: '${ProductImages.sampleFolder}tv.jpg',
       'barcode': '8901000000028',
       'ogPrice': 2240.55,
       'price': 2540.0,
@@ -73,6 +76,7 @@ class DemoStore {
     {
       'type': 'product',
       'name': 'Smart Watch',
+      ProductImages.sampleKey: '${ProductImages.sampleFolder}watch.jpg',
       'barcode': '8901000000035',
       'ogPrice': 200.0,
       'price': 250.0,
@@ -89,6 +93,7 @@ class DemoStore {
     {
       'type': 'product',
       'name': 'Rice Cooker',
+      ProductImages.sampleKey: '${ProductImages.sampleFolder}ricecooker.jpg',
       'barcode': '8901000000042',
       'ogPrice': 95.99,
       'price': 120.0,
@@ -105,6 +110,7 @@ class DemoStore {
     {
       'type': 'product',
       'name': 'Running Shoes',
+      ProductImages.sampleKey: '${ProductImages.sampleFolder}shoes.jpg',
       'barcode': '8901000000059',
       'ogPrice': 65.0,
       'price': 80.0,
@@ -121,6 +127,7 @@ class DemoStore {
     {
       'type': 'product',
       'name': 'Backpack',
+      ProductImages.sampleKey: '${ProductImages.sampleFolder}backpack.jpg',
       'barcode': '8901000000066',
       'ogPrice': 30.0,
       'price': 45.0,

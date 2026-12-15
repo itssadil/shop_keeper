@@ -57,6 +57,7 @@ class ProductThumbnail extends StatelessWidget {
 
     final Widget child;
     final Uint8List? bytes = pending;
+    final String? sample = ProductImages.sampleAsset(product);
     final String? url = ProductImages.thumbnailUrl(
       product,
       width: (cache < 120 ? 120 : cache),
@@ -68,6 +69,18 @@ class ProductThumbnail extends StatelessWidget {
         fit: BoxFit.cover,
         cacheWidth: cache,
         gaplessPlayback: true,
+      );
+    } else if (url == null && sample != null) {
+      child = Image.asset(
+        sample,
+        key: const Key('product-image-sample'),
+        fit: BoxFit.cover,
+        cacheWidth: cache,
+        gaplessPlayback: true,
+        errorBuilder: (context, error, stack) => placeholder(
+          Icons.image_not_supported_outlined,
+          const Key('product-image-error'),
+        ),
       );
     } else if (url == null) {
       child = placeholder(
@@ -98,7 +111,7 @@ class ProductThumbnail extends StatelessWidget {
     }
     return Semantics(
       image: true,
-      label: url == null && bytes == null
+      label: url == null && bytes == null && sample == null
           ? 'No product photo'
           : 'Product photo',
       child: fill
@@ -224,6 +237,8 @@ class _ProductImageFieldState extends State<ProductImageField> {
               '${pending.resized ? ' (scaled down)' : ''}'
         : saved
         ? '${ProductImages.nameOf(product)} in Google Drive'
+        : ProductImages.sampleAsset(product) != null
+        ? 'Sample photo'
         : 'No photo';
 
     return Container(
@@ -360,6 +375,8 @@ class ExistingProductImage extends StatelessWidget {
               saved
                   ? 'Photo: ${ProductImages.nameOf(product)} (change it in '
                         'Edit Product)'
+                  : ProductImages.sampleAsset(product) != null
+                  ? 'Sample photo'
                   : 'This product has no photo (add one in Edit Product).',
               key: const Key('product-image-existing-status'),
               style: TextStyle(fontSize: 12, color: p.textMuted),

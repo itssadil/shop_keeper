@@ -34,6 +34,16 @@ class ProductImages {
     return barcode.isEmpty ? '' : ProductImageFile.fileNameFor(barcode);
   }
 
+  /// The demo's products show a photo built into the app instead.
+  static const String sampleKey = 'sampleImage';
+  static const String sampleFolder = 'assets/demo/';
+
+  /// The built-in photo of a demo product, or null.
+  static String? sampleAsset(Map product) {
+    final String asset = product[sampleKey]?.toString() ?? '';
+    return asset.startsWith(sampleFolder) ? asset : null;
+  }
+
   static bool has(Map product) => idOf(product).isNotEmpty;
 
   static int? versionOf(Map product) =>

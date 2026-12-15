@@ -50,6 +50,13 @@ flutter:
   uses-material-design: true
   assets:
     - assets/sounds/
+    # Photos of the demo store's products (CC0, see assets/demo/SOURCES.md).
+    - assets/demo/headphones.jpg
+    - assets/demo/tv.jpg
+    - assets/demo/watch.jpg
+    - assets/demo/ricecooker.jpg
+    - assets/demo/shoes.jpg
+    - assets/demo/backpack.jpg
     # Security rules the owner copies into their own Firebase project.
     - firestore.rules
     # The brand font, also embedded in membership card PDFs.
