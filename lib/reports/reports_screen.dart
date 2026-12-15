@@ -281,7 +281,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
               Text(
                 '${ReceiptData.formatDate(w.from).substring(0, 10)} – '
                 '${ReceiptData.formatDate(w.to).substring(0, 10)} · voided and '
-                'refunded sales left out · profit is before tax',
+                'refunded sales left out · tax is not counted as profit',
                 style: TextStyle(fontSize: 12, color: p.textMuted),
               ),
               const SizedBox(height: 10),

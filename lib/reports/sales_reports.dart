@@ -1,4 +1,44 @@
+import 'package:shopkeeper/utils/lists.dart';
 import 'package:shopkeeper/utils/product_pricing_helper.dart';
+import 'package:shopkeeper/utils/sales_filter.dart';
+
+/// What one sale, or several added up, earned. The only place profit is
+/// worked out, so every screen shows the same figure for the same sales.
+class SaleFigures {
+  const SaleFigures({this.revenue = 0, this.tax = 0, this.cost = 0});
+
+  /// [sale]'s figures; all 0 when it was voided or fully refunded.
+  factory SaleFigures.of(Map sale) {
+    if (!SalesReport.counts(sale)) return const SaleFigures();
+    double cost = 0;
+    for (final dynamic line in SalesReport.itemsOf(sale)) {
+      if (line is! Map || ProductPricingHelper.isDiscountRow(line)) continue;
+      final int qty = ProductPricingHelper.safeQuantity(line);
+      if (qty > 0) cost += SalesReport.unitCostOf(line) * qty;
+    }
+    return SaleFigures(
+      revenue: SalesReport._finite(SalesReport.totalOf(sale)),
+      tax: SalesReport._finite(sale['tax']),
+      cost: cost,
+    );
+  }
+
+  /// What customers paid, tax included.
+  final double revenue;
+
+  /// The tax in it: owed to the tax office, never profit.
+  final double tax;
+  final double cost;
+
+  double get revenueExTax => revenue - tax;
+  double get profit => revenueExTax - cost;
+
+  SaleFigures operator +(SaleFigures o) => SaleFigures(
+    revenue: revenue + o.revenue,
+    tax: tax + o.tax,
+    cost: cost + o.cost,
+  );
+}
 
 /// One product's sales over a report's period.
 class ProductStats {
@@ -64,9 +104,7 @@ class SalesReport {
   final DateTime to;
 
   int saleCount = 0;
-  double revenue = 0;
-  double tax = 0;
-  double cost = 0;
+  SaleFigures figures = const SaleFigures();
 
   final Map<String, ProductStats> _products = {};
 
@@ -91,8 +129,11 @@ class SalesReport {
     'Sun',
   ];
 
-  double get revenueExTax => revenue - tax;
-  double get profit => revenueExTax - cost;
+  double get revenue => figures.revenue;
+  double get tax => figures.tax;
+  double get cost => figures.cost;
+  double get revenueExTax => figures.revenueExTax;
+  double get profit => figures.profit;
   double get averageSale => saleCount == 0 ? 0 : revenue / saleCount;
 
   List<ProductStats> get products => _products.values.toList();
@@ -173,15 +214,50 @@ class SalesReport {
     return '${line['name'] ?? ''}'.trim().toLowerCase();
   }
 
-  static DateTime? soldAtOf(Map sale) {
-    final dynamic v = sale['completedAt'] ?? sale['originalDate'];
-    return v is DateTime ? v : DateTime.tryParse('${v ?? ''}');
+  static DateTime? soldAtOf(Map sale) => SalesFilter.saleDate(sale);
+
+  /// The sale's lines and what was paid, also from older records.
+  static List itemsOf(Map sale) {
+    final dynamic items = sale['items'] ?? sale['products'] ?? sale['cart'];
+    return items is List ? items : const [];
   }
+
+  static dynamic totalOf(Map sale) =>
+      sale['grandTotal'] ??
+      sale['total'] ??
+      sale['amount'] ??
+      sale['totalAmount'];
 
   /// True when [sale] still counts as takings (not voided or fully
   /// refunded).
   static bool counts(Map sale) =>
-      sale['isVoided'] != true && sale['isRefunded'] != true;
+      sale['isVoided'] != true &&
+      sale['isRefunded'] != true &&
+      !const {'void', 'voided', 'refund', 'refunded'}.contains(
+        '${sale['status'] ?? sale['paymentStatus'] ?? ''}'.toLowerCase(),
+      );
+
+  /// A sold line's cost price: the one saved with the sale or, for a line
+  /// without one, the product's cost price today.
+  static double unitCostOf(Map line) {
+    final dynamic saved = line['ogPrice'] ?? line['costPrice'] ?? line['cost'];
+    if (saved != null) return _finite(saved);
+    final String code = '${line['barcode'] ?? ''}'.trim().toLowerCase();
+    final String name = '${line['name'] ?? ''}'.trim().toLowerCase();
+    Map? byName;
+    for (final dynamic p in Products.products) {
+      if (p is! Map) continue;
+      if (code.isNotEmpty &&
+          '${p['barcode'] ?? ''}'.trim().toLowerCase() == code) {
+        return _finite(p['ogPrice']);
+      }
+      if (name.isNotEmpty &&
+          '${p['name'] ?? ''}'.trim().toLowerCase() == name) {
+        byName ??= p;
+      }
+    }
+    return _finite(byName?['ogPrice']);
+  }
 
   /// A saved amount; blank, text or NaN count as 0.
   static double _finite(dynamic raw) {
@@ -202,8 +278,8 @@ class SalesReport {
       if (at == null) continue;
       final List<Map<String, dynamic>> lines =
           ProductPricingHelper.withPaidAmounts(
-            (raw['items'] as List?) ?? const [],
-            grandTotal: ProductPricingHelper.toDouble(raw['grandTotal']),
+            itemsOf(raw),
+            grandTotal: ProductPricingHelper.toDouble(totalOf(raw)),
             tax: ProductPricingHelper.toDouble(raw['tax']),
           );
       for (final Map<String, dynamic> line in lines) {
@@ -216,10 +292,10 @@ class SalesReport {
       }
       if (at.isBefore(from) || at.isAfter(to)) continue;
 
-      final double paid = _finite(raw['grandTotal']);
+      final SaleFigures figures = SaleFigures.of(raw);
+      final double paid = figures.revenue;
       r.saleCount++;
-      r.revenue += paid;
-      r.tax += _finite(raw['tax']);
+      r.figures += figures;
       r.revenueByHour[at.hour] += paid;
       r.salesByHour[at.hour]++;
       r.revenueByWeekday[at.weekday - 1] += paid;
@@ -251,9 +327,7 @@ class SalesReport {
               line[ProductPricingHelper.paidUnitTaxKey],
             ) *
             qty;
-        final double lineCost = _finite(line['ogPrice']) * qty;
-        s.cost += lineCost;
-        r.cost += lineCost;
+        s.cost += unitCostOf(line) * qty;
       }
     }
     return r;

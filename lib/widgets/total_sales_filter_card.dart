@@ -1,23 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:shopkeeper/reports/sales_reports.dart';
+import 'package:shopkeeper/stock/stock_value.dart';
 import 'package:shopkeeper/theme/app_widgets.dart';
-import 'package:shopkeeper/utils/currencies.dart';
 import 'package:shopkeeper/utils/custom_texts.dart';
 import 'package:shopkeeper/utils/lists.dart';
-import 'package:shopkeeper/utils/product_pricing_helper.dart';
 import 'package:shopkeeper/theme/app_theme.dart';
 import 'package:shopkeeper/utils/sales_filter.dart';
 
 export 'package:shopkeeper/utils/sales_filter.dart';
-
-class SalesSummaryTotals {
-  const SalesSummaryTotals({
-    required this.totalSales,
-    required this.totalProfit,
-  });
-
-  final double totalSales;
-  final double totalProfit;
-}
 
 class TotalSalesFilterCard extends StatefulWidget {
   const TotalSalesFilterCard({
@@ -56,111 +46,6 @@ class _TotalSalesFilterCardState extends State<TotalSalesFilterCard> {
   void _notifyChanged() {
     widget.onFilterChanged?.call(_selectedFilter);
     widget.onChanged?.call(_filter);
-  }
-
-  bool _isVoidOrRefunded(Map sale) {
-    final String status = (sale['status'] ?? sale['paymentStatus'] ?? '')
-        .toString()
-        .toLowerCase();
-    return status == 'void' ||
-        status == 'voided' ||
-        status == 'refund' ||
-        status == 'refunded' ||
-        sale['isVoided'] == true ||
-        sale['isRefunded'] == true;
-  }
-
-  double _saleAmount(Map sale) {
-    if (_isVoidOrRefunded(sale)) return 0.0;
-    final dynamic rawTotal =
-        sale['grandTotal'] ??
-        sale['total'] ??
-        sale['amount'] ??
-        sale['totalAmount'] ??
-        0.0;
-    return ProductPricingHelper.toDouble(rawTotal, 0.0);
-  }
-
-  List _saleItems(Map sale) {
-    final dynamic rawItems = sale['items'] ?? sale['products'] ?? sale['cart'];
-    if (rawItems is List) return rawItems;
-    return const [];
-  }
-
-  double _resolveItemCostPrice(Map item) {
-    final dynamic directCost =
-        item['ogPrice'] ?? item['costPrice'] ?? item['cost'];
-    if (directCost != null) {
-      return ProductPricingHelper.toDouble(directCost, 0.0);
-    }
-
-    final String barcode = (item['barcode']?.toString() ?? '')
-        .trim()
-        .toLowerCase();
-    final String name = (item['name']?.toString() ?? '').trim().toLowerCase();
-
-    for (final rawProduct in Products.products) {
-      if (rawProduct is! Map) continue;
-      final String pBarcode = (rawProduct['barcode']?.toString() ?? '')
-          .trim()
-          .toLowerCase();
-      final String pName = (rawProduct['name']?.toString() ?? '')
-          .trim()
-          .toLowerCase();
-
-      if ((barcode.isNotEmpty && pBarcode == barcode) ||
-          (name.isNotEmpty && pName == name)) {
-        return ProductPricingHelper.toDouble(
-          rawProduct['ogPrice'] ??
-              rawProduct['costPrice'] ??
-              rawProduct['cost'],
-          0.0,
-        );
-      }
-    }
-
-    return 0.0;
-  }
-
-  double _saleProfit(Map sale) {
-    if (_isVoidOrRefunded(sale)) return 0.0;
-
-    final List items = _saleItems(sale);
-    double grossRevenue = 0.0;
-    double totalCost = 0.0;
-
-    for (final rawItem in items) {
-      if (rawItem is! Map || ProductPricingHelper.isDiscountRow(rawItem)) {
-        continue;
-      }
-
-      final int qty = ProductPricingHelper.safeQuantity(rawItem);
-      if (qty <= 0) continue;
-
-      final double sellPrice = ProductPricingHelper.toDouble(
-        rawItem['price'] ?? rawItem['sellingPrice'],
-        0.0,
-      );
-      final double unitCost = _resolveItemCostPrice(rawItem);
-
-      grossRevenue += sellPrice * qty;
-      totalCost += unitCost * qty;
-    }
-
-    if (items.isEmpty) {
-      return _saleAmount(sale);
-    }
-
-    final double saleDiscount = ProductPricingHelper.toDouble(
-      sale['discount'] ?? sale['discounts'] ?? sale['discountAmount'],
-      0.0,
-    );
-    final double netRevenue = (grossRevenue - saleDiscount).clamp(
-      0.0,
-      double.infinity,
-    );
-
-    return netRevenue - totalCost;
   }
 
   Future<void> _selectCustomRange() async {
@@ -202,26 +87,20 @@ class _TotalSalesFilterCardState extends State<TotalSalesFilterCard> {
     }
   }
 
-  SalesSummaryTotals _calculateTotals(List historyItems) {
-    double salesTotal = 0.0;
-    double profitTotal = 0.0;
+  /// The filtered sales added up, the same way as the Reports screen.
+  SaleFigures _calculateTotals(List historyItems) {
     final SalesFilter filter = _filter;
-
-    for (final raw in historyItems) {
-      if (raw is! Map) continue;
-      if (filter.matches(raw)) {
-        salesTotal += _saleAmount(raw);
-        profitTotal += _saleProfit(raw);
-      }
+    SaleFigures total = const SaleFigures();
+    for (final dynamic sale in historyItems) {
+      if (sale is Map && filter.matches(sale)) total += SaleFigures.of(sale);
     }
-
-    return SalesSummaryTotals(totalSales: salesTotal, totalProfit: profitTotal);
+    return total;
   }
 
   Widget _buildMetricBox({
     required String label,
     required double amount,
-    required String currency,
+    required Key key,
     required Color valueColor,
   }) {
     final p = context.pal;
@@ -245,12 +124,17 @@ class _TotalSalesFilterCardState extends State<TotalSalesFilterCard> {
               ),
             ),
             const SizedBox(height: 4),
-            Text(
-              '$currency${amount.toStringAsFixed(2)}',
-              style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.bold,
-                color: valueColor,
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: AlignmentDirectional.centerStart,
+              child: Text(
+                StockValue.money(amount),
+                key: key,
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.bold,
+                  color: valueColor,
+                ),
               ),
             ),
           ],
@@ -288,12 +172,10 @@ class _TotalSalesFilterCardState extends State<TotalSalesFilterCard> {
   @override
   Widget build(BuildContext context) {
     final p = context.pal;
-    final String currency = Currencies.selectedSymbol;
-
     return ValueListenableBuilder<List>(
       valueListenable: History.historyNotifier,
       builder: (context, historyItems, _) {
-        final SalesSummaryTotals totals = _calculateTotals(historyItems);
+        final SaleFigures totals = _calculateTotals(historyItems);
 
         return SurfaceCard(
           padding: const EdgeInsets.all(16),
@@ -307,7 +189,7 @@ class _TotalSalesFilterCardState extends State<TotalSalesFilterCard> {
               ),
               const SizedBox(height: 2),
               Text(
-                _rangeSubtitle(),
+                '${_rangeSubtitle()} · tax is not counted as profit',
                 style: TextStyle(fontSize: 12, color: p.textMuted),
               ),
               const SizedBox(height: 10),
@@ -315,16 +197,16 @@ class _TotalSalesFilterCardState extends State<TotalSalesFilterCard> {
                 children: [
                   _buildMetricBox(
                     label: 'Total Sales',
-                    amount: totals.totalSales,
-                    currency: currency,
+                    amount: totals.revenue,
+                    key: const Key('summary-sales'),
                     valueColor: p.primary,
                   ),
                   const SizedBox(width: 8),
                   _buildMetricBox(
                     label: 'Total Profit',
-                    amount: totals.totalProfit,
-                    currency: currency,
-                    valueColor: totals.totalProfit >= 0 ? p.success : p.danger,
+                    amount: totals.profit,
+                    key: const Key('summary-profit'),
+                    valueColor: totals.profit >= 0 ? p.success : p.danger,
                   ),
                 ],
               ),
