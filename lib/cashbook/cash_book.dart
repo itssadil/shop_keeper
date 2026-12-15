@@ -14,12 +14,16 @@ class CashBook {
   CashBook._();
   static final CashBook instance = CashBook._();
 
+  /// Buying goods to sell. Their cost already comes off the gross profit
+  /// when they sell, so it is not deducted from it again.
+  static const String stockPurchase = 'Stock purchase';
+
   /// Expense categories offered in the expense form.
   static const List<String> expenseCategories = [
     'Rent',
     'Bill',
     'Staff salary',
-    'Stock purchase',
+    stockPurchase,
     'Supplies',
     'Transport',
     'Food & drink',

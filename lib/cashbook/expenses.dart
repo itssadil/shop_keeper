@@ -51,7 +51,12 @@ class ExpenseResult {
   ExpenseResult(SalesReport sales, Iterable<CashEntry> expenses)
     : revenue = _money(sales.revenue),
       grossProfit = _money(sales.profit),
-      expenses = Expenses.total(expenses);
+      expenses = Expenses.total(expenses),
+      stockPurchases = Expenses.total(
+        expenses.where(
+          (e) => CashBook.expenseCategory(e.category) == CashBook.stockPurchase,
+        ),
+      );
 
   /// Sales, refunds and cost come from [SalesReport], expenses from the cash
   /// book; both for exactly [from] to [to].
@@ -64,10 +69,17 @@ class ExpenseResult {
 
   /// Revenue ex tax − cost of the units sold, before expenses.
   final double grossProfit;
+
+  /// Every expense, stock purchases included.
   final double expenses;
 
-  /// Below 0 when the expenses were more than the gross profit.
-  double get grossAfterExpenses => _money(grossProfit - expenses);
+  /// The part of [expenses] spent on stock ([CashBook.stockPurchase]).
+  final double stockPurchases;
+
+  /// Gross profit less the expenses other than [stockPurchases]. Below 0
+  /// when those were more than the gross profit.
+  double get grossAfterExpenses =>
+      _money(grossProfit - (expenses - stockPurchases));
 
   static double _money(double v) =>
       v.isFinite ? ProductPricingHelper.roundMoney(v) : 0;

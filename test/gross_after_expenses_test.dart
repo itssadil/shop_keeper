@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shopkeeper/cashbook/cash_book.dart';
+import 'package:shopkeeper/cashbook/cash_entry.dart';
 import 'package:shopkeeper/cashbook/expenses.dart';
 import 'package:shopkeeper/cashbook/expenses_screen.dart';
 import 'package:shopkeeper/reports/reports_screen.dart';
@@ -145,6 +146,22 @@ void main() {
       expect(r.grossAfterExpenses, -600);
     });
 
+    test('stock purchases stay in the total but are not deducted', () {
+      final ExpenseResult before = of(ExpensePeriod.today);
+      expect(before.stockPurchases, 0);
+      final CashEntry stock = book.recordExpense(
+        amount: 700,
+        category: 'Stock purchase',
+        at: daysAgo(0),
+      );
+      final ExpenseResult after = of(ExpensePeriod.today);
+      expect(after.expenses, before.expenses + 700);
+      expect(after.stockPurchases, 700);
+      expect(after.grossAfterExpenses, before.grossAfterExpenses);
+      book.removeExpense(stock.id);
+      expect(of(ExpensePeriod.today).stockPurchases, 0);
+    });
+
     test('both ends of a period count, the next moment does not', () {
       final w = ExpensePeriod.lastMonth.window(DateTime(2026, 1, 31));
       expect(w.from, DateTime(2025, 12));
@@ -243,6 +260,33 @@ void main() {
     expect(textOf(tester, 'expenses-net'), '৳600.00');
   });
 
+  testWidgets('stock purchases: listed, not deducted, and the note says so', (
+    tester,
+  ) async {
+    for (final (Widget screen, String prefix) in [
+      (ReportsScreen(now: now), 'report-expenses-'),
+      (ExpensesScreen(now: () => now), 'expenses-'),
+    ]) {
+      await pumpAt(tester, screen);
+      final String net = textOf(tester, '${prefix}net');
+      expect(textOf(tester, '${prefix}note'), isNot(contains('Stock')));
+      final CashEntry stock = book.recordExpense(
+        amount: 700,
+        category: 'Stock purchase',
+        at: daysAgo(0),
+      );
+      await tester.pumpAndSettle();
+      expect(textOf(tester, '${prefix}net'), net);
+      expect(
+        textOf(tester, '${prefix}note'),
+        contains('Stock purchases of ৳700.00 are not taken off'),
+      );
+      expect(k('expenses-category-Stock purchase'), findsOneWidget);
+      book.removeExpense(stock.id);
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
+
   testWidgets('a loss is red, a gain is not', (tester) async {
     await pumpAt(tester, ExpensesScreen(now: () => now));
     Color? color() => tester.widget<Text>(k('expenses-net')).style!.color;
@@ -261,6 +305,11 @@ void main() {
           book.recordExpense(
             amount: 987654321098.5,
             category: 'Staff salary',
+            at: now,
+          );
+          book.recordExpense(
+            amount: 987654321098.5,
+            category: 'Stock purchase', // the longest note
             at: now,
           );
           for (final (Widget screen, String prefix) in [

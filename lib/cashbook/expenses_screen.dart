@@ -162,7 +162,10 @@ class ExpenseTotals extends StatelessWidget {
         const SizedBox(height: 4),
         Text(
           'Gross profit of ${StockValue.money(result.grossProfit)} less rent, '
-          'bills, salaries and other recorded expenses.',
+          'bills, salaries and other recorded expenses.'
+          '${result.stockPurchases > 0 ? ' Stock purchases of '
+                    '${StockValue.money(result.stockPurchases)} are not taken '
+                    'off: the cost of goods sold already is.' : ''}',
           key: Key('${keyPrefix}note'),
           style: TextStyle(fontSize: 12, color: p.textMuted),
         ),
