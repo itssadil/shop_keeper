@@ -180,40 +180,19 @@ class _ReportsScreenState extends State<ReportsScreen> {
     );
   }
 
-  /// The period's expenses by category. Only shown next to the sales
-  /// figures: they are not taken off the profit. Opens the full report.
-  Widget _expenses(DateTime from, DateTime to) {
-    final p = context.pal;
-    final List<CashEntry> period = Expenses.between(from, to);
+  /// The period's revenue, expenses by category and what they leave of the
+  /// gross profit. The cards above stay before expenses. Opens the full
+  /// report.
+  Widget _expenses(SalesReport r) {
+    final List<CashEntry> period = Expenses.between(r.from, r.to);
     return _section('Expenses', const Key('report-expenses'), [
-      Row(
-        children: [
-          Expanded(
-            child: Text(
-              'In this period',
-              style: TextStyle(fontSize: 13, color: p.textMuted),
-            ),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: ShrinkingAmount(
-              Expenses.total(period),
-              textKey: const Key('report-expenses-total'),
-              size: 17,
-            ),
-          ),
-        ],
-      ),
+      ExpenseTotals(ExpenseResult(r, period), keyPrefix: 'report-expenses-'),
+      const SizedBox(height: 8),
       if (period.isEmpty)
         _empty('No expenses in this period.')
       else
         ExpenseCategories(period),
       const SizedBox(height: 10),
-      Text(
-        'Not taken off the gross profit above.',
-        style: TextStyle(fontSize: 12, color: p.textMuted),
-      ),
-      const SizedBox(height: 8),
       OutlinedButton(
         key: const Key('report-expenses-open'),
         onPressed: () => Navigator.of(context).push(
@@ -325,7 +304,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
                 ),
                 _tile('Average sale', _money(r.averageSale)),
               ]),
-              _expenses(w.from, w.to),
+              _expenses(r),
               _section('Best sellers', const Key('report-best'), [
                 Wrap(
                   spacing: 8,

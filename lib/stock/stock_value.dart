@@ -84,10 +84,13 @@ class StockValue {
     return v.isFinite ? v : 0;
   }
 
-  /// [amount] in the store currency: "£1234.50" (never "NaN").
-  static String money(double amount) =>
-      '${Currencies.selectedSymbol}'
-      '${(amount.isFinite ? amount : 0).toStringAsFixed(2)}';
+  /// [amount] in the store currency: "£1234.50", "-£5.00" (never "NaN" or
+  /// "-£0.00").
+  static String money(double amount) {
+    final String text = (amount.isFinite ? amount.abs() : 0).toStringAsFixed(2);
+    final bool negative = amount < 0 && amount.isFinite && text != '0.00';
+    return '${negative ? '-' : ''}${Currencies.selectedSymbol}$text';
+  }
 
   /// "1 unit", "14 units".
   static String count(int n, String noun) => '$n $noun${n == 1 ? '' : 's'}';

@@ -183,6 +183,12 @@ class SalesReport {
   static bool counts(Map sale) =>
       sale['isVoided'] != true && sale['isRefunded'] != true;
 
+  /// A saved amount; blank, text or NaN count as 0.
+  static double _finite(dynamic raw) {
+    final double v = ProductPricingHelper.toDouble(raw);
+    return v.isFinite ? v : 0;
+  }
+
   /// Builds the report for sales completed between [from] and [to].
   static SalesReport build({
     required List sales,
@@ -210,10 +216,10 @@ class SalesReport {
       }
       if (at.isBefore(from) || at.isAfter(to)) continue;
 
-      final double paid = ProductPricingHelper.toDouble(raw['grandTotal']);
+      final double paid = _finite(raw['grandTotal']);
       r.saleCount++;
       r.revenue += paid;
-      r.tax += ProductPricingHelper.toDouble(raw['tax']);
+      r.tax += _finite(raw['tax']);
       r.revenueByHour[at.hour] += paid;
       r.salesByHour[at.hour]++;
       r.revenueByWeekday[at.weekday - 1] += paid;
@@ -245,8 +251,7 @@ class SalesReport {
               line[ProductPricingHelper.paidUnitTaxKey],
             ) *
             qty;
-        final double lineCost =
-            ProductPricingHelper.toDouble(line['ogPrice']) * qty;
+        final double lineCost = _finite(line['ogPrice']) * qty;
         s.cost += lineCost;
         r.cost += lineCost;
       }

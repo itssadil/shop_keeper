@@ -8,6 +8,7 @@ import 'package:shopkeeper/services/store_profile.dart';
 import 'package:shopkeeper/stock/stock_value.dart';
 import 'package:shopkeeper/theme/app_theme.dart';
 import 'package:shopkeeper/theme/app_widgets.dart';
+import 'package:shopkeeper/utils/lists.dart';
 
 /// Products screen: the total of every recorded expense. Opens the report.
 class ExpensesButton extends StatelessWidget {
@@ -63,10 +64,17 @@ class ExpensesButton extends StatelessWidget {
 
 /// Money on the right, shrinking rather than overflowing.
 class ShrinkingAmount extends StatelessWidget {
-  const ShrinkingAmount(this.amount, {super.key, this.textKey, this.size = 14});
+  const ShrinkingAmount(
+    this.amount, {
+    super.key,
+    this.textKey,
+    this.size = 14,
+    this.color,
+  });
   final double amount;
   final Key? textKey;
   final double size;
+  final Color? color;
 
   @override
   Widget build(BuildContext context) => Align(
@@ -81,11 +89,86 @@ class ShrinkingAmount extends StatelessWidget {
         style: TextStyle(
           fontSize: size,
           fontWeight: FontWeight.w800,
-          color: context.pal.textPrimary,
+          color: color ?? context.pal.textPrimary,
         ),
       ),
     ),
   );
+}
+
+/// Total revenue, total expenses and what is left of the gross profit after
+/// them. Value keys: [keyPrefix] + `revenue`, `total` and `net`.
+class ExpenseTotals extends StatelessWidget {
+  const ExpenseTotals(this.result, {super.key, this.keyPrefix = 'expenses-'});
+  final ExpenseResult result;
+  final String keyPrefix;
+
+  Widget _row(
+    BuildContext context,
+    String label,
+    String key,
+    double amount, {
+    bool strong = false,
+  }) {
+    final p = context.pal;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        children: [
+          Expanded(
+            flex: 5,
+            child: Text(
+              label,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: strong ? FontWeight.w700 : null,
+                color: strong ? p.textPrimary : p.textMuted,
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            flex: 4,
+            child: ShrinkingAmount(
+              amount,
+              textKey: Key('$keyPrefix$key'),
+              size: strong ? 18 : 16,
+              color: strong && amount < 0 ? p.danger : null,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.pal;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _row(context, 'Total revenue', 'revenue', result.revenue),
+        _row(context, 'Total expenses', 'total', result.expenses),
+        Divider(height: 12, color: p.border),
+        _row(
+          context,
+          'Gross after expenses',
+          'net',
+          result.grossAfterExpenses,
+          strong: true,
+        ),
+        const SizedBox(height: 4),
+        Text(
+          'Gross profit of ${StockValue.money(result.grossProfit)} less rent, '
+          'bills, salaries and other recorded expenses.',
+          key: Key('${keyPrefix}note'),
+          style: TextStyle(fontSize: 12, color: p.textMuted),
+        ),
+      ],
+    );
+  }
 }
 
 /// The total per category of [expenses], the largest first, with a bar for
@@ -181,38 +264,14 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
     messenger.showSnackBar(const SnackBar(content: Text('Expense removed.')));
   }
 
-  Widget _summary(List<CashEntry> shown) {
-    final p = context.pal;
-    final double total = Expenses.total(shown);
-    return SurfaceCard(
-      key: const Key('expenses-summary'),
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  'Total expenses',
-                  style: TextStyle(color: p.textMuted, fontSize: 13),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: ShrinkingAmount(
-                  total,
-                  textKey: const Key('expenses-total'),
-                  size: 20,
-                ),
-              ),
-            ],
-          ),
-          ExpenseCategories(shown),
-        ],
-      ),
-    );
-  }
+  Widget _summary(ExpenseResult result, List<CashEntry> shown) => SurfaceCard(
+    key: const Key('expenses-summary'),
+    padding: const EdgeInsets.all(16),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [ExpenseTotals(result), ExpenseCategories(shown)],
+    ),
+  );
 
   Widget _entry(CashEntry e) {
     final p = context.pal;
@@ -293,14 +352,12 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
       body: ListenableBuilder(
         listenable: Listenable.merge([
           CashBook.instance.entries,
+          History.historyNotifier,
           StoreProfileState.notifier, // currency, 12hr / 24hr
         ]),
         builder: (context, _) {
-          final DateTime now = widget.now();
-          final List<CashEntry> shown = [
-            for (final CashEntry e in Expenses.of())
-              if (_period.contains(e.at, now)) e,
-          ];
+          final w = _period.window(widget.now());
+          final List<CashEntry> shown = Expenses.between(w.from, w.to);
           return Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 720),
@@ -328,7 +385,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                         ],
                       ),
                       const SizedBox(height: 10),
-                      _summary(shown),
+                      _summary(ExpenseResult.between(w.from, w.to), shown),
                       const SizedBox(height: 12),
                       if (shown.isEmpty)
                         Padding(

@@ -416,7 +416,13 @@ void main() {
       ]) {
         expect(find.byKey(Key(k)), findsOneWidget, reason: k);
       }
-      expect(find.text('£72.00'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('report-revenue')),
+          matching: find.text('£72.00'),
+        ),
+        findsOneWidget,
+      );
       expect(find.text('4 sold'), findsOneWidget);
       await tester.tap(find.byKey(const Key('best-by-revenue')));
       await tester.pumpAndSettle();

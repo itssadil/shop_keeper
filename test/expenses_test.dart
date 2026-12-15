@@ -28,6 +28,11 @@ final DateTime at = DateTime(2026, 12, 9, 16, 17);
 
 Finder k(String key) => find.byKey(Key(key));
 
+bool inPeriod(ExpensePeriod period, DateTime at, DateTime now) {
+  final w = period.window(now);
+  return !at.isBefore(w.from) && !at.isAfter(w.to);
+}
+
 CashEntry raw(
   double amount, {
   String id = 'x',
@@ -184,17 +189,20 @@ void main() {
 
     test('periods', () {
       final DateTime now = DateTime(2026, 1, 15, 12);
-      expect(ExpensePeriod.today.contains(DateTime(2026, 1, 15), now), isTrue);
-      expect(ExpensePeriod.today.contains(DateTime(2026, 1, 14), now), isFalse);
-      expect(ExpensePeriod.month.contains(DateTime(2026, 1, 1), now), isTrue);
-      expect(ExpensePeriod.month.contains(DateTime(2025, 1, 1), now), isFalse);
-      final DateTime december = DateTime(2025, 12, 31, 23, 59);
-      expect(ExpensePeriod.lastMonth.contains(december, now), isTrue);
+      expect(inPeriod(ExpensePeriod.today, DateTime(2026, 1, 15), now), isTrue);
       expect(
-        ExpensePeriod.lastMonth.contains(DateTime(2026, 1, 1), now),
+        inPeriod(ExpensePeriod.today, DateTime(2026, 1, 14), now),
         isFalse,
       );
-      expect(ExpensePeriod.all.contains(DateTime(2020), now), isTrue);
+      expect(inPeriod(ExpensePeriod.month, DateTime(2026, 1, 1), now), isTrue);
+      expect(inPeriod(ExpensePeriod.month, DateTime(2025, 1, 1), now), isFalse);
+      final DateTime december = DateTime(2025, 12, 31, 23, 59);
+      expect(inPeriod(ExpensePeriod.lastMonth, december, now), isTrue);
+      expect(
+        inPeriod(ExpensePeriod.lastMonth, DateTime(2026, 1, 1), now),
+        isFalse,
+      );
+      expect(inPeriod(ExpensePeriod.all, DateTime(2020), now), isTrue);
     });
   });
 

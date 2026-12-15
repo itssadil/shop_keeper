@@ -1,5 +1,7 @@
 import 'package:shopkeeper/cashbook/cash_book.dart';
 import 'package:shopkeeper/cashbook/cash_entry.dart';
+import 'package:shopkeeper/reports/sales_reports.dart';
+import 'package:shopkeeper/utils/lists.dart';
 import 'package:shopkeeper/utils/product_pricing_helper.dart';
 
 /// The shop's expenses: every expense in the cash book of every till,
@@ -43,6 +45,34 @@ abstract final class Expenses {
   }
 }
 
+/// What is left of the takings over one period: the Reports screen's revenue
+/// and gross profit for it, and the expenses dated in it.
+class ExpenseResult {
+  ExpenseResult(SalesReport sales, Iterable<CashEntry> expenses)
+    : revenue = _money(sales.revenue),
+      grossProfit = _money(sales.profit),
+      expenses = Expenses.total(expenses);
+
+  /// Sales, refunds and cost come from [SalesReport], expenses from the cash
+  /// book; both for exactly [from] to [to].
+  factory ExpenseResult.between(DateTime from, DateTime to) => ExpenseResult(
+    SalesReport.build(sales: History.historyNotifier.value, from: from, to: to),
+    Expenses.between(from, to),
+  );
+
+  final double revenue;
+
+  /// Revenue ex tax − cost of the units sold, before expenses.
+  final double grossProfit;
+  final double expenses;
+
+  /// Below 0 when the expenses were more than the gross profit.
+  double get grossAfterExpenses => _money(grossProfit - expenses);
+
+  static double _money(double v) =>
+      v.isFinite ? ProductPricingHelper.roundMoney(v) : 0;
+}
+
 /// Which expenses the report shows.
 enum ExpensePeriod {
   all('All'),
@@ -53,12 +83,23 @@ enum ExpensePeriod {
   const ExpensePeriod(this.label);
   final String label;
 
-  bool contains(DateTime at, DateTime now) => switch (this) {
-    all => true,
-    today => at.year == now.year && at.month == now.month && at.day == now.day,
-    month => at.year == now.year && at.month == now.month,
-    lastMonth =>
-      !at.isBefore(DateTime(now.year, now.month - 1)) &&
-          at.isBefore(DateTime(now.year, now.month)),
-  };
+  /// The first and last moment of the period around [now].
+  ({DateTime from, DateTime to}) window(DateTime now) {
+    const Duration tick = Duration(microseconds: 1);
+    return switch (this) {
+      all => (from: DateTime(1), to: DateTime(9999)),
+      today => (
+        from: DateTime(now.year, now.month, now.day),
+        to: DateTime(now.year, now.month, now.day + 1).subtract(tick),
+      ),
+      month => (
+        from: DateTime(now.year, now.month),
+        to: DateTime(now.year, now.month + 1).subtract(tick),
+      ),
+      lastMonth => (
+        from: DateTime(now.year, now.month - 1),
+        to: DateTime(now.year, now.month).subtract(tick),
+      ),
+    };
+  }
 }
