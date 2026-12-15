@@ -1,4 +1,10 @@
+import 'dart:math';
+
 import 'package:flutter/material.dart';
+import 'package:shopkeeper/cashbook/cash_book.dart';
+import 'package:shopkeeper/cashbook/cash_entry.dart';
+import 'package:shopkeeper/cashbook/expenses.dart';
+import 'package:shopkeeper/cashbook/expenses_screen.dart';
 import 'package:shopkeeper/printing/receipt_data.dart';
 import 'package:shopkeeper/services/store_profile.dart';
 import 'package:shopkeeper/reports/sales_reports.dart';
@@ -11,7 +17,7 @@ import 'package:shopkeeper/utils/lists.dart';
 enum ReportPeriod { today, week, month, quarter }
 
 /// Reports: best sellers, profit by product, sales by hour and weekday, and
-/// slow movers, for a chosen period.
+/// slow movers, and the shop's expenses, for a chosen period.
 class ReportsScreen extends StatefulWidget {
   const ReportsScreen({super.key, this.now});
 
@@ -35,7 +41,11 @@ class _ReportsScreenState extends State<ReportsScreen> {
 
   ({DateTime from, DateTime to}) _window() {
     final DateTime now = widget.now ?? DateTime.now();
-    final DateTime end = DateTime(now.year, now.month, now.day, 23, 59, 59);
+    final DateTime end = DateTime(
+      now.year,
+      now.month,
+      now.day + 1,
+    ).subtract(const Duration(milliseconds: 1));
     final int days = switch (_period) {
       ReportPeriod.today => 0,
       ReportPeriod.week => 6,
@@ -53,28 +63,43 @@ class _ReportsScreenState extends State<ReportsScreen> {
         : '$cur${r.toStringAsFixed(2)}';
   }
 
+  /// 150 wide each, or two to a row on a narrow phone.
+  Widget _tiles(List<Widget> tiles) => LayoutBuilder(
+    builder: (context, box) {
+      const double gap = 8;
+      final double width = min(150, (box.maxWidth - gap) / 2);
+      return Wrap(
+        spacing: gap,
+        runSpacing: gap,
+        children: [for (final t in tiles) SizedBox(width: width, child: t)],
+      );
+    },
+  );
+
   Widget _tile(String label, String value, {Key? key}) {
     final p = context.pal;
-    return SizedBox(
-      width: 150,
-      child: SurfaceCard(
-        key: key,
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(label, style: TextStyle(fontSize: 12, color: p.textMuted)),
-            const SizedBox(height: 4),
-            Text(
+    return SurfaceCard(
+      key: key,
+      padding: const EdgeInsets.all(12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label, style: TextStyle(fontSize: 12, color: p.textMuted)),
+          const SizedBox(height: 4),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
               value,
+              maxLines: 1,
               style: TextStyle(
                 fontSize: 17,
                 fontWeight: FontWeight.w800,
                 color: p.textPrimary,
               ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -112,9 +137,14 @@ class _ReportsScreenState extends State<ReportsScreen> {
         children: [
           SizedBox(
             width: 44,
-            child: Text(
-              label,
-              style: TextStyle(fontSize: 12, color: p.textMuted),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(
+                label,
+                maxLines: 1,
+                style: TextStyle(fontSize: 12, color: p.textMuted),
+              ),
             ),
           ),
           Expanded(
@@ -135,10 +165,14 @@ class _ReportsScreenState extends State<ReportsScreen> {
           const SizedBox(width: 8),
           SizedBox(
             width: 92,
-            child: Text(
-              value,
-              textAlign: TextAlign.right,
-              style: TextStyle(fontSize: 12, color: p.textPrimary),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerRight,
+              child: Text(
+                value,
+                maxLines: 1,
+                style: TextStyle(fontSize: 12, color: p.textPrimary),
+              ),
             ),
           ),
         ],
@@ -146,19 +180,87 @@ class _ReportsScreenState extends State<ReportsScreen> {
     );
   }
 
-  Widget _empty(String text) => Text(
-    text,
-    style: TextStyle(color: context.pal.textMuted, fontSize: 13),
-  );
+  /// The period's expenses by category. Only shown next to the sales
+  /// figures: they are not taken off the profit. Opens the full report.
+  Widget _expenses(DateTime from, DateTime to) {
+    final p = context.pal;
+    final List<CashEntry> period = Expenses.between(from, to);
+    return _section('Expenses', const Key('report-expenses'), [
+      Row(
+        children: [
+          Expanded(
+            child: Text(
+              'In this period',
+              style: TextStyle(fontSize: 13, color: p.textMuted),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: ShrinkingAmount(
+              Expenses.total(period),
+              textKey: const Key('report-expenses-total'),
+              size: 17,
+            ),
+          ),
+        ],
+      ),
+      if (period.isEmpty)
+        _empty('No expenses in this period.')
+      else
+        ExpenseCategories(period),
+      const SizedBox(height: 10),
+      Text(
+        'Not taken off the gross profit above.',
+        style: TextStyle(fontSize: 12, color: p.textMuted),
+      ),
+      const SizedBox(height: 8),
+      OutlinedButton(
+        key: const Key('report-expenses-open'),
+        onPressed: () => Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) =>
+                ExpensesScreen(now: () => widget.now ?? DateTime.now()),
+          ),
+        ),
+        child: Row(
+          children: [
+            const Expanded(
+              child: Text(
+                'All expenses',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: ShrinkingAmount(
+                Expenses.total(Expenses.of()),
+                textKey: const Key('report-expenses-all'),
+              ),
+            ),
+            const Icon(Icons.chevron_right_rounded, size: 20),
+          ],
+        ),
+      ),
+    ]);
+  }
+
+  Widget _empty(String text) =>
+      Text(text, style: TextStyle(color: context.pal.textMuted, fontSize: 13));
 
   @override
   Widget build(BuildContext context) {
     final p = context.pal;
     return Scaffold(
       appBar: AppBar(title: const Text('Reports')),
-      body: ValueListenableBuilder<List>(
-        valueListenable: History.historyNotifier,
-        builder: (context, sales, _) {
+      body: ListenableBuilder(
+        listenable: Listenable.merge([
+          History.historyNotifier,
+          CashBook.instance.entries,
+          StoreProfileState.notifier, // currency, 12hr / 24hr
+        ]),
+        builder: (context, _) {
+          final List sales = History.historyNotifier.value;
           final w = _window();
           final SalesReport r = SalesReport.build(
             sales: sales,
@@ -204,31 +306,29 @@ class _ReportsScreenState extends State<ReportsScreen> {
                 style: TextStyle(fontSize: 12, color: p.textMuted),
               ),
               const SizedBox(height: 10),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  _tile(
-                    'Sales',
-                    '${r.saleCount}',
-                    key: const Key('report-sales'),
-                  ),
-                  _tile(
-                    'Revenue',
-                    _money(r.revenue),
-                    key: const Key('report-revenue'),
-                  ),
-                  _tile('Revenue ex tax', _money(r.revenueExTax)),
-                  _tile(
-                    'Gross profit',
-                    _money(r.profit),
-                    key: const Key('report-profit-total'),
-                  ),
-                  _tile('Average sale', _money(r.averageSale)),
-                ],
-              ),
+              _tiles([
+                _tile(
+                  'Sales',
+                  '${r.saleCount}',
+                  key: const Key('report-sales'),
+                ),
+                _tile(
+                  'Revenue',
+                  _money(r.revenue),
+                  key: const Key('report-revenue'),
+                ),
+                _tile('Revenue ex tax', _money(r.revenueExTax)),
+                _tile(
+                  'Gross profit',
+                  _money(r.profit),
+                  key: const Key('report-profit-total'),
+                ),
+                _tile('Average sale', _money(r.averageSale)),
+              ]),
+              _expenses(w.from, w.to),
               _section('Best sellers', const Key('report-best'), [
-                Row(
+                Wrap(
+                  spacing: 8,
                   children: [
                     ChoiceChip(
                       key: const Key('best-by-qty'),
@@ -236,7 +336,6 @@ class _ReportsScreenState extends State<ReportsScreen> {
                       selected: !_byRevenue,
                       onSelected: (_) => setState(() => _byRevenue = false),
                     ),
-                    const SizedBox(width: 8),
                     ChoiceChip(
                       key: const Key('best-by-revenue'),
                       label: const Text('By revenue'),

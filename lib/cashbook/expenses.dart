@@ -18,6 +18,12 @@ abstract final class Expenses {
     ]..sort((a, b) => b.at.compareTo(a.at));
   }
 
+  /// The expenses dated [from] to [to], both included.
+  static List<CashEntry> between(DateTime from, DateTime to) => [
+    for (final CashEntry e in of())
+      if (!e.at.isBefore(from) && !e.at.isAfter(to)) e,
+  ];
+
   /// Anything that isn't a real amount counts as 0.
   static double total(Iterable<CashEntry> expenses) =>
       ProductPricingHelper.roundMoney(

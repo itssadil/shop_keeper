@@ -339,7 +339,7 @@ void main() {
         await pumpAt(
           tester,
           ReportsScreen(now: DateTime(2026, 12, 9, 20)),
-          size: const Size(480, 3000),
+          size: const Size(320, 3000),
         );
         expect(find.text('Busiest: $hour'), findsOneWidget);
         expect(find.text(hour), findsOneWidget);

@@ -45,7 +45,7 @@ class ExpensesButton extends StatelessWidget {
               const SizedBox(width: 8),
               Expanded(
                 flex: 2,
-                child: _Amount(
+                child: ShrinkingAmount(
                   Expenses.total(Expenses.of(entries)),
                   textKey: const Key('products-expenses-total'),
                   size: 16,
@@ -62,8 +62,8 @@ class ExpensesButton extends StatelessWidget {
 }
 
 /// Money on the right, shrinking rather than overflowing.
-class _Amount extends StatelessWidget {
-  const _Amount(this.amount, {this.textKey, this.size = 14});
+class ShrinkingAmount extends StatelessWidget {
+  const ShrinkingAmount(this.amount, {super.key, this.textKey, this.size = 14});
   final double amount;
   final Key? textKey;
   final double size;
@@ -86,6 +86,58 @@ class _Amount extends StatelessWidget {
       ),
     ),
   );
+}
+
+/// The total per category of [expenses], the largest first, with a bar for
+/// its share. Shown on the Expenses and the main Reports screen.
+class ExpenseCategories extends StatelessWidget {
+  const ExpenseCategories(this.expenses, {super.key});
+  final List<CashEntry> expenses;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.pal;
+    final double total = Expenses.total(expenses);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final (String category, double amount) in Expenses.byCategory(
+          expenses,
+        ))
+          Padding(
+            key: Key('expenses-category-$category'),
+            padding: const EdgeInsets.only(top: 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        category,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(color: p.textPrimary, fontSize: 14),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(child: ShrinkingAmount(amount)),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                LinearProgressIndicator(
+                  value: total <= 0 ? 0 : (amount / total).clamp(0.0, 1.0),
+                  minHeight: 6,
+                  borderRadius: BorderRadius.circular(3),
+                  color: p.primary,
+                  backgroundColor: p.border,
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
 }
 
 /// Every recorded expense, with the total per category. Expenses can be
@@ -148,7 +200,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
               ),
               const SizedBox(width: 8),
               Expanded(
-                child: _Amount(
+                child: ShrinkingAmount(
                   total,
                   textKey: const Key('expenses-total'),
                   size: 20,
@@ -156,40 +208,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
               ),
             ],
           ),
-          for (final (String category, double amount) in Expenses.byCategory(
-            shown,
-          ))
-            Padding(
-              key: Key('expenses-category-$category'),
-              padding: const EdgeInsets.only(top: 12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          category,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(color: p.textPrimary, fontSize: 14),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(child: _Amount(amount)),
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-                  LinearProgressIndicator(
-                    value: total <= 0 ? 0 : (amount / total).clamp(0.0, 1.0),
-                    minHeight: 6,
-                    borderRadius: BorderRadius.circular(3),
-                    color: p.primary,
-                    backgroundColor: p.border,
-                  ),
-                ],
-              ),
-            ),
+          ExpenseCategories(shown),
         ],
       ),
     );
@@ -242,7 +261,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
               ),
             ),
             const SizedBox(width: 8),
-            Expanded(flex: 2, child: _Amount(e.amount)),
+            Expanded(flex: 2, child: ShrinkingAmount(e.amount)),
             PopupMenuButton<String>(
               key: Key('expense-menu-${e.id}'),
               tooltip: 'Manage expense',
