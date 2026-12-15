@@ -297,7 +297,8 @@ One-time setup (Shopkeeper project, Google Cloud console):
 2. Add its values to `firebase_config.json`:
    `GOOGLE_DESKTOP_CLIENT_ID` and `GOOGLE_DESKTOP_CLIENT_SECRET` (Google
    doesn't treat a desktop client's secret as confidential, but the file
-   stays git-ignored). See `firebase_config.example.json`.
+   stays git-ignored). See `firebase_config.example.json`. Android and web
+   builds leave both values out, even when they are in the file.
 3. In each **store** project, safelist this desktop client ID too (same
    place as the Web client ID: Authentication → Google → *Safelist client
    IDs from external projects*), so the same sign-in opens the store

@@ -54,6 +54,7 @@ provider processing data for you, which Play does not count as sharing),
 | Personal info → **Email address** | Required (Google Sign-In); members: optional | App functionality, Account management |
 | Personal info → **Phone number** | Optional (members) | App functionality |
 | Financial info → **Purchase history** | Required (sales records; members' purchases) | App functionality |
+| Photos and videos → **Photos** | Optional (product photos, saved to the shop's own Google Drive, viewable by anyone with the link) | App functionality |
 | App info and performance → **Crash logs** | Required (Android) | Analytics (app stability) |
 | App info and performance → **Diagnostics** | Required (Android) | Analytics (app stability) |
 | Device or other IDs → **Device or other IDs** | Required (Crashlytics installation ID, till ID) | App functionality, Analytics |
@@ -62,7 +63,7 @@ Backup files (Profile → Backup & restore, Android and Windows) are saved
 on the device or wherever the user picks and are never sent to us, so they
 are not "collected" for Play.
 
-Not collected: location, contacts, photos/videos (the camera only scans
+Not collected: location, contacts, videos (the camera only scans
 barcodes, nothing is saved), audio, files, calendar, messages, web
 browsing, health, other financial info (no card numbers are entered: card
 payments are just a label on the sale).
@@ -75,7 +76,10 @@ payments are just a label on the sale).
   and on the web (`privacy.html#delete`, by email to adilbhaia13@gmail.com). Play Console → App
   content → Data deletion: answer that users can request deletion of their
   account and data, and give the `#delete` URL.
-- **Permissions:** Camera (barcode scanning), Internet.
+- **Permissions:** Camera (barcode scanning), Nearby devices (Bluetooth
+  receipt printers; declared `neverForLocation`), Internet. No location.
+- **App access:** give reviewers a ready-made test account, and mention
+  **Try the demo** on the welcome screen.
 
 ## Backups
 
@@ -119,3 +123,8 @@ requests come to the policy's contact address. Delete within 30 days:
 3. **Delete the sign-in:** Firebase console → Authentication → Users →
    find the email → Delete account.
 4. **Confirm** to the requester's email that it's done.
+
+## Icon
+
+`docs/store/play-icon-512.png` is the 512×512 icon for the store listing. It
+matches the launcher icon in `android/app/src/main/res/mipmap-*`.

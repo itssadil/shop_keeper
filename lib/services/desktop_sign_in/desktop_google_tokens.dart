@@ -24,15 +24,25 @@ class DesktopSignInException implements Exception {
 /// Google Cloud → APIs & Services → Credentials), from firebase_config.json.
 /// Google treats a desktop client's secret as not confidential; it is
 /// still kept out of git with the rest of firebase_config.json.
+///
+/// Only desktop builds carry the values: the compiler knows the platform of
+/// a release build, so on Android and the web it drops them. Keep them
+/// behind [_desktop] and don't read the environment anywhere else.
 class DesktopOAuthClient {
   DesktopOAuthClient._();
 
-  static const String clientId = String.fromEnvironment(
-    'GOOGLE_DESKTOP_CLIENT_ID',
-  );
-  static const String clientSecret = String.fromEnvironment(
-    'GOOGLE_DESKTOP_CLIENT_SECRET',
-  );
+  static bool get _desktop =>
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.windows ||
+          defaultTargetPlatform == TargetPlatform.macOS ||
+          defaultTargetPlatform == TargetPlatform.linux);
+
+  static String get clientId =>
+      _desktop ? const String.fromEnvironment('GOOGLE_DESKTOP_CLIENT_ID') : '';
+
+  static String get clientSecret => _desktop
+      ? const String.fromEnvironment('GOOGLE_DESKTOP_CLIENT_SECRET')
+      : '';
 
   static bool get isConfigured => clientId.isNotEmpty;
 }

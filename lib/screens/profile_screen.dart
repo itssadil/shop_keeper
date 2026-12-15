@@ -20,6 +20,7 @@ import 'package:shopkeeper/tills/tills_card.dart';
 import 'package:shopkeeper/utils/custom_texts.dart';
 import 'package:shopkeeper/utils/lists.dart';
 import 'package:shopkeeper/utils/scanner_settings.dart';
+import 'package:shopkeeper/widgets/privacy_policy_link.dart';
 import 'package:shopkeeper/widgets/store_logo.dart';
 import 'package:shopkeeper/widgets/todays_sales_value_text.dart';
 import 'package:shopkeeper/widgets/total_sales_filter_card.dart';
@@ -338,6 +339,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
             ],
           ),
         ),
+        const SizedBox(height: 14),
+        const PrivacyPolicyLink(),
       ],
     );
   }

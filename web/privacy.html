@@ -20,7 +20,7 @@
 </head>
 <body>
   <h1>Shopkeeper – Privacy Policy</h1>
-  <p class="updated">Last updated: 3 December 2026</p>
+  <p class="updated">Last updated: 15 December 2026</p>
 
   <p>Shopkeeper is a point-of-sale app for shops: selling at the till,
   receipts, stock, a cash book, reports and membership cards. This policy
@@ -32,7 +32,7 @@
   <h2>1. Information the app handles</h2>
   <table>
     <tr><th>Information</th><th>Whose</th><th>Why</th></tr>
-    <tr><td>Name and email address from Google Sign-In</td>
+    <tr><td>Name, email address and profile photo from Google Sign-In</td>
         <td>The shop owner or staff who sign in</td>
         <td>To sign in, and to link every till of the shop to the same
         store data.</td></tr>
@@ -57,11 +57,16 @@
         <td>The device</td>
         <td>To find and fix crashes (Android only, through Firebase
         Crashlytics). They do not contain sales or member details.</td></tr>
+    <tr><td>Product photos the shop chooses to add</td><td>The shop</td>
+        <td>To show products at the till. They are kept in the signed-in
+        Google account's own Google Drive (see section 2).</td></tr>
     <tr><td>Till / device identifier and name</td><td>The shop's devices</td>
         <td>To show which till made each sale and to keep tills in
         sync.</td></tr>
   </table>
-  <p>The camera is used only to scan barcodes; images are not saved or sent
+  <p>The camera is used only to scan barcodes, on the device (with Google ML
+  Kit on Android, which may send Google technical usage and performance
+  data, never the camera images); images from the camera are not saved or sent
   anywhere. Bluetooth (where used) only connects to a receipt printer. The
   app has no advertising, no analytics trackers, and does not sell
   information.</p>
@@ -82,10 +87,20 @@
   till PINs. They contain members' details, so the shop should keep them
   private; deleting a backup file is up to whoever holds it.</p>
 
+  <p><strong>Product photos.</strong> If the shop adds product photos, the app
+  asks for access to Google Drive and saves them in a folder named
+  "Shopkeeper product images" in that Google account's Drive. The app can
+  only see the files it created there, nothing else in the Drive. <strong>Each
+  product photo can be viewed by anyone who has its link</strong>, so that
+  every till and customer display can show it; please don't use photos of
+  people or other private content. Photos are optional, and can be removed in
+  the app or in Google Drive.</p>
+
   <h2>3. Who information is shared with</h2>
   <p>We do not share or sell personal information. Google provides the
   services the app runs on (Firebase Authentication, Cloud Firestore,
-  Firebase App Check and Firebase Crashlytics) and processes data on our or
+  Firebase App Check, Firebase Crashlytics and, for product photos, Google
+  Drive) and processes data on our or
   the shop's behalf; see
   <a href="https://firebase.google.com/support/privacy">Firebase privacy
   and security</a>. When a confirmation code is sent to a member, the app
@@ -120,7 +135,8 @@
   sales, members, cash book and settings) within 30 days and confirm by
   email. Until then you can withdraw an in-app request from the same
   screen. Data in a shop's own Firebase project is controlled by
-  the shop and can be deleted by it in the Firebase console. Uninstalling
+  the shop and can be deleted by it in the Firebase console. Product photos
+  stay in the Google account's Drive until they are deleted there. Uninstalling
   the app removes the data kept on that device; backup files the shop saved
   elsewhere are not removed and are the shop's to delete.</p>
 

@@ -5,6 +5,7 @@ import 'package:shopkeeper/services/firebase_service.dart';
 import 'package:shopkeeper/theme/app_theme.dart';
 import 'package:shopkeeper/theme/app_widgets.dart';
 import 'package:shopkeeper/widgets/google_mark.dart';
+import 'package:shopkeeper/widgets/privacy_policy_link.dart';
 
 /// Welcome screen: sign in to an existing store, set up a new one, or try
 /// the demo first.
@@ -230,6 +231,7 @@ class _LoginScreenState extends State<LoginScreen> {
                               : 'Store database settings',
                         ),
                       ),
+                      const PrivacyPolicyLink(),
                     ],
                   );
                 },

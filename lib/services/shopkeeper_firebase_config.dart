@@ -11,7 +11,7 @@ import 'package:shopkeeper/models/firebase_user_config.dart';
 /// sales, cash book and payment methods live in the shop's own Firebase
 /// project instead (the store database).
 ///
-/// On Android the same project also comes from google-services.json.
+/// On Android it is also where crash reports go (see AppHardening).
 class ShopkeeperFirebaseConfig {
   ShopkeeperFirebaseConfig._();
 
@@ -44,7 +44,7 @@ class ShopkeeperFirebaseConfig {
   static bool get isConfigured => _projectId.isNotEmpty;
 
   /// Options for the platform the app runs on, or null when the build has
-  /// none (Android then uses google-services.json).
+  /// none.
   static FirebaseUserConfig? forCurrentPlatform({
     TargetPlatform? platform,
     bool? isWeb,
