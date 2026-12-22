@@ -83,36 +83,39 @@ class _PaymentQrDialogState extends State<_PaymentQrDialog> {
     final String text = _ctrl.text.trim();
     return AlertDialog(
       title: Text('${widget.method.name} QR code'),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const Text(
-              'Paste the link or text from your payment QR code (scan your '
-              'printed QR with a phone to see it). Customers see it on the '
-              'customer display while this method is chosen at checkout.',
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              key: const ValueKey('payment-qr-text'),
-              controller: _ctrl,
-              autofocus: true,
-              minLines: 1,
-              maxLines: 4,
-              maxLength: PaymentMethod.maxQrLength,
-              decoration: InputDecoration(
-                labelText: 'QR code text or link',
-                errorText: _error,
-                border: const OutlineInputBorder(),
+      content: SizedBox(
+        width: 440,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                'Paste the link or text from your payment QR code (scan your '
+                'printed QR with a phone to see it). Customers see it on the '
+                'customer display while this method is chosen at checkout.',
               ),
-              onChanged: (_) => setState(() => _error = null),
-            ),
-            if (text.isNotEmpty) ...[
-              const SizedBox(height: 8),
-              Center(child: PaymentQrCode(data: text, size: 160)),
+              const SizedBox(height: 12),
+              TextField(
+                key: const ValueKey('payment-qr-text'),
+                controller: _ctrl,
+                autofocus: true,
+                minLines: 1,
+                maxLines: 4,
+                maxLength: PaymentMethod.maxQrLength,
+                decoration: InputDecoration(
+                  labelText: 'QR code text or link',
+                  errorText: _error,
+                  border: const OutlineInputBorder(),
+                ),
+                onChanged: (_) => setState(() => _error = null),
+              ),
+              if (text.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Center(child: PaymentQrCode(data: text, size: 160)),
+              ],
             ],
-          ],
+          ),
         ),
       ),
       actions: [

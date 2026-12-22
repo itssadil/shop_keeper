@@ -455,13 +455,15 @@ class _CustomerViewScreenState extends State<CustomerViewScreen> {
 
 /// The line that changed from [before] to [after]: a new line ("Added") or
 /// one whose quantity or price changed ("Updated"). Null when nothing was
-/// added or changed (e.g. a line was taken off).
+/// added or changed (e.g. a line was taken off), and on a display's first
+/// look at a sale already under way.
 @visibleForTesting
 ({int index, bool added})? changedLine(
   List<CustomerDisplayLine> before,
   List<CustomerDisplayLine> after,
 ) {
   if (after.length < before.length) return null;
+  if (before.isEmpty && after.length > 1) return null;
   final Set<String> known = {for (final CustomerDisplayLine l in before) l.key};
   for (int i = 0; i < after.length; i++) {
     final CustomerDisplayLine now = after[i];

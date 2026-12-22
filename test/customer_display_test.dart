@@ -106,6 +106,8 @@ void main() {
 
     test('nothing changed, or a line taken off: no mark', () {
       expect(changedLine([l('tea')], [l('tea')]), isNull);
+      // A display joining a sale already under way.
+      expect(changedLine(const [], [l('tea'), l('cake')]), isNull);
       expect(changedLine([l('tea'), l('cake')], [l('cake')]), isNull);
     });
 
