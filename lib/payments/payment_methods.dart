@@ -13,6 +13,8 @@ class PaymentMethod {
     required this.name,
     this.enabled = true,
     this.qr = '',
+    this.qrImageId = '',
+    this.qrImageVersion = 0,
   });
 
   factory PaymentMethod.named(String name, {bool enabled = true}) =>
@@ -31,7 +33,17 @@ class PaymentMethod {
   /// ones are hard to scan from a screen).
   static const int maxQrLength = 600;
 
-  bool get hasQr => qr.trim().isNotEmpty;
+  /// A photo of the QR code instead of its text: the Drive file ID (in
+  /// the store's Google Drive, readable by link) and when it was uploaded.
+  final String qrImageId;
+  final int qrImageVersion;
+
+  bool get hasQrImage => qrImageId.trim().isNotEmpty;
+  bool get hasQrText => qr.trim().isNotEmpty;
+  bool get hasQr => hasQrText || hasQrImage;
+
+  /// The Drive file name of this method's QR photo.
+  String get qrImageName => 'payment-qr-$id.jpg';
 
   /// A stable id from the name ("Bank Transfer" → "bank-transfer").
   static String idFor(String name) => name
@@ -40,19 +52,28 @@ class PaymentMethod {
       .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
       .replaceAll(RegExp(r'^-+|-+$'), '');
 
-  PaymentMethod copyWith({String? name, bool? enabled, String? qr}) =>
-      PaymentMethod(
-        id: id,
-        name: name ?? this.name,
-        enabled: enabled ?? this.enabled,
-        qr: qr ?? this.qr,
-      );
+  PaymentMethod copyWith({
+    String? name,
+    bool? enabled,
+    String? qr,
+    String? qrImageId,
+    int? qrImageVersion,
+  }) => PaymentMethod(
+    id: id,
+    name: name ?? this.name,
+    enabled: enabled ?? this.enabled,
+    qr: qr ?? this.qr,
+    qrImageId: qrImageId ?? this.qrImageId,
+    qrImageVersion: qrImageVersion ?? this.qrImageVersion,
+  );
 
   Map<String, dynamic> toJson() => {
     'id': id,
     'name': name,
     'enabled': enabled,
-    if (hasQr) 'qr': qr,
+    if (hasQrText) 'qr': qr,
+    if (hasQrImage) 'qrImage': qrImageId,
+    if (hasQrImage) 'qrImageV': qrImageVersion,
   };
 
   static PaymentMethod? fromJson(dynamic json) {
@@ -68,6 +89,10 @@ class PaymentMethod {
       name: name,
       enabled: json['enabled'] != false,
       qr: json['qr']?.toString().trim() ?? '',
+      qrImageId: json['qrImage']?.toString().trim() ?? '',
+      qrImageVersion: json['qrImageV'] is num
+          ? (json['qrImageV'] as num).toInt()
+          : 0,
     );
   }
 
@@ -77,10 +102,13 @@ class PaymentMethod {
       other.id == id &&
       other.name == name &&
       other.enabled == enabled &&
-      other.qr == qr;
+      other.qr == qr &&
+      other.qrImageId == qrImageId &&
+      other.qrImageVersion == qrImageVersion;
 
   @override
-  int get hashCode => Object.hash(id, name, enabled, qr);
+  int get hashCode =>
+      Object.hash(id, name, enabled, qr, qrImageId, qrImageVersion);
 }
 
 /// A payment method change that isn't allowed, with a message for the
@@ -361,7 +389,28 @@ class PaymentMethods {
     return m.isNotEmpty && m != 'cash' && !DuePayments.isMethod(m);
   }
 
+  /// Uses a photo of the QR code (Drive file [fileId]) for method [id],
+  /// in place of any QR text.
+  static void setQrImage(String id, String fileId, {DateTime? at}) {
+    final PaymentMethod? method = all.where((m) => m.id == id).firstOrNull;
+    if (method == null) return;
+    if (!canHaveQr(method.name)) {
+      throw PaymentMethodException('${method.name} has no payment QR code.');
+    }
+    _save([
+      for (final PaymentMethod m in all)
+        m.id == id
+            ? m.copyWith(
+                qr: '',
+                qrImageId: fileId.trim(),
+                qrImageVersion: (at ?? DateTime.now()).millisecondsSinceEpoch,
+              )
+            : m,
+    ]);
+  }
+
   /// Sets (or, with an empty [qr], removes) a method's payment QR code.
+  /// QR text replaces a QR photo; removing removes both.
   static void setQr(String id, String qr) {
     final String clean = qr.trim();
     final PaymentMethod? method = all.where((m) => m.id == id).firstOrNull;
@@ -375,9 +424,12 @@ class PaymentMethods {
         '(at most ${PaymentMethod.maxQrLength} characters).',
       );
     }
-    if (clean == method.qr) return;
+    if (clean == method.qr && !method.hasQrImage) return;
     _save([
-      for (final PaymentMethod m in all) m.id == id ? m.copyWith(qr: clean) : m,
+      for (final PaymentMethod m in all)
+        m.id == id
+            ? m.copyWith(qr: clean, qrImageId: '', qrImageVersion: 0)
+            : m,
     ]);
   }
 

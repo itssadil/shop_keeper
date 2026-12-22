@@ -30,8 +30,16 @@ class CustomerViewScreen extends StatefulWidget {
   final String? tillId;
 
   /// From this width (laptop, tablet) the shop's branding sits on the left
-  /// and the sale on the right.
-  static const double wideWidth = 760;
+  /// (65%) and the sale on the right (35%); narrower screens show one
+  /// column.
+  static const double wideWidth = 900;
+
+  /// The branding and sale columns' shares of a wide screen.
+  static const int brandFlex = 13;
+  static const int saleFlex = 7;
+
+  /// Product names in the sale list.
+  static const double lineTitleSize = 16;
 
   /// Shown under the shop name when the store has no address.
   static const String defaultDescription = 'Thank you for shopping with us.';
@@ -431,7 +439,7 @@ class _CustomerViewScreenState extends State<CustomerViewScreen> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Expanded(
-                    flex: 2,
+                    flex: CustomerViewScreen.brandFlex,
                     child: _BrandPanel(
                       storeName: storeName,
                       logoUrl: logoUrl,
@@ -442,7 +450,10 @@ class _CustomerViewScreenState extends State<CustomerViewScreen> {
                           : null,
                     ),
                   ),
-                  Expanded(flex: 3, child: switcher(body(true))),
+                  Expanded(
+                    flex: CustomerViewScreen.saleFlex,
+                    child: switcher(body(true)),
+                  ),
                 ],
               );
             },
@@ -521,37 +532,40 @@ class _TopBar extends StatelessWidget {
       ),
       child: Row(
         children: [
-          const Spacer(),
-          Flexible(
-            child: Semantics(
-              label: 'Display status: $label',
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 5,
-                ),
-                decoration: BoxDecoration(
-                  color: color.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(icon, size: 12, color: color),
-                    const SizedBox(width: 6),
-                    Flexible(
-                      child: Text(
-                        label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontWeight: FontWeight.w700,
-                          color: color,
-                          fontSize: 13,
+          Expanded(
+            child: Align(
+              alignment: AlignmentDirectional.centerEnd,
+              child: Semantics(
+                label: 'Display status: $label',
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: color.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(icon, size: 12, color: color),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text(
+                          label,
+                          key: const ValueKey('customer-view-till'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            color: color,
+                            fontSize: 13,
+                          ),
                         ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -586,7 +600,14 @@ class _PromoCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final AppPalette p = context.pal;
-    final Color deep = Color.lerp(p.primary, Colors.black, 0.28)!;
+    final bool dark = Theme.of(context).brightness == Brightness.dark;
+    // Dark mode's accent is light: shade it lighter, with dark text.
+    final Color deep = Color.lerp(
+      p.primary,
+      dark ? Colors.white : Colors.black,
+      dark ? 0.22 : 0.28,
+    )!;
+    final Color ink = p.onPrimary;
     return Container(
       key: const ValueKey('customer-view-promo'),
       width: double.infinity,
@@ -613,12 +634,13 @@ class _PromoCard extends StatelessWidget {
             height: 42,
             alignment: Alignment.center,
             decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.18),
+              color: ink.withValues(alpha: 0.16),
               shape: BoxShape.circle,
             ),
-            child: const Icon(
+            child: Icon(
               Icons.local_offer_rounded,
-              color: Colors.white,
+              key: const ValueKey('customer-view-promo-icon'),
+              color: ink,
               size: 22,
             ),
           ),
@@ -630,7 +652,7 @@ class _PromoCard extends StatelessWidget {
                 fontSize: fontSize,
                 height: 1.25,
                 fontWeight: FontWeight.w700,
-                color: Colors.white,
+                color: ink,
               ),
             ),
           ),
@@ -683,7 +705,11 @@ class _PayQrCard extends StatelessWidget {
             borderRadius: BorderRadius.circular(qrSize * 0.06),
             border: Border.all(color: p.border, width: 2),
           ),
-          child: PaymentQrCode(data: s.payQr, size: qrSize),
+          child: PaymentQrView(
+            data: s.payQr,
+            imageUrl: s.payQrImage,
+            size: qrSize,
+          ),
         ),
         const SizedBox(height: 16),
         Text('Amount', style: TextStyle(fontSize: 16, color: p.textMuted)),
@@ -743,8 +769,8 @@ class _BrandPanel extends StatelessWidget {
           final double qrSize = [
             box.maxWidth - 56,
             box.maxHeight - 190,
-            300.0,
-          ].reduce((a, b) => a < b ? a : b).clamp(120.0, 300.0);
+            360.0,
+          ].reduce((a, b) => a < b ? a : b).clamp(120.0, 360.0);
           return SingleChildScrollView(
             padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
             child: ConstrainedBox(
@@ -971,7 +997,11 @@ class _InlinePayQr extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: 12),
       child: Row(
         children: [
-          PaymentQrCode(data: snapshot.payQr, size: 132),
+          PaymentQrView(
+            data: snapshot.payQr,
+            imageUrl: snapshot.payQrImage,
+            size: 132,
+          ),
           const SizedBox(width: 16),
           Expanded(
             child: Text(
@@ -1034,7 +1064,7 @@ class _ItemListState extends State<_ItemList> {
         child: ListView(
           key: const ValueKey('customer-view-items'),
           controller: widget.scroll,
-          padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
           children: [
             for (int i = 0; i < s.lines.length; i++)
               _LineRow(
@@ -1089,8 +1119,8 @@ class _LineRow extends StatelessWidget {
     final bool marked = mark != null;
     return AnimatedContainer(
       duration: const Duration(milliseconds: 250),
-      margin: const EdgeInsets.symmetric(vertical: 2),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+      margin: const EdgeInsets.symmetric(vertical: 1),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: BoxDecoration(
         color: marked ? p.primarySoft : p.background.withValues(alpha: 0),
         borderRadius: BorderRadius.circular(12),
@@ -1112,8 +1142,9 @@ class _LineRow extends StatelessWidget {
                         l.name,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
+                        key: const ValueKey('customer-view-line-name'),
                         style: TextStyle(
-                          fontSize: 19,
+                          fontSize: CustomerViewScreen.lineTitleSize,
                           height: 1.2,
                           fontWeight: FontWeight.w700,
                           color: p.textPrimary,
@@ -1125,8 +1156,8 @@ class _LineRow extends StatelessWidget {
                       Container(
                         key: const ValueKey('customer-view-line-mark'),
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 2,
+                          horizontal: 7,
+                          vertical: 1,
                         ),
                         decoration: BoxDecoration(
                           color: p.primary,
@@ -1135,7 +1166,7 @@ class _LineRow extends StatelessWidget {
                         child: Text(
                           mark!,
                           style: TextStyle(
-                            fontSize: 12,
+                            fontSize: 11,
                             fontWeight: FontWeight.w800,
                             color: p.onPrimary,
                           ),
@@ -1144,19 +1175,18 @@ class _LineRow extends StatelessWidget {
                     ],
                   ],
                 ),
-                const SizedBox(height: 1),
                 Wrap(
-                  spacing: 10,
+                  spacing: 8,
                   children: [
                     Text(
                       '${l.quantity} × ${s.money(l.unitPrice)}',
-                      style: TextStyle(fontSize: 15, color: p.textMuted),
+                      style: TextStyle(fontSize: 13, color: p.textMuted),
                     ),
                     if (discounted)
                       Text(
                         'Discount −${s.money(l.lineDiscount)}',
                         style: TextStyle(
-                          fontSize: 15,
+                          fontSize: 13,
                           fontWeight: FontWeight.w600,
                           color: p.success,
                         ),
@@ -1175,7 +1205,7 @@ class _LineRow extends StatelessWidget {
                   s.money(l.grossTotal),
                   key: ValueKey('customer-view-line-was-${l.key}'),
                   style: TextStyle(
-                    fontSize: 14,
+                    fontSize: 12,
                     color: p.textMuted,
                     decoration: TextDecoration.lineThrough,
                     fontFeatures: const [FontFeature.tabularFigures()],
@@ -1185,7 +1215,7 @@ class _LineRow extends StatelessWidget {
                 s.money(l.lineTotal),
                 key: ValueKey('customer-view-line-total-${l.key}'),
                 style: TextStyle(
-                  fontSize: 20,
+                  fontSize: 17,
                   fontWeight: FontWeight.w800,
                   color: p.textPrimary,
                   fontFeatures: const [FontFeature.tabularFigures()],

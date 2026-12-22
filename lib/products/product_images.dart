@@ -150,6 +150,47 @@ class ProductImages {
     }
   }
 
+  /// Uploads a JPEG that isn't a product photo (a payment QR code) as
+  /// [name] in the same folder. Throws [DriveImageException].
+  static Future<DriveImageRef> uploadNamed({
+    required String name,
+    required Uint8List bytes,
+    String? existingId,
+  }) async {
+    final DriveImages drive = _uploads;
+    try {
+      return await drive.uploadNamed(
+        name: name,
+        bytes: bytes,
+        existingId: existingId,
+      );
+    } on DriveImageException catch (e) {
+      if (!e.authExpired) rethrow;
+      AuthService.instance.clearDriveToken();
+      return drive.uploadNamed(
+        name: name,
+        bytes: bytes,
+        existingId: existingId,
+      );
+    } finally {
+      quotaChanged.value++;
+    }
+  }
+
+  /// Deletes Drive file [id] for good, ignoring every failure (a file left
+  /// behind only takes a little space). True when it is gone.
+  static Future<bool> deleteQuietly(String id) async {
+    if (id.trim().isEmpty) return true;
+    try {
+      await _uploads.delete(id);
+      return true;
+    } catch (_) {
+      return false;
+    } finally {
+      quotaChanged.value++;
+    }
+  }
+
   /// Deletes a deleted product's photo from Drive for good (not the Bin).
   ///
   /// Call it after the product is gone from [remaining] (the catalogue):

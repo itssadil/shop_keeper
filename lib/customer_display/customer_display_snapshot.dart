@@ -86,6 +86,7 @@ class CustomerDisplaySnapshot {
     this.storeDescription = '',
     this.payMethod = '',
     this.payQr = '',
+    this.payQrImage = '',
     this.displays,
     this.displaysAt,
   });
@@ -140,8 +141,12 @@ class CustomerDisplaySnapshot {
   final String payMethod;
   final String payQr;
 
+  /// Or a photo of the QR code: its web address (a Drive thumbnail).
+  final String payQrImage;
+
   bool get showsPayQr =>
-      phase == CustomerDisplayPhase.active && payQr.trim().isNotEmpty;
+      phase == CustomerDisplayPhase.active &&
+      (payQr.trim().isNotEmpty || payQrImage.trim().isNotEmpty);
 
   /// The displays paired with this till when it was made. A display that
   /// is not listed in a snapshot newer than its pairing was unpaired at the
@@ -161,6 +166,7 @@ class CustomerDisplaySnapshot {
     String? storeDescription,
     String? payMethod,
     String? payQr,
+    String? payQrImage,
   }) => CustomerDisplaySnapshot(
     tillId: tillId,
     tillName: tillName,
@@ -187,6 +193,7 @@ class CustomerDisplaySnapshot {
     storeDescription: storeDescription ?? this.storeDescription,
     payMethod: payMethod ?? this.payMethod,
     payQr: payQr ?? this.payQr,
+    payQrImage: payQrImage ?? this.payQrImage,
     displays: displays ?? this.displays,
     displaysAt: displaysAt ?? this.displaysAt,
   );
@@ -233,8 +240,9 @@ class CustomerDisplaySnapshot {
     'receipt': receiptNumber,
     'logo': logoUrl,
     'desc': storeDescription,
-    if (payQr.isNotEmpty) 'payMethod': payMethod,
+    if (payQr.isNotEmpty || payQrImage.isNotEmpty) 'payMethod': payMethod,
     if (payQr.isNotEmpty) 'payQr': payQr,
+    if (payQrImage.isNotEmpty) 'payQrImage': payQrImage,
     'displays': ?displays,
     'displaysAt': ?displaysAt?.millisecondsSinceEpoch,
   };
@@ -286,6 +294,7 @@ class CustomerDisplaySnapshot {
       storeDescription: json['desc']?.toString() ?? '',
       payMethod: json['payMethod']?.toString() ?? '',
       payQr: json['payQr']?.toString() ?? '',
+      payQrImage: json['payQrImage']?.toString() ?? '',
       displays: json['displays'] is List
           ? [for (final dynamic id in json['displays'] as List) id.toString()]
           : null,

@@ -118,8 +118,20 @@ class DriveImages {
     required String barcode,
     required Uint8List bytes,
     String? existingId,
+  }) => uploadNamed(
+    name: ProductImageFile.fileNameFor(barcode),
+    bytes: bytes,
+    existingId: existingId,
+  );
+
+  /// Uploads a JPEG as [name] in the photos folder, replacing [existingId]
+  /// (or an older file of the same name) when there is one. Shared by link,
+  /// like product photos.
+  Future<DriveImageRef> uploadNamed({
+    required String name,
+    required Uint8List bytes,
+    String? existingId,
   }) async {
-    final String name = ProductImageFile.fileNameFor(barcode);
     final String auth = await token();
     String? id = (existingId ?? '').isEmpty ? null : existingId;
     if (id != null && !await _replace(auth, id, name, bytes)) id = null;

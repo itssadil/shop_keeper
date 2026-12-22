@@ -8,6 +8,7 @@ import 'package:shopkeeper/customer_display/customer_display_snapshot.dart';
 import 'package:shopkeeper/customer_display/display_channel.dart';
 import 'package:shopkeeper/customer_display/display_pairing.dart';
 import 'package:shopkeeper/payments/payment_methods.dart';
+import 'package:shopkeeper/products/drive_images.dart';
 import 'package:shopkeeper/services/app_data.dart';
 import 'package:shopkeeper/services/app_flow.dart';
 import 'package:shopkeeper/services/firebase_service.dart';
@@ -362,7 +363,14 @@ class CustomerDisplay {
       logoUrl: _inDemo ? '' : StoreProfileState.current.logoUrl,
       storeDescription: StoreProfileState.current.address.trim(),
       payMethod: qr ? method!.name : '',
-      payQr: qr ? method!.qr.trim() : '',
+      payQr: qr && !method!.hasQrImage ? method.qr.trim() : '',
+      payQrImage: qr && method!.hasQrImage
+          ? DriveImages.thumbnailUrl(
+              method.qrImageId,
+              width: 800,
+              version: method.qrImageVersion,
+            )
+          : '',
     );
   }
 

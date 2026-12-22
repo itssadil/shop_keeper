@@ -889,6 +889,127 @@ void main() {
         }
       }
 
+      testWidgets('wide: branding 65%, sale 35%; the till pill at the '
+          'right, by close; compact product names', (tester) async {
+        await tester.binding.setSurfaceSize(const Size(1280, 720));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        Cart.cart.add(product('Tea', price: 2));
+        hub.publishCart();
+        await tester.pumpWidget(app(CustomerViewScreen(tillId: front.id)));
+        await tester.pumpAndSettle();
+        final Rect brand = tester.getRect(
+          find.byKey(const ValueKey('customer-view-brand')),
+        );
+        expect(brand.width / 1280, closeTo(0.65, 0.01));
+        final Rect till = tester.getRect(
+          find.byKey(const ValueKey('customer-view-till')),
+        );
+        final Rect close = tester.getRect(find.byIcon(Icons.close));
+        expect(till.left, greaterThan(1280 * 0.8));
+        expect(close.left - till.right, lessThan(40));
+        final Text name = tester.widget<Text>(
+          find.byKey(const ValueKey('customer-view-line-name')),
+        );
+        expect(name.style!.fontSize, CustomerViewScreen.lineTitleSize);
+        expect(CustomerViewScreen.lineTitleSize, lessThanOrEqualTo(16));
+        await done(tester);
+      });
+
+      testWidgets('below the wide width: one column, nothing cut off', (
+        tester,
+      ) async {
+        await tester.binding.setSurfaceSize(const Size(880, 700));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        Cart.cart.add(product('Tea', price: 2));
+        hub.publishCart();
+        await tester.pumpWidget(app(CustomerViewScreen(tillId: front.id)));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('customer-view-brand')), findsNothing);
+        expect(tester.takeException(), isNull);
+        await done(tester);
+      });
+
+      for (final Brightness brightness in Brightness.values) {
+        testWidgets('${brightness.name}: the offer card\'s tag icon and text '
+            'stand out from the card', (tester) async {
+          await tester.binding.setSurfaceSize(const Size(1280, 720));
+          addTearDown(() => tester.binding.setSurfaceSize(null));
+          await hub.saveSettings(
+            hub.settings.copyWith(
+              welcomeMessage: 'Eid Mubarak. 5% off for all products.',
+            ),
+          );
+          final ThemeData theme = brightness == Brightness.dark
+              ? AppTheme.dark()
+              : AppTheme.light();
+          hub.publishCart();
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: theme,
+              home: CustomerViewScreen(tillId: front.id),
+            ),
+          );
+          await tester.pumpAndSettle();
+          final Icon icon = tester.widget<Icon>(
+            find.byKey(const ValueKey('customer-view-promo-icon')),
+          );
+          final BoxDecoration card =
+              tester
+                      .widget<Container>(
+                        find.byKey(const ValueKey('customer-view-promo')),
+                      )
+                      .decoration!
+                  as BoxDecoration;
+          final List<Color> shades = (card.gradient! as LinearGradient).colors;
+          double contrast(Color a, Color b) {
+            final double la = a.computeLuminance(), lb = b.computeLuminance();
+            return (la > lb ? la + 0.05 : lb + 0.05) /
+                (la > lb ? lb + 0.05 : la + 0.05);
+          }
+
+          for (final Color shade in shades) {
+            expect(contrast(icon.color!, shade), greaterThan(3));
+          }
+          await done(tester);
+        });
+      }
+
+      testWidgets('a QR photo shows as the photo, not a drawn code', (
+        tester,
+      ) async {
+        await tester.binding.setSurfaceSize(const Size(1280, 720));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        PaymentMethods.load([
+          PaymentMethod.named('Cash'),
+          const PaymentMethod(
+            id: 'bkash',
+            name: 'bKash',
+            qrImageId: 'qr-file-1',
+            qrImageVersion: 7,
+          ),
+        ], DateTime.utc(2026));
+        addTearDown(PaymentMethods.reset);
+        Cart.cart.add(product('Tea', price: 2.5));
+        hub.publishCart();
+        hub.selectPayment('bKash', owner: panelOwner);
+        await tester.pumpWidget(app(CustomerViewScreen(tillId: front.id)));
+        await tester.pump();
+        final CustomerDisplaySnapshot s = hub.latest.value!;
+        expect(s.payQr, isEmpty);
+        expect(s.payQrImage, contains('id=qr-file-1'));
+        expect(s.payQrImage, contains('v=7'));
+        final CustomerDisplaySnapshot back = CustomerDisplaySnapshot.fromJson(
+          s.toJson(),
+        )!;
+        expect(back.payQrImage, s.payQrImage);
+        expect(back.showsPayQr, isTrue);
+        expect(find.byKey(const ValueKey('payment-qr-image')), findsOneWidget);
+        expect(find.byKey(const ValueKey('payment-qr')), findsNothing);
+        expect(find.text('Scan to pay with bKash'), findsOneWidget);
+        hub.clearPayment(panelOwner);
+        await done(tester);
+      });
+
       testWidgets('wide and short: the welcome branding fits, with the '
           'default description', (tester) async {
         await tester.binding.setSurfaceSize(const Size(1024, 420));
