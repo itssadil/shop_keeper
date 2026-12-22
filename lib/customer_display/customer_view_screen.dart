@@ -590,73 +590,88 @@ class _TopBar extends StatelessWidget {
   }
 }
 
-/// The welcome message as an offer card ("Eid Mubarak. 5% off …").
+/// The welcome message as an offer banner ("Eid Mubarak. 5% off …"): a
+/// lightly tinted card with a thin border, part of the panel rather than a
+/// glowing pill, at most [maxWidth] wide.
 class _PromoCard extends StatelessWidget {
-  const _PromoCard({required this.message, this.fontSize = 19});
+  const _PromoCard({required this.message, this.fontSize = 18});
 
   final String message;
   final double fontSize;
+
+  static const double maxWidth = 520;
+  static const double radius = 14;
 
   @override
   Widget build(BuildContext context) {
     final AppPalette p = context.pal;
     final bool dark = Theme.of(context).brightness == Brightness.dark;
-    // Dark mode's accent is light: shade it lighter, with dark text.
-    final Color deep = Color.lerp(
-      p.primary,
-      dark ? Colors.white : Colors.black,
-      dark ? 0.22 : 0.28,
-    )!;
-    final Color ink = p.onPrimary;
-    return Container(
-      key: const ValueKey('customer-view-promo'),
-      width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(14, 14, 18, 14),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [p.primary, deep],
-        ),
-        borderRadius: BorderRadius.circular(18),
-        boxShadow: [
-          BoxShadow(
-            color: p.primary.withValues(alpha: 0.28),
-            blurRadius: 18,
-            offset: const Offset(0, 8),
-          ),
-        ],
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 42,
-            height: 42,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: ink.withValues(alpha: 0.16),
-              shape: BoxShape.circle,
-            ),
-            child: Icon(
-              Icons.local_offer_rounded,
-              key: const ValueKey('customer-view-promo-icon'),
-              color: ink,
-              size: 22,
+    final Color accent = p.primary;
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: maxWidth),
+        child: Container(
+          key: const ValueKey('customer-view-promo'),
+          width: double.infinity,
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+          decoration: BoxDecoration(
+            color: accent.withValues(alpha: dark ? 0.10 : 0.06),
+            borderRadius: BorderRadius.circular(radius),
+            border: Border.all(
+              color: accent.withValues(alpha: dark ? 0.32 : 0.22),
             ),
           ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Text(
-              message,
-              style: TextStyle(
-                fontSize: fontSize,
-                height: 1.25,
-                fontWeight: FontWeight.w700,
-                color: ink,
+          child: Row(
+            children: [
+              Container(
+                key: const ValueKey('customer-view-promo-badge'),
+                width: 34,
+                height: 34,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: accent.withValues(alpha: dark ? 0.18 : 0.12),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(
+                  Icons.local_offer_rounded,
+                  key: const ValueKey('customer-view-promo-icon'),
+                  color: accent,
+                  size: 18,
+                ),
               ),
-            ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  message,
+                  key: const ValueKey('customer-view-promo-text'),
+                  style: TextStyle(
+                    fontSize: fontSize,
+                    height: 1.3,
+                    fontWeight: FontWeight.w600,
+                    color: p.textPrimary,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: accent.withValues(alpha: dark ? 0.16 : 0.10),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Text(
+                  'OFFER',
+                  style: TextStyle(
+                    fontSize: 10,
+                    letterSpacing: 1.2,
+                    fontWeight: FontWeight.w800,
+                    color: accent,
+                  ),
+                ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
@@ -910,10 +925,7 @@ class _Welcome extends StatelessWidget {
             ),
             if (message.isNotEmpty) ...[
               const SizedBox(height: 22),
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 640),
-                child: _PromoCard(message: message, fontSize: 21),
-              ),
+              _PromoCard(message: message, fontSize: 19),
             ],
             const SizedBox(height: 26),
             Text(

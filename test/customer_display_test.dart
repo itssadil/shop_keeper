@@ -930,48 +930,77 @@ void main() {
       });
 
       for (final Brightness brightness in Brightness.values) {
-        testWidgets('${brightness.name}: the offer card\'s tag icon and text '
-            'stand out from the card', (tester) async {
-          await tester.binding.setSurfaceSize(const Size(1280, 720));
-          addTearDown(() => tester.binding.setSurfaceSize(null));
-          await hub.saveSettings(
-            hub.settings.copyWith(
-              welcomeMessage: 'Eid Mubarak. 5% off for all products.',
-            ),
-          );
-          final ThemeData theme = brightness == Brightness.dark
-              ? AppTheme.dark()
-              : AppTheme.light();
-          hub.publishCart();
-          await tester.pumpWidget(
-            MaterialApp(
-              theme: theme,
-              home: CustomerViewScreen(tillId: front.id),
-            ),
-          );
-          await tester.pumpAndSettle();
-          final Icon icon = tester.widget<Icon>(
-            find.byKey(const ValueKey('customer-view-promo-icon')),
-          );
-          final BoxDecoration card =
-              tester
-                      .widget<Container>(
-                        find.byKey(const ValueKey('customer-view-promo')),
-                      )
-                      .decoration!
-                  as BoxDecoration;
-          final List<Color> shades = (card.gradient! as LinearGradient).colors;
-          double contrast(Color a, Color b) {
-            final double la = a.computeLuminance(), lb = b.computeLuminance();
-            return (la > lb ? la + 0.05 : lb + 0.05) /
-                (la > lb ? lb + 0.05 : la + 0.05);
-          }
+        for (final Size size in const [
+          Size(1920, 1080),
+          Size(1280, 720),
+          Size(1024, 600),
+          Size(600, 960),
+          Size(360, 640),
+        ]) {
+          testWidgets('${brightness.name} ${size.width.toInt()}×'
+              '${size.height.toInt()}: the offer banner is a flat tinted '
+              'card, readable, within its width', (tester) async {
+            await tester.binding.setSurfaceSize(size);
+            addTearDown(() => tester.binding.setSurfaceSize(null));
+            await hub.saveSettings(
+              hub.settings.copyWith(
+                welcomeMessage: 'Eid Mubarak. 5% off for all products.',
+              ),
+            );
+            final ThemeData theme = brightness == Brightness.dark
+                ? AppTheme.dark()
+                : AppTheme.light();
+            hub.publishCart();
+            await tester.pumpWidget(
+              MaterialApp(
+                theme: theme,
+                home: CustomerViewScreen(tillId: front.id),
+              ),
+            );
+            await tester.pumpAndSettle();
+            expect(tester.takeException(), isNull);
+            final Finder promo = find.byKey(
+              const ValueKey('customer-view-promo'),
+            );
+            expect(promo, findsOneWidget);
+            final BoxDecoration card =
+                tester.widget<Container>(promo).decoration! as BoxDecoration;
+            // No glow, no gradient: a tint and a 1 px border.
+            expect(card.boxShadow, isNull);
+            expect(card.gradient, isNull);
+            expect((card.border! as Border).top.width, 1);
+            final double radius =
+                (card.borderRadius! as BorderRadius).topLeft.x;
+            expect(radius, inInclusiveRange(12, 16));
+            final Rect box = tester.getRect(promo);
+            expect(box.width, lessThanOrEqualTo(520));
+            expect(box.left, greaterThanOrEqualTo(0));
+            expect(box.right, lessThanOrEqualTo(size.width));
+            // One or two lines (the test font is wide, so phones wrap more).
+            if (size.width >= 600) expect(box.height, lessThan(110));
 
-          for (final Color shade in shades) {
-            expect(contrast(icon.color!, shade), greaterThan(3));
-          }
-          await done(tester);
-        });
+            // Text and icon stand out from the card as it looks on the
+            // panel (the tint over the panel colour).
+            final Color panel = theme.colorScheme.surface;
+            final Color shown = Color.alphaBlend(card.color!, panel);
+            double contrast(Color a, Color b) {
+              final double la = a.computeLuminance(), lb = b.computeLuminance();
+              return (la > lb ? la + 0.05 : lb + 0.05) /
+                  (la > lb ? lb + 0.05 : la + 0.05);
+            }
+
+            final Text text = tester.widget<Text>(
+              find.byKey(const ValueKey('customer-view-promo-text')),
+            );
+            final Icon icon = tester.widget<Icon>(
+              find.byKey(const ValueKey('customer-view-promo-icon')),
+            );
+            expect(contrast(text.style!.color!, shown), greaterThan(7));
+            expect(contrast(icon.color!, shown), greaterThan(3));
+            expect(find.text('OFFER'), findsOneWidget);
+            await done(tester);
+          });
+        }
       }
 
       testWidgets('a QR photo shows as the photo, not a drawn code', (
