@@ -9,6 +9,7 @@ import 'package:shopkeeper/customer_display/customer_display_card.dart';
 import 'package:shopkeeper/customer_display/display_channel.dart';
 import 'package:shopkeeper/customer_display/display_pairing.dart';
 import 'package:shopkeeper/customer_display/pairing_widgets.dart';
+import 'package:shopkeeper/payments/payment_methods.dart';
 import 'package:shopkeeper/services/app_data.dart';
 import 'package:shopkeeper/services/app_flow.dart';
 import 'package:shopkeeper/screens/splash_screen.dart';
@@ -72,6 +73,69 @@ CustomerDisplaySnapshot snap(
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   sqfliteFfiInit();
+
+  group('Which line changed', () {
+    CustomerDisplayLine l(String id, {int qty = 1, double total = 2}) =>
+        CustomerDisplayLine(
+          id: id,
+          name: id,
+          quantity: qty,
+          unitPrice: total / qty,
+          lineDiscount: 0,
+          lineTotal: total,
+        );
+
+    test('a new line is "Added", a changed one "Updated"', () {
+      expect(changedLine(const [], [l('tea')]), (index: 0, added: true));
+      expect(changedLine([l('tea')], [l('tea'), l('cake')]), (
+        index: 1,
+        added: true,
+      ));
+      expect(
+        changedLine(
+          [l('tea'), l('cake')],
+          [l('tea', qty: 2, total: 4), l('cake')],
+        ),
+        (index: 0, added: false),
+      );
+      expect(changedLine([l('tea')], [l('tea', total: 1.5)]), (
+        index: 0,
+        added: false,
+      ));
+    });
+
+    test('nothing changed, or a line taken off: no mark', () {
+      expect(changedLine([l('tea')], [l('tea')]), isNull);
+      expect(changedLine([l('tea'), l('cake')], [l('cake')]), isNull);
+    });
+
+    test('lines keep their id through the display link', () {
+      final CustomerDisplaySnapshot s = snap([product('Tea', price: 2)]);
+      final CustomerDisplaySnapshot back = CustomerDisplaySnapshot.fromJson(
+        s.toJson(),
+      )!;
+      final String id = CustomerDisplaySnapshot.lineIdOf({'barcode': 'b-Tea'});
+      expect(id, isNotEmpty);
+      expect(id, isNot(contains('Tea')));
+      expect(back.lines.single.id, id);
+      expect(back.lines.single.key, id);
+      expect(
+        CustomerDisplaySnapshot.lineIdOf({'barcode': 'b-Cake'}),
+        isNot(id),
+      );
+    });
+
+    test('the payment QR travels with an open sale only', () {
+      final CustomerDisplaySnapshot s = snap([product('Tea', price: 2)])
+          .withExtras(payMethod: 'bKash', payQr: 'bkash:0171');
+      final CustomerDisplaySnapshot back = CustomerDisplaySnapshot.fromJson(
+        s.toJson(),
+      )!;
+      expect(back.showsPayQr, isTrue);
+      expect((back.payMethod, back.payQr), ('bKash', 'bkash:0171'));
+      expect(snap(const []).withExtras(payQr: 'x').showsPayQr, isFalse);
+    });
+  });
 
   group('Snapshot from the cart', () {
     test('lines and totals match the till (tax added on top)', () {
@@ -352,6 +416,8 @@ void main() {
       expect(docs.docs, isEmpty);
     });
 
+    final Object panelOwner = Object();
+
     Widget app(Widget home) => MaterialApp(theme: AppTheme.light(), home: home);
 
     group('Customer View layout', () {
@@ -410,8 +476,9 @@ void main() {
 
         expect(find.text('1 × £2.00'), findsWidgets);
         expect(find.text('Discount −£1.00'), findsNothing); // Cake: below
-        expect(find.text('Item discounts'), findsOneWidget);
-        expect(find.text('Discount (Additional Discount)'), findsOneWidget);
+        // Item and sale discounts in one line.
+        expect(find.text('Item discounts'), findsNothing);
+        expect(find.text('Discount (Additional Discount)'), findsNothing);
         expect(find.text('Total discount'), findsOneWidget);
         expect(find.text('Total to pay'), findsOneWidget);
 
@@ -435,6 +502,390 @@ void main() {
         expect(tester.takeException(), isNull);
         await done(tester);
       });
+
+      testWidgets('top bar: only the live status and close; the shop is in '
+          'the branding panel', (tester) async {
+        await tester.binding.setSurfaceSize(const Size(1280, 720));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        hub.publishCart();
+        await tester.pumpWidget(app(CustomerViewScreen(tillId: front.id)));
+        await tester.pumpAndSettle();
+        final Finder bar = find.byKey(const ValueKey('customer-view-bar'));
+        Finder inBar(Finder f) => find.descendant(of: bar, matching: f);
+        expect(inBar(find.byType(StoreLogo)), findsNothing);
+        expect(inBar(find.text('Corner Shop')), findsNothing);
+        expect(inBar(find.text('Live · Front')), findsOneWidget);
+        expect(inBar(find.byIcon(Icons.close)), findsOneWidget);
+        expect(find.text('Corner Shop'), findsOneWidget); // the brand panel
+        await done(tester);
+      });
+
+      testWidgets('the store logo when there is one, else the initials', (
+        tester,
+      ) async {
+        await tester.binding.setSurfaceSize(const Size(1280, 720));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        StoreLogo.debugClearFailures();
+        final Finder brand = find.byKey(const ValueKey('customer-view-brand'));
+        Finder inBrand(Finder f) => find.descendant(of: brand, matching: f);
+
+        hub.publishCart();
+        await tester.pumpWidget(app(CustomerViewScreen(tillId: front.id)));
+        await tester.pump();
+        expect(
+          inBrand(find.byKey(const ValueKey('store-logo-image'))),
+          findsNothing,
+        );
+        expect(inBrand(find.text('CS')), findsOneWidget);
+
+        await AppData.instance.saveStoreProfile(
+          StoreProfileState.current.copyWith(
+            customLogoUrl: 'https://example.com/logo.png',
+          ),
+        );
+        hub.publishCart(force: true);
+        await tester.pump();
+        expect(
+          inBrand(find.byKey(const ValueKey('store-logo-image'))),
+          findsOneWidget,
+        );
+        await done(tester);
+        StoreLogo.debugClearFailures();
+      });
+
+      testWidgets('one "Total discount" line for item and sale discounts', (
+        tester,
+      ) async {
+        await tester.binding.setSurfaceSize(const Size(1280, 800));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        Cart.cart.addAll([
+          product(
+            'Cake',
+            price: 10,
+            discountType: 'percentage',
+            discountValue: 10,
+          ),
+          product('Tea', price: 2.5, quantity: 2),
+          cartDiscount(2),
+        ]);
+        hub.publishCart();
+        await tester.pumpWidget(app(CustomerViewScreen(tillId: front.id)));
+        await tester.pumpAndSettle();
+        final CustomerDisplaySnapshot s = hub.latest.value!;
+        expect(s.lineDiscounts, greaterThan(0));
+        expect(s.cartDiscount, greaterThan(0));
+        expect(find.text('Total discount'), findsOneWidget);
+        expect(find.text('Item discounts'), findsNothing);
+        expect(find.textContaining('Discount ('), findsNothing);
+        expect(
+          tester
+              .widget<Text>(
+                find.byKey(const ValueKey('customer-view-total-discount')),
+              )
+              .data,
+          '−${s.money(s.discounts)}',
+        );
+        for (final String label in ['Items', 'Subtotal', 'Total to pay']) {
+          expect(find.text(label), findsOneWidget);
+        }
+        // The line's own total on the right, the price before its
+        // discount struck through.
+        expect(
+          tester
+              .widget<Text>(
+                find.byKey(
+                  ValueKey(
+                    'customer-view-line-total-${CustomerDisplaySnapshot.lineIdOf({'barcode': 'b-Cake'})}',
+                  ),
+                ),
+              )
+              .data,
+          '£9.00',
+        );
+        final Text was = tester.widget<Text>(
+          find.byKey(
+            ValueKey(
+              'customer-view-line-was-${CustomerDisplaySnapshot.lineIdOf({'barcode': 'b-Cake'})}',
+            ),
+          ),
+        );
+        expect(was.data, '£10.00');
+        expect(was.style!.decoration, TextDecoration.lineThrough);
+        expect(
+          find.byKey(
+            ValueKey(
+              'customer-view-line-was-${CustomerDisplaySnapshot.lineIdOf({'barcode': 'b-Tea'})}',
+            ),
+          ),
+          findsNothing,
+        );
+        await done(tester);
+      });
+
+      testWidgets('the line just scanned or changed is marked', (tester) async {
+        await tester.binding.setSurfaceSize(const Size(1280, 720));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        hub.publishCart();
+        await tester.pumpWidget(app(CustomerViewScreen(tillId: front.id)));
+        await tester.pump();
+        String? markOn() {
+          final Finder mark = find.byKey(
+            const ValueKey('customer-view-line-mark'),
+          );
+          if (mark.evaluate().isEmpty) return null;
+          final Finder row = find.ancestor(
+            of: mark,
+            matching: find.byType(AnimatedContainer),
+          );
+          final String label = tester
+              .widget<Text>(
+                find.descendant(of: mark, matching: find.byType(Text)),
+              )
+              .data!;
+          final String name = tester
+              .widgetList<Text>(
+                find.descendant(of: row.first, matching: find.byType(Text)),
+              )
+              .first
+              .data!;
+          return '$name:$label';
+        }
+
+        Cart.cart.add(product('Tea', price: 2));
+        hub.publishCart();
+        await tester.pumpAndSettle();
+        expect(markOn(), 'Tea:Added');
+
+        Cart.cart.add(product('Cake', price: 3));
+        hub.publishCart();
+        await tester.pumpAndSettle();
+        expect(markOn(), 'Cake:Added');
+
+        (Cart.cart.first as Map)['quantity'] = 3;
+        hub.publishCart();
+        await tester.pumpAndSettle();
+        expect(markOn(), 'Tea:Updated');
+
+        Cart.cart.removeLast();
+        hub.publishCart();
+        await tester.pumpAndSettle();
+        expect(markOn(), isNull);
+        await done(tester);
+      });
+
+      testWidgets('a long sale scrolls to the newest line; the top fades', (
+        tester,
+      ) async {
+        await tester.binding.setSurfaceSize(const Size(1280, 720));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        hub.publishCart();
+        await tester.pumpWidget(app(CustomerViewScreen(tillId: front.id)));
+        await tester.pump();
+        for (int i = 0; i < 25; i++) {
+          Cart.cart.add(product('Item $i', price: 2));
+        }
+        hub.publishCart();
+        await tester.pumpAndSettle();
+        Cart.cart.add(product('Last one', price: 5));
+        hub.publishCart();
+        await tester.pumpAndSettle();
+        final Rect last = tester.getRect(find.text('Last one'));
+        final Rect list = tester.getRect(
+          find.byKey(const ValueKey('customer-view-items')),
+        );
+        expect(last.top, greaterThanOrEqualTo(list.top));
+        expect(last.bottom, lessThanOrEqualTo(list.bottom));
+        expect(
+          find.byKey(const ValueKey('customer-view-items-fade')),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+        await done(tester);
+      });
+
+      testWidgets('payment QR: shown while its method is chosen, gone after '
+          'another method or the sale', (tester) async {
+        await tester.binding.setSurfaceSize(const Size(1280, 720));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        PaymentMethods.load([
+          PaymentMethod.named('Cash'),
+          PaymentMethod.named('Card'),
+          const PaymentMethod(
+            id: 'bkash',
+            name: 'bKash',
+            qr: 'https://pay.example/shop-123',
+          ),
+        ], DateTime.utc(2026));
+        addTearDown(PaymentMethods.reset);
+        final Object panel = Object();
+        Cart.cart.add(product('Tea', price: 2.5, quantity: 2));
+        hub.publishCart();
+        await tester.pumpWidget(app(CustomerViewScreen(tillId: front.id)));
+        await tester.pumpAndSettle();
+        final Finder qr = find.byKey(const ValueKey('customer-view-pay-qr'));
+        final Finder brand = find.byKey(const ValueKey('customer-view-brand'));
+        expect(qr, findsNothing);
+
+        // Card has no QR code.
+        hub.selectPayment('Card', owner: panel);
+        await tester.pumpAndSettle();
+        expect(qr, findsNothing);
+        expect(find.text('Corner Shop'), findsOneWidget);
+
+        hub.selectPayment('bKash', owner: panel);
+        await tester.pumpAndSettle();
+        expect(find.descendant(of: brand, matching: qr), findsOneWidget);
+        expect(find.text('Scan to pay with bKash'), findsOneWidget);
+        expect(
+          tester
+              .widget<Text>(
+                find.byKey(const ValueKey('customer-view-pay-qr-amount')),
+              )
+              .data,
+          hub.latest.value!.money(hub.latest.value!.grandTotal),
+        );
+        expect(find.text('Corner Shop'), findsNothing);
+        expect(tester.takeException(), isNull);
+
+        // The amount follows the cart.
+        Cart.cart.add(product('Cake', price: 4));
+        hub.publishCart();
+        await tester.pumpAndSettle();
+        expect(
+          tester
+              .widget<Text>(
+                find.byKey(const ValueKey('customer-view-pay-qr-amount')),
+              )
+              .data,
+          hub.latest.value!.money(hub.latest.value!.grandTotal),
+        );
+
+        hub.selectPayment('Cash', owner: panel);
+        await tester.pumpAndSettle();
+        expect(qr, findsNothing);
+        expect(find.text('Corner Shop'), findsOneWidget);
+
+        // Paid: the thank-you screen, then the shop, never the QR code.
+        hub.selectPayment('bKash', owner: panel);
+        await tester.pumpAndSettle();
+        expect(qr, findsOneWidget);
+        hub.publishSale({
+          'items': List.of(Cart.cart),
+          'subtotal': 9.0,
+          'discounts': 0.0,
+          'tax': 1.8,
+          'taxRate': 0.2,
+          'grandTotal': 10.8,
+          'amountTendered': 10.8,
+          'paymentMethod': 'bKash',
+          'receiptNumber': 'CS-9',
+        });
+        Cart.cart.clear();
+        hub.clearPayment(panel);
+        hub.publishCart();
+        await tester.pumpAndSettle();
+        expect(find.text('Thank you!'), findsOneWidget);
+        expect(qr, findsNothing);
+        await tester.pump(CustomerDisplay.thankYouTime);
+        await tester.pumpAndSettle();
+        expect(qr, findsNothing);
+        expect(hub.payMethod, isEmpty);
+        await done(tester);
+      });
+
+      testWidgets('payment QR on a narrow display sits above the totals', (
+        tester,
+      ) async {
+        await tester.binding.setSurfaceSize(const Size(412, 900));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        PaymentMethods.load([
+          PaymentMethod.named('Cash'),
+          const PaymentMethod(id: 'bkash', name: 'bKash', qr: 'bkash:0171'),
+        ], DateTime.utc(2026));
+        addTearDown(PaymentMethods.reset);
+        Cart.cart.add(product('Tea', price: 2.5));
+        hub.publishCart();
+        hub.selectPayment('bKash', owner: panelOwner);
+        await tester.pumpWidget(app(CustomerViewScreen(tillId: front.id)));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('customer-view-brand')), findsNothing);
+        final Finder qr = find.byKey(const ValueKey('customer-view-pay-qr'));
+        expect(qr, findsOneWidget);
+        expect(
+          tester.getRect(qr).bottom,
+          lessThanOrEqualTo(tester.getRect(find.text('Total to pay')).top),
+        );
+        expect(tester.takeException(), isNull);
+        hub.clearPayment(panelOwner);
+        await done(tester);
+      });
+
+      for (final Brightness brightness in Brightness.values) {
+        for (final Size size in const [
+          Size(1920, 1080),
+          Size(1280, 800),
+          Size(1024, 600),
+          Size(800, 480),
+          Size(768, 1024),
+          Size(600, 960),
+          Size(360, 640),
+        ]) {
+          testWidgets('${brightness.name} ${size.width.toInt()}×'
+              '${size.height.toInt()}: sale with a QR code fits', (
+            tester,
+          ) async {
+            await tester.binding.setSurfaceSize(size);
+            addTearDown(() => tester.binding.setSurfaceSize(null));
+            await hub.saveSettings(
+              hub.settings.copyWith(
+                welcomeMessage: 'Eid Mubarak. 5% off for all products.',
+              ),
+            );
+            PaymentMethods.load([
+              PaymentMethod.named('Cash'),
+              const PaymentMethod(id: 'bkash', name: 'bKash', qr: 'bkash:0171'),
+            ], DateTime.utc(2026));
+            addTearDown(PaymentMethods.reset);
+            for (int i = 0; i < 12; i++) {
+              Cart.cart.add(
+                product(
+                  'A rather long product name number $i',
+                  price: 1234.5,
+                  discountType: i.isEven ? 'percentage' : null,
+                  discountValue: i.isEven ? 10 : 0,
+                ),
+              );
+            }
+            Cart.cart.add(cartDiscount(5));
+            hub.publishCart();
+            await tester.pumpWidget(
+              MaterialApp(
+                theme: brightness == Brightness.dark
+                    ? AppTheme.dark()
+                    : AppTheme.light(),
+                home: CustomerViewScreen(tillId: front.id),
+              ),
+            );
+            await tester.pumpAndSettle();
+            expect(tester.takeException(), isNull);
+            hub.selectPayment('bKash', owner: panelOwner);
+            await tester.pumpAndSettle();
+            expect(tester.takeException(), isNull);
+            expect(
+              find.byKey(const ValueKey('customer-view-pay-qr')),
+              findsOneWidget,
+            );
+            expect(
+              tester.getRect(find.text('Total to pay')).bottom,
+              lessThanOrEqualTo(size.height),
+            );
+            hub.clearPayment(panelOwner);
+            await tester.pumpAndSettle();
+            expect(tester.takeException(), isNull);
+            await done(tester);
+          });
+        }
+      }
 
       testWidgets('wide and short: the welcome branding fits, with the '
           'default description', (tester) async {
@@ -1145,8 +1596,8 @@ void main() {
         final Iterable<StoreLogo> logos = tester.widgetList<StoreLogo>(
           find.byType(StoreLogo),
         );
-        // Welcome screen and the top bar.
-        expect(logos.length, 2);
+        // The welcome screen (the top bar has no logo).
+        expect(logos.length, 1);
         expect(logos.every((l) => l.url == photo), isTrue);
         DisplayPairing.instance.stopTill();
         await tester.pumpWidget(const SizedBox());

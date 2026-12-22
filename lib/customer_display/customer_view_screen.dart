@@ -5,6 +5,8 @@ import 'package:shopkeeper/customer_display/customer_display_service.dart';
 import 'package:shopkeeper/customer_display/customer_display_snapshot.dart';
 import 'package:shopkeeper/customer_display/display_pairing.dart';
 import 'package:shopkeeper/customer_display/pairing_widgets.dart';
+import 'package:shopkeeper/payments/payment_methods.dart';
+import 'package:shopkeeper/payments/payment_qr.dart';
 import 'package:shopkeeper/services/app_flow.dart';
 import 'package:shopkeeper/services/store_profile.dart';
 import 'package:shopkeeper/theme/app_theme.dart';
@@ -63,6 +65,11 @@ class _CustomerViewScreenState extends State<CustomerViewScreen> {
   Timer? _thankYouTimer;
   int _lastLineCount = 0;
 
+  /// The line that changed last, marked on screen until the next change.
+  List<CustomerDisplayLine> _lastLines = const [];
+  _Highlight? _highlight;
+  final GlobalKey _highlightKey = GlobalKey();
+
   @override
   void initState() {
     super.initState();
@@ -118,6 +125,8 @@ class _CustomerViewScreenState extends State<CustomerViewScreen> {
     _thankYouTimer?.cancel();
     _thankYouKey = '';
     _lastLineCount = 0;
+    _lastLines = const [];
+    _highlight = null;
     if (!_tillKnown) return;
     final CustomerDisplayFeed feed = CustomerDisplayFeed(
       _tillId,
@@ -151,10 +160,29 @@ class _CustomerViewScreenState extends State<CustomerViewScreen> {
         });
       }
     }
-    // Follow the newest item as the cashier scans.
-    if (s.lines.length > _lastLineCount) {
+    final bool active = s.phase == CustomerDisplayPhase.active;
+    final _Highlight? changed = active
+        ? changedLine(_lastLines, s.lines)
+        : null;
+    if (!active) {
+      _highlight = null;
+    } else if (changed != null) {
+      _highlight = changed;
+    } else if (s.lines.length != _lastLines.length) {
+      _highlight = null; // a line was taken off
+    }
+    // Follow the line the cashier just scanned or changed.
+    if (changed != null || s.lines.length > _lastLineCount) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (_scroll.hasClients) {
+        final BuildContext? row = _highlightKey.currentContext;
+        if (row != null) {
+          Scrollable.ensureVisible(
+            row,
+            duration: const Duration(milliseconds: 250),
+            curve: Curves.easeOut,
+            alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+          );
+        } else if (_scroll.hasClients) {
           _scroll.animateTo(
             _scroll.position.maxScrollExtent,
             duration: const Duration(milliseconds: 250),
@@ -164,6 +192,7 @@ class _CustomerViewScreenState extends State<CustomerViewScreen> {
       });
     }
     _lastLineCount = s.lines.length;
+    _lastLines = s.lines;
   }
 
   /// The till sent an update after this display was paired, and no longer
@@ -374,7 +403,13 @@ class _CustomerViewScreenState extends State<CustomerViewScreen> {
         );
       }
       if (thanking) return _ThankYou(snapshot: s);
-      return _SaleView(snapshot: s, scroll: _scroll);
+      return _SaleView(
+        snapshot: s,
+        scroll: _scroll,
+        highlight: _highlight,
+        highlightKey: _highlightKey,
+        showPayQr: !wide,
+      );
     }
 
     Widget switcher(Widget child) => AnimatedSwitcher(
@@ -384,13 +419,7 @@ class _CustomerViewScreenState extends State<CustomerViewScreen> {
 
     return Column(
       children: [
-        _TopBar(
-          storeName: storeName,
-          logoUrl: logoUrl,
-          tillName: tillName,
-          status: feed.status.value,
-          onClose: _close,
-        ),
+        _TopBar(tillName: tillName, status: feed.status.value, onClose: _close),
         Expanded(
           child: LayoutBuilder(
             builder: (context, box) {
@@ -408,6 +437,9 @@ class _CustomerViewScreenState extends State<CustomerViewScreen> {
                       logoUrl: logoUrl,
                       message: message,
                       description: description,
+                      payment: s != null && s.showsPayQr && !thanking
+                          ? s
+                          : null,
                     ),
                   ),
                   Expanded(flex: 3, child: switcher(body(true))),
@@ -421,21 +453,41 @@ class _CustomerViewScreenState extends State<CustomerViewScreen> {
   }
 }
 
+/// The line that changed from [before] to [after]: a new line ("Added") or
+/// one whose quantity or price changed ("Updated"). Null when nothing was
+/// added or changed (e.g. a line was taken off).
+@visibleForTesting
+({int index, bool added})? changedLine(
+  List<CustomerDisplayLine> before,
+  List<CustomerDisplayLine> after,
+) {
+  if (after.length < before.length) return null;
+  final Set<String> known = {for (final CustomerDisplayLine l in before) l.key};
+  for (int i = 0; i < after.length; i++) {
+    final CustomerDisplayLine now = after[i];
+    if (i >= before.length || before[i].key != now.key) {
+      return (index: i, added: !known.contains(now.key));
+    }
+    final CustomerDisplayLine was = before[i];
+    if (was.quantity != now.quantity ||
+        (was.lineTotal - now.lineTotal).abs() > 0.004) {
+      return (index: i, added: false);
+    }
+  }
+  return null;
+}
+
 // -----------------------------------------------------------------------------
 // Parts
 // -----------------------------------------------------------------------------
 
 class _TopBar extends StatelessWidget {
   const _TopBar({
-    required this.storeName,
-    required this.logoUrl,
     required this.tillName,
     required this.status,
     required this.onClose,
   });
 
-  final String storeName;
-  final String logoUrl;
   final String tillName;
   final DisplayLinkStatus status;
   final VoidCallback onClose;
@@ -456,50 +508,49 @@ class _TopBar extends StatelessWidget {
         Icons.cloud_off,
       ),
     };
+    // The shop's name and logo are in the branding panel; the bar only
+    // says whether the display is live.
     return Container(
-      padding: const EdgeInsets.fromLTRB(20, 10, 8, 10),
+      key: const ValueKey('customer-view-bar'),
+      padding: const EdgeInsets.fromLTRB(20, 6, 8, 6),
       decoration: BoxDecoration(
         color: p.surface,
         border: Border(bottom: BorderSide(color: p.border)),
       ),
       child: Row(
         children: [
-          StoreLogo(url: logoUrl, storeName: storeName, size: 36),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              storeName,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 20,
-                fontWeight: FontWeight.w800,
-                color: p.textPrimary,
-              ),
-            ),
-          ),
-          Semantics(
-            label: 'Display status: $label',
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-              decoration: BoxDecoration(
-                color: color.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(20),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(icon, size: 12, color: color),
-                  const SizedBox(width: 6),
-                  Text(
-                    label,
-                    style: TextStyle(
-                      fontWeight: FontWeight.w700,
-                      color: color,
-                      fontSize: 13,
+          const Spacer(),
+          Flexible(
+            child: Semantics(
+              label: 'Display status: $label',
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 5,
+                ),
+                decoration: BoxDecoration(
+                  color: color.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(icon, size: 12, color: color),
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          color: color,
+                          fontSize: 13,
+                        ),
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
@@ -523,14 +574,144 @@ class _TopBar extends StatelessWidget {
   }
 }
 
-/// Wide screens: the shop's logo, name, welcome message and a short line
-/// about it, always on the left. Scrolls when the screen is short.
+/// The welcome message as an offer card ("Eid Mubarak. 5% off …").
+class _PromoCard extends StatelessWidget {
+  const _PromoCard({required this.message, this.fontSize = 19});
+
+  final String message;
+  final double fontSize;
+
+  @override
+  Widget build(BuildContext context) {
+    final AppPalette p = context.pal;
+    final Color deep = Color.lerp(p.primary, Colors.black, 0.28)!;
+    return Container(
+      key: const ValueKey('customer-view-promo'),
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(14, 14, 18, 14),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [p.primary, deep],
+        ),
+        borderRadius: BorderRadius.circular(18),
+        boxShadow: [
+          BoxShadow(
+            color: p.primary.withValues(alpha: 0.28),
+            blurRadius: 18,
+            offset: const Offset(0, 8),
+          ),
+        ],
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 42,
+            height: 42,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.18),
+              shape: BoxShape.circle,
+            ),
+            child: const Icon(
+              Icons.local_offer_rounded,
+              color: Colors.white,
+              size: 22,
+            ),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Text(
+              message,
+              style: TextStyle(
+                fontSize: fontSize,
+                height: 1.25,
+                fontWeight: FontWeight.w700,
+                color: Colors.white,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The chosen payment method's QR code with the amount to pay.
+class _PayQrCard extends StatelessWidget {
+  const _PayQrCard({required this.snapshot, required this.qrSize});
+
+  final CustomerDisplaySnapshot snapshot;
+  final double qrSize;
+
+  @override
+  Widget build(BuildContext context) {
+    final AppPalette p = context.pal;
+    final CustomerDisplaySnapshot s = snapshot;
+    return Column(
+      key: const ValueKey('customer-view-pay-qr'),
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              PaymentMethods.iconFor(s.payMethod),
+              color: p.primary,
+              size: 26,
+            ),
+            const SizedBox(width: 8),
+            Flexible(
+              child: Text(
+                'Scan to pay with ${s.payMethod}',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 22,
+                  fontWeight: FontWeight.w800,
+                  color: p.textPrimary,
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 16),
+        DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(qrSize * 0.06),
+            border: Border.all(color: p.border, width: 2),
+          ),
+          child: PaymentQrCode(data: s.payQr, size: qrSize),
+        ),
+        const SizedBox(height: 16),
+        Text('Amount', style: TextStyle(fontSize: 16, color: p.textMuted)),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            s.money(s.grandTotal),
+            key: const ValueKey('customer-view-pay-qr-amount'),
+            style: TextStyle(
+              fontSize: 34,
+              fontWeight: FontWeight.w900,
+              color: p.primary,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Wide screens: the shop's logo, name, offer and a short line about it,
+/// always on the left; the payment QR code instead while the cashier has a
+/// method with one chosen. Scrolls when the screen is short.
 class _BrandPanel extends StatelessWidget {
   const _BrandPanel({
     required this.storeName,
     required this.logoUrl,
     required this.message,
     required this.description,
+    this.payment,
   });
 
   final String storeName;
@@ -538,12 +719,16 @@ class _BrandPanel extends StatelessWidget {
   final String message;
   final String description;
 
+  /// A sale whose chosen payment method has a QR code.
+  final CustomerDisplaySnapshot? payment;
+
   @override
   Widget build(BuildContext context) {
     final AppPalette p = context.pal;
     final String about = description.isEmpty
         ? CustomerViewScreen.defaultDescription
         : description;
+    final CustomerDisplaySnapshot? pay = payment;
     return DecoratedBox(
       key: const ValueKey('customer-view-brand'),
       decoration: BoxDecoration(
@@ -551,67 +736,69 @@ class _BrandPanel extends StatelessWidget {
         border: Border(right: BorderSide(color: p.border)),
       ),
       child: LayoutBuilder(
-        builder: (context, box) => SingleChildScrollView(
-          padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              minHeight: (box.maxHeight - 48).clamp(0, double.infinity),
-            ),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                StoreLogo(url: logoUrl, storeName: storeName, size: 112),
-                const SizedBox(height: 20),
-                Text(
-                  'Welcome to',
-                  style: TextStyle(fontSize: 20, color: p.textMuted),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  storeName.isEmpty ? 'our shop' : storeName,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 36,
-                    height: 1.15,
-                    fontWeight: FontWeight.w900,
-                    color: p.textPrimary,
-                  ),
-                ),
-                if (message.isNotEmpty) ...[
-                  const SizedBox(height: 18),
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 18,
-                      vertical: 12,
-                    ),
-                    decoration: BoxDecoration(
-                      color: p.primarySoft,
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                    child: Text(
-                      message,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w600,
-                        color: p.primary,
+        builder: (context, box) {
+          // The QR as large as fits, leaving room for its caption.
+          final double qrSize = [
+            box.maxWidth - 56,
+            box.maxHeight - 190,
+            300.0,
+          ].reduce((a, b) => a < b ? a : b).clamp(120.0, 300.0);
+          return SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                minHeight: (box.maxHeight - 48).clamp(0, double.infinity),
+              ),
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 250),
+                child: pay != null
+                    ? Center(
+                        key: const ValueKey('brand-pay'),
+                        child: _PayQrCard(snapshot: pay, qrSize: qrSize),
+                      )
+                    : Column(
+                        key: const ValueKey('brand-shop'),
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          StoreLogo(
+                            url: logoUrl,
+                            storeName: storeName,
+                            size: 112,
+                          ),
+                          const SizedBox(height: 20),
+                          Text(
+                            'Welcome to',
+                            style: TextStyle(fontSize: 20, color: p.textMuted),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            storeName.isEmpty ? 'our shop' : storeName,
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 36,
+                              height: 1.15,
+                              fontWeight: FontWeight.w900,
+                              color: p.textPrimary,
+                            ),
+                          ),
+                          if (message.isNotEmpty) ...[
+                            const SizedBox(height: 22),
+                            _PromoCard(message: message),
+                          ],
+                          const SizedBox(height: 18),
+                          Text(
+                            about,
+                            textAlign: TextAlign.center,
+                            maxLines: 3,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 16, color: p.textMuted),
+                          ),
+                        ],
                       ),
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 16),
-                Text(
-                  about,
-                  textAlign: TextAlign.center,
-                  maxLines: 3,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 16, color: p.textMuted),
-                ),
-              ],
+              ),
             ),
-          ),
-        ),
+          );
+        },
       ),
     );
   }
@@ -694,26 +881,10 @@ class _Welcome extends StatelessWidget {
               ),
             ),
             if (message.isNotEmpty) ...[
-              const SizedBox(height: 18),
-              Container(
+              const SizedBox(height: 22),
+              ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 640),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 22,
-                  vertical: 14,
-                ),
-                decoration: BoxDecoration(
-                  color: p.primarySoft,
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: Text(
-                  message,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.w600,
-                    color: p.primary,
-                  ),
-                ),
+                child: _PromoCard(message: message, fontSize: 21),
               ),
             ],
             const SizedBox(height: 26),
@@ -731,11 +902,27 @@ class _Welcome extends StatelessWidget {
   }
 }
 
+/// The line that changed last: its place in the sale, and whether it was
+/// new.
+typedef _Highlight = ({int index, bool added});
+
 class _SaleView extends StatelessWidget {
-  const _SaleView({required this.snapshot, required this.scroll});
+  const _SaleView({
+    required this.snapshot,
+    required this.scroll,
+    required this.highlight,
+    required this.highlightKey,
+    required this.showPayQr,
+  });
 
   final CustomerDisplaySnapshot snapshot;
   final ScrollController scroll;
+  final _Highlight? highlight;
+  final GlobalKey highlightKey;
+
+  /// Narrow screens have no branding panel: the payment QR code sits above
+  /// the totals instead.
+  final bool showPayQr;
 
   @override
   Widget build(BuildContext context) {
@@ -746,11 +933,21 @@ class _SaleView extends StatelessWidget {
       builder: (context, box) => Column(
         children: [
           Expanded(
-            child: _ItemList(snapshot: snapshot, scroll: scroll),
+            child: _ItemList(
+              snapshot: snapshot,
+              scroll: scroll,
+              highlight: highlight,
+              highlightKey: highlightKey,
+            ),
           ),
           ConstrainedBox(
             constraints: BoxConstraints(maxHeight: box.maxHeight * 0.7),
-            child: _Totals(snapshot: snapshot),
+            child: _Totals(
+              snapshot: snapshot,
+              qr: showPayQr && snapshot.showsPayQr
+                  ? _InlinePayQr(snapshot: snapshot)
+                  : null,
+            ),
           ),
         ],
       ),
@@ -758,62 +955,235 @@ class _SaleView extends StatelessWidget {
   }
 }
 
-class _ItemList extends StatelessWidget {
-  const _ItemList({required this.snapshot, required this.scroll});
+/// Narrow screens: the payment QR code beside its caption.
+class _InlinePayQr extends StatelessWidget {
+  const _InlinePayQr({required this.snapshot});
+
+  final CustomerDisplaySnapshot snapshot;
+
+  @override
+  Widget build(BuildContext context) {
+    final AppPalette p = context.pal;
+    return Padding(
+      key: const ValueKey('customer-view-pay-qr'),
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Row(
+        children: [
+          PaymentQrCode(data: snapshot.payQr, size: 132),
+          const SizedBox(width: 16),
+          Expanded(
+            child: Text(
+              'Scan to pay with ${snapshot.payMethod}',
+              style: TextStyle(
+                fontSize: 20,
+                fontWeight: FontWeight.w800,
+                color: p.textPrimary,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ItemList extends StatefulWidget {
+  const _ItemList({
+    required this.snapshot,
+    required this.scroll,
+    required this.highlight,
+    required this.highlightKey,
+  });
 
   final CustomerDisplaySnapshot snapshot;
   final ScrollController scroll;
+  final _Highlight? highlight;
+  final GlobalKey highlightKey;
+
+  @override
+  State<_ItemList> createState() => _ItemListState();
+}
+
+class _ItemListState extends State<_ItemList> {
+  /// Items are hidden above the top: the top edge fades out, so no row is
+  /// left awkwardly half cut.
+  bool _cut = false;
+
+  bool _onScroll(ScrollMetrics m) {
+    final bool cut = m.pixels > 2;
+    if (cut != _cut) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && cut != _cut) setState(() => _cut = cut);
+      });
+    }
+    return false;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final CustomerDisplaySnapshot s = widget.snapshot;
+    final _Highlight? h = widget.highlight;
+    // A plain list (a sale has tens of lines, not thousands), so the line
+    // that changed can always be scrolled into view.
+    final Widget list = NotificationListener<ScrollMetricsNotification>(
+      onNotification: (n) => _onScroll(n.metrics),
+      child: NotificationListener<ScrollNotification>(
+        onNotification: (n) => _onScroll(n.metrics),
+        child: ListView(
+          key: const ValueKey('customer-view-items'),
+          controller: widget.scroll,
+          padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+          children: [
+            for (int i = 0; i < s.lines.length; i++)
+              _LineRow(
+                key: h?.index == i ? widget.highlightKey : null,
+                snapshot: s,
+                line: s.lines[i],
+                mark: h?.index == i ? (h!.added ? 'Added' : 'Updated') : null,
+              ),
+          ],
+        ),
+      ),
+    );
+    // Always the same widgets, so the list keeps its place when the fade
+    // comes and goes.
+    return ShaderMask(
+      key: const ValueKey('customer-view-items-fade'),
+      blendMode: BlendMode.dstIn,
+      shaderCallback: (rect) => LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [
+          _cut ? const Color(0x00000000) : const Color(0xFF000000),
+          const Color(0xFF000000),
+        ],
+        stops: [0, (36 / rect.height).clamp(0.0, 1.0)],
+      ).createShader(rect),
+      child: list,
+    );
+  }
+}
+
+class _LineRow extends StatelessWidget {
+  const _LineRow({
+    super.key,
+    required this.snapshot,
+    required this.line,
+    this.mark,
+  });
+
+  final CustomerDisplaySnapshot snapshot;
+  final CustomerDisplayLine line;
+
+  /// "Added" / "Updated" on the line that changed last.
+  final String? mark;
 
   @override
   Widget build(BuildContext context) {
     final AppPalette p = context.pal;
     final CustomerDisplaySnapshot s = snapshot;
-    return ListView.separated(
-      controller: scroll,
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
-      itemCount: s.lines.length,
-      separatorBuilder: (_, _) => Divider(height: 1, color: p.border),
-      itemBuilder: (context, i) {
-        final CustomerDisplayLine l = s.lines[i];
-        return Padding(
-          padding: const EdgeInsets.symmetric(vertical: 12),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+    final CustomerDisplayLine l = line;
+    final bool discounted = l.lineDiscount > 0.004;
+    final bool marked = mark != null;
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 250),
+      margin: const EdgeInsets.symmetric(vertical: 2),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+      decoration: BoxDecoration(
+        color: marked ? p.primarySoft : p.background.withValues(alpha: 0),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: marked ? p.primary : p.border.withValues(alpha: 0),
+          width: 1.5,
+        ),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
                   children: [
-                    Text(
-                      l.name,
-                      style: TextStyle(
-                        fontSize: 22,
-                        fontWeight: FontWeight.w700,
-                        color: p.textPrimary,
+                    Flexible(
+                      child: Text(
+                        l.name,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 19,
+                          height: 1.2,
+                          fontWeight: FontWeight.w700,
+                          color: p.textPrimary,
+                        ),
                       ),
                     ),
-                    const SizedBox(height: 2),
+                    if (marked) ...[
+                      const SizedBox(width: 8),
+                      Container(
+                        key: const ValueKey('customer-view-line-mark'),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: p.primary,
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Text(
+                          mark!,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w800,
+                            color: p.onPrimary,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: 1),
+                Wrap(
+                  spacing: 10,
+                  children: [
                     Text(
                       '${l.quantity} × ${s.money(l.unitPrice)}',
-                      style: TextStyle(fontSize: 17, color: p.textMuted),
+                      style: TextStyle(fontSize: 15, color: p.textMuted),
                     ),
-                    if (l.lineDiscount > 0.004)
+                    if (discounted)
                       Text(
                         'Discount −${s.money(l.lineDiscount)}',
                         style: TextStyle(
-                          fontSize: 17,
+                          fontSize: 15,
                           fontWeight: FontWeight.w600,
                           color: p.success,
                         ),
                       ),
                   ],
                 ),
-              ),
-              const SizedBox(width: 12),
+              ],
+            ),
+          ),
+          const SizedBox(width: 12),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              if (discounted)
+                Text(
+                  s.money(l.grossTotal),
+                  key: ValueKey('customer-view-line-was-${l.key}'),
+                  style: TextStyle(
+                    fontSize: 14,
+                    color: p.textMuted,
+                    decoration: TextDecoration.lineThrough,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
               Text(
                 s.money(l.lineTotal),
+                key: ValueKey('customer-view-line-total-${l.key}'),
                 style: TextStyle(
-                  fontSize: 22,
+                  fontSize: 20,
                   fontWeight: FontWeight.w800,
                   color: p.textPrimary,
                   fontFeatures: const [FontFeature.tabularFigures()],
@@ -821,23 +1191,26 @@ class _ItemList extends StatelessWidget {
               ),
             ],
           ),
-        );
-      },
+        ],
+      ),
     );
   }
 }
 
 class _Totals extends StatelessWidget {
-  const _Totals({required this.snapshot});
+  const _Totals({required this.snapshot, this.qr});
 
   final CustomerDisplaySnapshot snapshot;
+
+  /// Narrow screens: the payment QR code, above the breakdown.
+  final Widget? qr;
 
   @override
   Widget build(BuildContext context) {
     final AppPalette p = context.pal;
     final CustomerDisplaySnapshot s = snapshot;
-    Widget row(String label, String value, {Color? color}) => Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
+    Widget row(String label, String value, {Color? color, Key? key}) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
       child: Row(
         children: [
           Expanded(
@@ -848,6 +1221,7 @@ class _Totals extends StatelessWidget {
           ),
           Text(
             value,
+            key: key,
             style: TextStyle(
               fontSize: 18,
               fontWeight: FontWeight.w700,
@@ -858,11 +1232,8 @@ class _Totals extends StatelessWidget {
       ),
     );
 
-    final String cartOff = s.cartDiscountNames.isEmpty
-        ? ''
-        : ' (${s.cartDiscountNames.join(', ')})';
     return Container(
-      padding: const EdgeInsets.all(22),
+      padding: const EdgeInsets.fromLTRB(22, 16, 22, 18),
       decoration: BoxDecoration(
         color: p.surface,
         border: Border(top: BorderSide(color: p.border)),
@@ -879,26 +1250,16 @@ class _Totals extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  ?qr,
                   row('Items', '${s.itemCount}'),
                   row('Subtotal', s.money(s.subtotal)),
-                  if (s.lineDiscounts > 0.004)
-                    row(
-                      'Item discounts',
-                      '−${s.money(s.lineDiscounts)}',
-                      color: p.success,
-                    ),
-                  if (s.cartDiscount > 0.004)
-                    row(
-                      'Discount$cartOff',
-                      '−${s.money(s.cartDiscount)}',
-                      color: p.success,
-                    ),
-                  // A total only when both kinds of discount are on the sale.
-                  if (s.lineDiscounts > 0.004 && s.cartDiscount > 0.004)
+                  // Every discount in one line: item and sale discounts.
+                  if (s.discounts > 0.004)
                     row(
                       'Total discount',
                       '−${s.money(s.discounts)}',
                       color: p.success,
+                      key: const ValueKey('customer-view-total-discount'),
                     ),
                   if (s.tax > 0.004 || s.taxLabel.isNotEmpty)
                     row(
@@ -909,9 +1270,9 @@ class _Totals extends StatelessWidget {
               ),
             ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
           Container(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
             decoration: BoxDecoration(
               color: p.primary,
               borderRadius: BorderRadius.circular(14),
@@ -928,12 +1289,18 @@ class _Totals extends StatelessWidget {
                     ),
                   ),
                 ),
-                Text(
-                  s.money(s.grandTotal),
-                  style: TextStyle(
-                    fontSize: 36,
-                    fontWeight: FontWeight.w900,
-                    color: p.onPrimary,
+                Flexible(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerRight,
+                    child: Text(
+                      s.money(s.grandTotal),
+                      style: TextStyle(
+                        fontSize: 36,
+                        fontWeight: FontWeight.w900,
+                        color: p.onPrimary,
+                      ),
+                    ),
                   ),
                 ),
               ],

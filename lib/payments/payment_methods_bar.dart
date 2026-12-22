@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:shopkeeper/payments/payment_methods.dart';
+import 'package:shopkeeper/payments/payment_qr.dart';
 import 'package:shopkeeper/theme/app_theme.dart';
 
 /// Profile → Store settings → Payment methods: the store's methods as a
@@ -60,6 +61,16 @@ class PaymentMethodsBar extends StatelessWidget {
               title: const Text('Rename'),
               onTap: () => Navigator.pop(ctx, 'rename'),
             ),
+            if (PaymentMethods.canHaveQr(m.name))
+              ListTile(
+                key: const ValueKey('method-qr'),
+                leading: const Icon(Icons.qr_code_2_rounded),
+                title: Text(
+                  m.hasQr ? 'Change payment QR code' : 'Add payment QR code',
+                ),
+                subtitle: const Text('Shown on the customer display'),
+                onTap: () => Navigator.pop(ctx, 'qr'),
+              ),
             // Only methods the store added itself can be deleted; built-in
             // ones (Cash, Card, …) are turned off instead.
             if (PaymentMethods.isCustom(m))
@@ -92,6 +103,8 @@ class PaymentMethodsBar extends StatelessWidget {
         _run(context, () => PaymentMethods.setEnabled(m.id, !m.enabled));
       case 'rename':
         await _rename(context, m);
+      case 'qr':
+        await editPaymentQr(context, m);
       case 'delete':
         await _delete(context, m);
     }

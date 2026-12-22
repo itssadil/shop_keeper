@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shopkeeper/customer_display/customer_display_snapshot.dart';
 import 'package:shopkeeper/customer_display/display_channel.dart';
 import 'package:shopkeeper/customer_display/display_pairing.dart';
+import 'package:shopkeeper/payments/payment_methods.dart';
 import 'package:shopkeeper/services/app_data.dart';
 import 'package:shopkeeper/services/app_flow.dart';
 import 'package:shopkeeper/services/firebase_service.dart';
@@ -326,13 +327,44 @@ class CustomerDisplay {
     );
   }
 
-  /// Adds the till's paired displays and the store logo (none in the demo).
-  CustomerDisplaySnapshot _decorate(CustomerDisplaySnapshot s) => s.withExtras(
-    displays: DisplayPairing.instance.displaysOf(s.tillId),
-    displaysAt: DisplayPairing.instance.displaysAt,
-    logoUrl: _inDemo ? '' : StoreProfileState.current.logoUrl,
-    storeDescription: StoreProfileState.current.address.trim(),
-  );
+  /// The payment method chosen at checkout for the open sale, and the
+  /// checkout panel that chose it.
+  String _payMethod = '';
+  Object? _payOwner;
+  String get payMethod => _payMethod;
+
+  /// The cashier chose [method] for the open sale ([owner]: the checkout
+  /// panel). Its payment QR code, if it has one, shows on the displays.
+  void selectPayment(String method, {Object? owner}) {
+    _payOwner = owner;
+    if (method == _payMethod) return;
+    _payMethod = method;
+    if (_actingAsTill) _publish();
+  }
+
+  /// [owner]'s checkout panel closed: no method chosen any more (unless a
+  /// newer panel already chose one).
+  void clearPayment(Object owner) {
+    if (!identical(owner, _payOwner)) return;
+    _payOwner = null;
+    selectPayment('');
+  }
+
+  /// Adds the till's paired displays, the store logo (none in the demo) and
+  /// the chosen method's payment QR code (only while a sale is open).
+  CustomerDisplaySnapshot _decorate(CustomerDisplaySnapshot s) {
+    final PaymentMethod? method = PaymentMethods.byName(_payMethod);
+    final bool qr =
+        s.phase == CustomerDisplayPhase.active && (method?.hasQr ?? false);
+    return s.withExtras(
+      displays: DisplayPairing.instance.displaysOf(s.tillId),
+      displaysAt: DisplayPairing.instance.displaysAt,
+      logoUrl: _inDemo ? '' : StoreProfileState.current.logoUrl,
+      storeDescription: StoreProfileState.current.address.trim(),
+      payMethod: qr ? method!.name : '',
+      payQr: qr ? method!.qr.trim() : '',
+    );
+  }
 
   /// This device rang up a sale this run (its Sell screen publishes).
   bool get actingAsTill => _actingAsTill;

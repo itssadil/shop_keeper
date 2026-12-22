@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:shopkeeper/customer_display/customer_display_service.dart';
 import 'package:shopkeeper/theme/app_widgets.dart';
 import 'package:shopkeeper/utils/amounts.dart';
 import 'package:shopkeeper/utils/currencies.dart';
@@ -70,6 +71,7 @@ class _CartSummaryCardState extends State<CartSummaryCard> {
         : PaymentMethods.methods.first;
     // Methods changed in Profile (or on another device): refresh.
     PaymentMethods.notifier.addListener(_onMethodsChanged);
+    CustomerDisplay.instance.selectPayment(_selectedPaymentMethod, owner: this);
     _syncAdditionalDiscountFromCart();
     _tenderedController.text = widget.grandTotal.toStringAsFixed(2);
   }
@@ -85,12 +87,16 @@ class _CartSummaryCardState extends State<CartSummaryCard> {
   }
 
   void _onMethodsChanged() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    setState(() {});
+    // Its QR code may have been added or removed.
+    CustomerDisplay.instance.republish();
   }
 
   @override
   void dispose() {
     PaymentMethods.notifier.removeListener(_onMethodsChanged);
+    CustomerDisplay.instance.clearPayment(this);
     _tenderedController.dispose();
     _extraDiscountController.dispose();
     super.dispose();
@@ -439,6 +445,7 @@ class _CartSummaryCardState extends State<CartSummaryCard> {
               borderRadius: BorderRadius.circular(8),
             ),
             onSelected: (_) {
+              CustomerDisplay.instance.selectPayment(method, owner: this);
               setState(() {
                 _selectedPaymentMethod = method;
                 if (method.toLowerCase() == 'cash' && !_userEditedTendered) {

@@ -15,8 +15,12 @@ class CustomerDisplayLine {
     required this.unitPrice,
     required this.lineDiscount,
     required this.lineTotal,
+    this.id = '',
   });
 
+  /// Tells the same product apart from one update to the next (barcode,
+  /// else name), so the display can mark the line that just changed.
+  final String id;
   final String name;
   final int quantity;
   final double unitPrice;
@@ -27,7 +31,13 @@ class CustomerDisplayLine {
   /// Quantity × unit price − line discount.
   final double lineTotal;
 
+  /// What the line cost before its discount.
+  double get grossTotal => unitPrice * quantity;
+
+  String get key => id.isEmpty ? name : id;
+
   Map<String, dynamic> toJson() => {
+    if (id.isNotEmpty) 'id': id,
     'name': name,
     'qty': quantity,
     'unit': unitPrice,
@@ -36,6 +46,7 @@ class CustomerDisplayLine {
   };
 
   static CustomerDisplayLine fromJson(Map json) => CustomerDisplayLine(
+    id: json['id']?.toString() ?? '',
     name: json['name']?.toString() ?? '',
     quantity: ProductPricingHelper.toInt(json['qty'], 1),
     unitPrice: ProductPricingHelper.toDouble(json['unit']),
@@ -73,6 +84,8 @@ class CustomerDisplaySnapshot {
     this.receiptNumber = '',
     this.logoUrl = '',
     this.storeDescription = '',
+    this.payMethod = '',
+    this.payQr = '',
     this.displays,
     this.displaysAt,
   });
@@ -121,6 +134,15 @@ class CustomerDisplaySnapshot {
   /// store address). Empty: none.
   final String storeDescription;
 
+  /// The payment method the cashier has chosen for the open sale, when it
+  /// has a payment QR code ([payQr]), so the customer can scan it. Both
+  /// empty otherwise.
+  final String payMethod;
+  final String payQr;
+
+  bool get showsPayQr =>
+      phase == CustomerDisplayPhase.active && payQr.trim().isNotEmpty;
+
   /// The displays paired with this till when it was made. A display that
   /// is not listed in a snapshot newer than its pairing was unpaired at the
   /// till. Null: not known (an older till).
@@ -137,6 +159,8 @@ class CustomerDisplaySnapshot {
     DateTime? displaysAt,
     String? logoUrl,
     String? storeDescription,
+    String? payMethod,
+    String? payQr,
   }) => CustomerDisplaySnapshot(
     tillId: tillId,
     tillName: tillName,
@@ -161,6 +185,8 @@ class CustomerDisplaySnapshot {
     receiptNumber: receiptNumber,
     logoUrl: logoUrl ?? this.logoUrl,
     storeDescription: storeDescription ?? this.storeDescription,
+    payMethod: payMethod ?? this.payMethod,
+    payQr: payQr ?? this.payQr,
     displays: displays ?? this.displays,
     displaysAt: displaysAt ?? this.displaysAt,
   );
@@ -207,6 +233,8 @@ class CustomerDisplaySnapshot {
     'receipt': receiptNumber,
     'logo': logoUrl,
     'desc': storeDescription,
+    if (payQr.isNotEmpty) 'payMethod': payMethod,
+    if (payQr.isNotEmpty) 'payQr': payQr,
     'displays': ?displays,
     'displaysAt': ?displaysAt?.millisecondsSinceEpoch,
   };
@@ -256,6 +284,8 @@ class CustomerDisplaySnapshot {
       receiptNumber: json['receipt']?.toString() ?? '',
       logoUrl: json['logo']?.toString() ?? '',
       storeDescription: json['desc']?.toString() ?? '',
+      payMethod: json['payMethod']?.toString() ?? '',
+      payQr: json['payQr']?.toString() ?? '',
       displays: json['displays'] is List
           ? [for (final dynamic id in json['displays'] as List) id.toString()]
           : null,
@@ -265,6 +295,20 @@ class CustomerDisplaySnapshot {
             )
           : null,
     );
+  }
+
+  /// A line's [CustomerDisplayLine.id]: a short hash of its barcode (or
+  /// name), so the display can follow a line without ever being sent the
+  /// barcode.
+  static String lineIdOf(Map row) {
+    final String code = row['barcode']?.toString().trim() ?? '';
+    final String raw = code.isNotEmpty ? code : row['name']?.toString() ?? '';
+    if (raw.isEmpty) return '';
+    int h = 0x811c9dc5; // FNV-1a, 32 bit
+    for (final int unit in raw.codeUnits) {
+      h = ((h ^ unit) * 0x01000193) & 0xffffffff;
+    }
+    return h.toRadixString(36);
   }
 
   /// The customer's view of [cart] (the till's open sale), using the same
@@ -306,6 +350,7 @@ class CustomerDisplaySnapshot {
       );
       lines.add(
         CustomerDisplayLine(
+          id: lineIdOf(row),
           name: row['name']?.toString() ?? '',
           quantity: qty,
           unitPrice: unit,

@@ -12,6 +12,7 @@ class PaymentMethod {
     required this.id,
     required this.name,
     this.enabled = true,
+    this.qr = '',
   });
 
   factory PaymentMethod.named(String name, {bool enabled = true}) =>
@@ -21,6 +22,17 @@ class PaymentMethod {
   final String name;
   final bool enabled;
 
+  /// What the store's payment QR code holds (a link or the text from a
+  /// bKash, bank or wallet QR). Shown on the customer display while this
+  /// method is chosen. Empty: none.
+  final String qr;
+
+  /// Longest [qr] accepted (a QR code holds about 2,000 characters; long
+  /// ones are hard to scan from a screen).
+  static const int maxQrLength = 600;
+
+  bool get hasQr => qr.trim().isNotEmpty;
+
   /// A stable id from the name ("Bank Transfer" → "bank-transfer").
   static String idFor(String name) => name
       .trim()
@@ -28,13 +40,20 @@ class PaymentMethod {
       .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
       .replaceAll(RegExp(r'^-+|-+$'), '');
 
-  PaymentMethod copyWith({String? name, bool? enabled}) => PaymentMethod(
-    id: id,
-    name: name ?? this.name,
-    enabled: enabled ?? this.enabled,
-  );
+  PaymentMethod copyWith({String? name, bool? enabled, String? qr}) =>
+      PaymentMethod(
+        id: id,
+        name: name ?? this.name,
+        enabled: enabled ?? this.enabled,
+        qr: qr ?? this.qr,
+      );
 
-  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'enabled': enabled};
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'name': name,
+    'enabled': enabled,
+    if (hasQr) 'qr': qr,
+  };
 
   static PaymentMethod? fromJson(dynamic json) {
     if (json is String && json.trim().isNotEmpty) {
@@ -48,6 +67,7 @@ class PaymentMethod {
       id: id.isEmpty ? idFor(name) : id,
       name: name,
       enabled: json['enabled'] != false,
+      qr: json['qr']?.toString().trim() ?? '',
     );
   }
 
@@ -56,10 +76,11 @@ class PaymentMethod {
       other is PaymentMethod &&
       other.id == id &&
       other.name == name &&
-      other.enabled == enabled;
+      other.enabled == enabled &&
+      other.qr == qr;
 
   @override
-  int get hashCode => Object.hash(id, name, enabled);
+  int get hashCode => Object.hash(id, name, enabled, qr);
 }
 
 /// A payment method change that isn't allowed, with a message for the
@@ -326,6 +347,39 @@ class PaymentMethods {
   /// name. These can be turned off but not deleted.
   static bool isBuiltIn(String name) =>
       presets.any((p) => p.toLowerCase() == name.trim().toLowerCase());
+
+  /// The method named [name] (case ignored), or null.
+  static PaymentMethod? byName(String name) {
+    final String clean = name.trim().toLowerCase();
+    if (clean.isEmpty) return null;
+    return all.where((m) => m.name.toLowerCase() == clean).firstOrNull;
+  }
+
+  /// Cash and Due Payment are never paid by QR.
+  static bool canHaveQr(String name) {
+    final String m = name.trim().toLowerCase();
+    return m.isNotEmpty && m != 'cash' && !DuePayments.isMethod(m);
+  }
+
+  /// Sets (or, with an empty [qr], removes) a method's payment QR code.
+  static void setQr(String id, String qr) {
+    final String clean = qr.trim();
+    final PaymentMethod? method = all.where((m) => m.id == id).firstOrNull;
+    if (method == null) return;
+    if (clean.isNotEmpty && !canHaveQr(method.name)) {
+      throw PaymentMethodException('${method.name} has no payment QR code.');
+    }
+    if (clean.length > PaymentMethod.maxQrLength) {
+      throw const PaymentMethodException(
+        'That is too long for a QR code a phone can scan from a screen '
+        '(at most ${PaymentMethod.maxQrLength} characters).',
+      );
+    }
+    if (clean == method.qr) return;
+    _save([
+      for (final PaymentMethod m in all) m.id == id ? m.copyWith(qr: clean) : m,
+    ]);
+  }
 
   /// A method the store added itself ("Other method"): deletable.
   static bool isCustom(PaymentMethod m) => !isBuiltIn(m.name);
